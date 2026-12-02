@@ -66,11 +66,30 @@ All models are trained strictly on `Human chr1–17` (validated on `chr18–19`)
 | `dose_response.parquet` | 104 train / 13 val / 14 unseen test genes | 14,386 | **0.5162** | **0.5570** |
 | `in_vitro_inhibition.parquet` | 39 unseen test genes | 7,549 | 0.3396 | 0.3162 |
 
+### 4. Zero-Shot Human Immune Single-Cell 3'aQTL Benchmark (2026 *Nature Genetics*)
+
+Evaluated **strictly zero-shot** (zero genetic variant or QTL data ever seen during training) on real human immune single-cell 3'aQTLs from 2026 *Nature Genetics* (`PMC13754597`, Table 11; [`eval/benchmark_v8_2026_sc_apaqtl.py`](eval/benchmark_v8_2026_sc_apaqtl.py)):
+
+| Evaluation Subset (`2026 NatGenet` sc-3'aQTL) | Matched SNPs `n` | Sign Accuracy | Exact Binomial `p` | Spearman `ρ` (`p`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **All Matched Immune 3'aQTLs** (`±120 bp` of PAS) | 77 | **63.6%** (49/77) | **`1.10e-02`** | **`0.2977`** (`8.56e-03`) |
+| **High-Confidence Model Calls** (`|Δ| >= 0.02`) | 13 | **84.6%** (11/13) | **`1.12e-02`** | **`0.7637`** (`2.38e-03`) |
+
+<p align="center">
+  <img src="docs/figures/benchmark_v8_sc_apaqtl_2026.png" width="90%" alt="Zero-Shot 2026 NatGenet sc-3'aQTL Benchmark">
+</p>
+
 ---
 
-## End-to-End Autoimmune Steric-Blocking ASO Leads
+## End-to-End Autoimmune Steric-Blocking ASO Leads & `ViennaRNA` Thermodynamics
 
 We screened **18 named autoimmune targets** (including **7 strictly held-out `chr20–22` zero-leakage genes**: `IFNAR1`, `IFNAR2`, `CD40`, `ITCH`, `MAPK1`, `MAVS`, `RUNX1`) at 6-nt resolution (`51` tiles/gene) and exported **90 synthesis-ready `2'-MOE / 5mC` HELM candidates** in [`results/autoimmune_aso_v8_candidates.csv`](results/autoimmune_aso_v8_candidates.csv).
+
+Applying exact **`ViennaRNA` net binding thermodynamics** ($\Delta G_{\text{net}} = \Delta G_{\text{duplex}} + \Delta G_{\text{MOE}} + \Delta G_{\text{target\_open}} + \max(0, -\Delta G_{\text{ASO\_self}})$) plus ASO self-folding & homodimer filters ([`pipeline/optimize_aso_thermodynamics_v8.py`](pipeline/optimize_aso_thermodynamics_v8.py)) passes **78/90 (86.7%)** candidates and exports an IDT/GenScript-ready synthesis sheet ([`results/wetlab_top_order_sheet.csv`](results/wetlab_top_order_sheet.csv)) with matched `TLR7/8` positive and scrambled negative controls:
+
+<p align="center">
+  <img src="docs/figures/aso_v8_thermodynamics_report.png" width="90%" alt="ViennaRNA Net Binding Thermodynamics Report">
+</p>
 
 | Rank | Gene | Split | Pathway Axis | GTEx (`WB / Sp / EBV` TPM) | `ΔProx` (`Nat / Imm`) | `ΔDist` | Stealth | Lead `20-nt` ASO (`5'→3'`) | Displaced RBPs |
 | :---: | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :--- | :--- |

@@ -1,0 +1,38 @@
+{
+  "benchmark": "2026 Nature Genetics (PMC13754597) Single-Cell Human Immune 3'aQTL Zero-Shot",
+  "model": "ImmunoASO-v8.0 Multi-Omics (GTEx v10 FiLM + 1-bp/16-kb Dual-Res)",
+  "metric_col": "v8_dlengthen",
+  "all_matched": {
+    "n": 77,
+    "rho": 0.2977,
+    "spearman_p": 0.008555152829308518,
+    "sign_acc": 0.6364,
+    "hits": 49,
+    "binom_p": 0.011016729382411059
+  },
+  "strong_slope_030": {
+    "n": 5,
+    "rho": 0.4,
+    "spearman_p": 0.5046315754686911,
+    "sign_acc": 0.6,
+    "hits": 3,
+    "binom_p": 0.5
+  },
+  "high_conf_delta_002": {
+    "n": 13,
+    "rho": 0.7637,
+    "spearman_p": 0.002376614797908445,
+    "sign_acc": 0.8462,
+    "hits": 11,
+    "binom_p": 0.01123046875
+  },
+  "zero_leakage_chr20_22": {
+    "n": 5,
+    "rho": -0.1,
+    "spearman_p": 0.8728885715695383,
+    "sign_acc": 0.6,
+    "hits": 3,
+    "binom_p": 0.5
+  },
+  "elapsed_s": 106.5
+}
