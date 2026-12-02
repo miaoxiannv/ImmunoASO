@@ -1,0 +1,157 @@
+"""Unified CLI entry point for ImmunoASO-Design (`immunoaso`)."""
+import argparse
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+from immunoaso import __version__, get_paths, has_cpp_accel
+from immunoaso.accel import (
+    chem_feat_batch_105,
+    cpp_lib_path,
+    nsga2_rank_crowding,
+    scan_offtargets_2bit,
+    tlr78_3mer_feat_batch,
+)
+from immunoaso.models.safety_chem import TLR78SafetyScorer
+from immunoaso.pipeline.offtarget import scan_fasta_offtargets
+
+
+def cmd_info(args):
+    paths = get_paths(args.project_root)
+    print(f"ImmunoASO-Design v{__version__}")
+    print(f"  Project Root : {paths.root}")
+    print(f"  C++17/OpenMP : {'ENABLED (' + cpp_lib_path() + ')' if has_cpp_accel() else 'DISABLED (Python fallback)'}")
+    print("  Production Checkpoints:")
+    for label, p in [
+        ("M1-v2 (256-nt 126-RBP)", paths.rbp_v2_ckpt),
+        ("M1-v3 (1024-nt 126-RBP)", paths.rbp_v3_ckpt),
+        ("M2-v2 (256-nt Gene APA)", paths.apa_v2_ckpt),
+        ("M2-v3 (1024-nt Gene APA)", paths.apa_v3_ckpt),
+        ("M3    (ASOptimizer LightGBM)", paths.lgbm_chem_ckpt),
+        ("M4    (2026 Nat Immunol TLR7/8)", paths.tlr78_ckpt),
+    ]:
+        status = f"OK ({p.stat().st_size / 1e6:.2f} MB)" if p.exists() else "MISSING"
+        print(f"    - {label:<30s}: {status}")
+
+
+def cmd_bench_cpp(args):
+    print(f"=== ImmunoASO C++17 + OpenMP vs Pure Python Benchmark (C++ active={has_cpp_accel()}) ===")
+    rng = np.random.default_rng(42)
+
+    # 1. Off-target 0/1/2-mm scan benchmark (20 ASOs x 500 transcripts x 2,000 nt = 1.0M nt)
+    bases = np.array(list("ACGT"))
+    queries = ["".join(rng.choice(bases, 18)) for _ in range(20)]
+    tx_small = ["".join(rng.choice(bases, 2000)).encode("ascii") for _ in range(100)]  # 200k nt for Python check
+    t0 = time.perf_counter()
+    c_py = scan_offtargets_2bit(queries, tx_small, use_cpp=False)
+    t_py = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    c_cpp = scan_offtargets_2bit(queries, tx_small, use_cpp=True)
+    t_cpp = time.perf_counter() - t0
+    assert np.array_equal(c_py, c_cpp), "Off-target mismatch!"
+    print(f"  [1] Off-Target 0/1/2-mm (20 ASOs x 200k nt): Python={t_py*1000:.1f} ms | C++17={t_cpp*1000:.2f} ms | Speedup={t_py/max(t_cpp,1e-9):.1f}x")
+
+    # Throughput test on 50M nt (~1/25 of entire human transcriptome!)
+    tx_big = tx_small * 250  # 50,000,000 nt
+    t0 = time.perf_counter()
+    _ = scan_offtargets_2bit(queries, tx_big, use_cpp=True)
+    t_50m = time.perf_counter() - t0
+    print(f"      -> C++17+OpenMP Full Throughput (20 ASOs x 50M nt): {t_50m:.3f} s ({50.0/t_50m:.1f} M nt/s)")
+
+    # 2. NSGA-II non-dominated sorting + crowding distance (N=400, 4 objectives)
+    objs = rng.random((400, 4), dtype=np.float32)
+    t0 = time.perf_counter()
+    r_py, _, _ = nsga2_rank_crowding(objs, use_cpp=False)
+    t_py = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    r_cpp, _, _ = nsga2_rank_crowding(objs, use_cpp=True)
+    t_cpp = time.perf_counter() - t0
+    assert np.array_equal(r_py, r_cpp), "NSGA-II rank mismatch!"
+    print(f"  [2] NSGA-II Pareto Sort (N=400, 4 obj)     : Python={t_py*1000:.1f} ms | C++17={t_cpp*1000:.2f} ms | Speedup={t_py/max(t_cpp,1e-9):.1f}x")
+
+    # 3. 105-dim ASO chemical featurizer (N=4,000 ASOs)
+    chems_pool = np.array(list("dCLMO"))
+    seqs = ["".join(rng.choice(bases, 18)) for _ in range(4000)]
+    chems = ["".join(rng.choice(chems_pool, 18)) for _ in range(4000)]
+    vocab = {"A": 1, "C": 2, "L": 3, "M": 4, "O": 5, "d": 6}
+    is_ps = np.ones(4000, dtype=np.float32)
+    dg = rng.uniform(-5.0, 0.0, size=4000).astype(np.float32)
+    t0 = time.perf_counter()
+    f_py = chem_feat_batch_105(seqs, chems, vocab, is_ps, dg, use_cpp=False)
+    t_py = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    f_cpp = chem_feat_batch_105(seqs, chems, vocab, is_ps, dg, use_cpp=True)
+    t_cpp = time.perf_counter() - t0
+    assert np.allclose(f_py, f_cpp, atol=1e-5), "Chem feat mismatch!"
+    print(f"  [3] 105-dim ASO Chem Features (N=4,000)    : Python={t_py*1000:.1f} ms | C++17={t_cpp*1000:.2f} ms | Speedup={t_py/max(t_cpp,1e-9):.1f}x")
+
+    # 4. 54-dim TLR7/8 3-mer featurizer (N=20,000 3-mers)
+    r_bases = np.array(list("ACGU"))
+    c3_pool = np.array(list("mdr"))
+    b3 = ["".join(rng.choice(r_bases, 3)) for _ in range(20000)]
+    c3 = ["".join(rng.choice(c3_pool, 3)) for _ in range(20000)]
+    t0 = time.perf_counter()
+    t_f_py = tlr78_3mer_feat_batch(b3, c3, use_cpp=False)
+    t_py = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    t_f_cpp = tlr78_3mer_feat_batch(b3, c3, use_cpp=True)
+    t_cpp = time.perf_counter() - t0
+    assert np.allclose(t_f_py, t_f_cpp, atol=1e-6), "TLR7/8 3-mer feat mismatch!"
+    print(f"  [4] 54-dim TLR7/8 3-mer Features (N=20,000): Python={t_py*1000:.1f} ms | C++17={t_cpp*1000:.2f} ms | Speedup={t_py/max(t_cpp,1e-9):.1f}x")
+
+
+def cmd_score_aso(args):
+    paths = get_paths(args.project_root)
+    scorer = TLR78SafetyScorer(paths.tlr78_ckpt)
+    rep = scorer.score_aso(args.seq, chem_pat=args.chem, use_5mc=not args.no_5mc)
+    status = "HIGH-RISK TLR8 (>=1.3x)" if rep.is_tlr8_hazard else "SAFE (<1.3x)"
+    print(f"ASO Sequence  : {rep.aso_dna} ({rep.chem_pat})")
+    print(f"Stealth v2.0  : {rep.stealth_v2:.1f} / 100  [{status}]")
+    print(f"Human TLR7    : {rep.mean_htlr7:.3f} (mean 3-mer)")
+    print(f"Human TLR8    : {rep.max_htlr8:.3f}x (worst-case 3-mer)")
+    print(f"PBMC IFN-a    : {rep.mean_pbmc_ifna:.3f} (mean 3-mer)")
+
+
+def cmd_scan_offtarget(args):
+    seqs = [s.strip().upper() for s in args.seqs.split(",") if s.strip()]
+    excl = [e.strip() for e in args.exclude.split(",") if e.strip()] if args.exclude else ()
+    t0 = time.perf_counter()
+    counts, n_tx, n_nt = scan_fasta_offtargets(seqs, Path(args.fasta), exclude_substrings=excl)
+    dt = time.perf_counter() - t0
+    print(f"Scanned {n_tx:,} transcripts ({n_nt/1e6:.2f}M nt) in {dt:.2f}s (C++17/OpenMP={has_cpp_accel()})")
+    for s, c in zip(seqs, counts):
+        print(f"  {s} : 0mm={c[0]} | 1mm={c[1]} | 2mm={c[2]}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="immunoaso", description="ImmunoASO-Design v3.0 CLI")
+    parser.add_argument("--project-root", default=None, help="Override project root directory")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_info = sub.add_parser("info", help="Show environment, C++17 core, and checkpoint inventory")
+    p_info.set_defaults(func=cmd_info)
+
+    p_bench = sub.add_parser("bench-cpp", help="Benchmark C++17+OpenMP acceleration vs pure Python")
+    p_bench.set_defaults(func=cmd_bench_cpp)
+
+    p_score = sub.add_parser("score-aso", help="Score ASO immunogenicity with real 2026 Nat Immunol TLR7/8 model")
+    p_score.add_argument("--seq", required=True, help="ASO DNA sequence (5'->3')")
+    p_score.add_argument("--chem", default=None, help="Chemical pattern (e.g. LOMMLOMOOOLOOMMLOL); defaults to uniform 2'-MOE")
+    p_score.add_argument("--no-5mc", action="store_true", help="Disable 5-methylcytosine CpG protection")
+    p_score.set_defaults(func=cmd_score_aso)
+
+    p_ot = sub.add_parser("scan-offtarget", help="Exact 0/1/2-mm off-target scan against FASTA/FASTA.GZ")
+    p_ot.add_argument("--seqs", required=True, help="Comma-separated ASO DNA sequences (5'->3')")
+    p_ot.add_argument("--fasta", required=True, help="Path to transcriptome .fa or .fa.gz")
+    p_ot.add_argument("--exclude", default="", help="Comma-separated header substrings to exclude (e.g. target gene)")
+    p_ot.set_defaults(func=cmd_scan_offtarget)
+
+    args = parser.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

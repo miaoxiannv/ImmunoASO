@@ -1,0 +1,21 @@
+{
+  "repo": "barneyhill/aso-atlas-2",
+  "endpoints": {
+    "dose_response.parquet": {
+      "task": "reg",
+      "test_r": 0.5161617765979514,
+      "test_rho": 0.5569978168747355,
+      "n_train": 73763,
+      "n_test": 14386,
+      "split": "Zero-Leakage Group(target_RNA): 104 tr / 13 va / 14 te"
+    },
+    "in_vitro_inhibition.parquet": {
+      "task": "reg",
+      "test_r": 0.3396142941250387,
+      "test_rho": 0.3162476452719939,
+      "n_train": 82829,
+      "n_test": 7549,
+      "split": "Zero-Leakage Group(target_RNA): 308 tr / 38 va / 39 te"
+    }
+  }
+}

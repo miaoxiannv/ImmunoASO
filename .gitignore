@@ -1,0 +1,56 @@
+# Python & build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments & IDE
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Large model checkpoints, raw genomic data, and binary caches (host on HuggingFace/Zenodo)
+checkpoints/
+data_raw/
+runs/
+tools/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+*.pkl
+*.pkl.gz
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.2bit
+*.bam
+*.bai
+*.bw
+*.bigWig
+*.gtf.gz
+*.bed.gz
+*.gct.gz
+*.parquet
+*.pptx
+*.zip
+data/tlr78_real/
+data/public_benchmarks/*.xlsx
+data/public_benchmarks/*.pdf
+
+# Secrets & environment
+.env
+.env.*
+*.pem
+*.key
+cookies.json
+credentials.json
