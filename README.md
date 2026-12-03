@@ -6,7 +6,7 @@
 
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.1+-EE4C2C.svg)](https://pytorch.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Zero-Leakage chr20-22](https://img.shields.io/badge/chr20--22_2--PAS_r-0.9186_(vs_AP2+Mot_0.8273_%7C_Borzoi_0.6241)-1B7A6E.svg)](#1-frozen-head-to-head-comparison-against-sota-zero-leakage-human-chr2022)
+[![Zero-Leakage chr20-22](https://img.shields.io/badge/chr20--22_2--PAS_r-0.9186_(vs_AP2+Mot_0.8273_%7C_Borzoi_0.6286)-1B7A6E.svg)](#1-frozen-head-to-head-comparison-against-sota-zero-leakage-human-chr2022)
 [![CD4+ T-Cell 3'aQTL](https://img.shields.io/badge/NatCommun_2023_CD4_3'aQTL_Prox_ρ-0.3779_(TopQ)-6B4C9A.svg)](#2-primary-human-cd4-t-cell-3aqtl-zero-shot-benchmark-nature-communications-2023)
 [![Pro-Inflam Candidates](https://img.shields.io/badge/Thermo--Filtered_Candidates-65_ASOs_(15_Targets)-C25638.svg)](#rational-steric-blocking-aso-candidate-prioritization--thermodynamics)
 
@@ -32,7 +32,7 @@
 **ImmunoASO** is an interpretable computational framework for context-aware alternative polyadenylation (APA) prediction and *in silico* prioritization of nuclear steric-blocking antisense oligonucleotide (2'-MOE / 5mC / PS ASO) candidates targeting pro-inflammatory autoimmune 3'UTR regulatory axes.
 
 - **Dual-Resolution Multi-Omics APA Oracle**: Combines a 16-kb global `U-Net + 8-Layer Transformer` (8-bp resolution, 44M parameters, co-trained on 126 ENCODE eCLIP RBPs, `AUROC = 0.8670`) with a 1-bp dilated convolutional cis-encoder (256-bp PAS crop, `GroupNorm`), **GTEx v10 FiLM conditioning** (`gene_median_tpm.gct.gz`: 68 tissue/sub-tissue columns + 3 summary statistics = 71 dims, 58,988 genes), GENCODE v46 TES/3'SS splice-coupling, 3'UTR AU-rich element (ARE) features, and a **3-layer Competitive PAS Site Transformer**.
-- **Head-to-Head Gain Over Calibrated `APARENT2` & Zero-Shot `Borzoi` (`Human chr20–22`)**: On strictly held-out `Human chr20–22` loci, **ImmunoASO** (`r = 0.9186`, `Top-1 = 91.1%` on clean 2-PAS loci) outperforms feature-matched **`APARENT2 + Motif (CSE-70 Calibrated)`** (`r = 0.8273`, `Top-1 = 84.8%`), **`PAS Motif + Softmax-KL`** (`r = 0.7990`), **`APARENT2 (CSE-70 Raw)`** (`r = 0.6901`), and official 524-kb **`Borzoi`** zero-shot RNA-seq coverage ratio (`r = 0.6241`, `Top-1 = 72.2%`).
+- **Head-to-Head Gain Over Calibrated `APARENT2` & Strand-Specific Untransformed `Borzoi` (`Human chr20–22`)**: On strictly held-out `Human chr20–22` loci, **ImmunoASO** (`r = 0.9186`, `Top-1 = 91.1%` on clean 2-PAS loci; `r = 0.9312` even with all GENCODE/GTEx inputs zeroed at inference) outperforms feature-matched **`APARENT2 + Motif (CSE-70 Calibrated)`** (`r = 0.8273`, `Top-1 = 84.8%`), **`PAS Motif + Softmax-KL`** (`r = 0.7990`), **`APARENT2 (CSE-70 Raw)`** (`r = 0.6901`), and official 524-kb **`Borzoi`** (`targets_human.txt` strand-matched ENCODE RNA-seq with official untransform: `r = 0.6286`, `Top-1 = 72.2%`).
 - **Transparent Zero-Shot 3'aQTL Evaluation**: Stratified by distance to PAS on primary human CD4+ T-cell 3'aQTLs (Li et al., *Nature Communications* 2023) with paired McNemar testing—showing parity with `APARENT2` inside the shared 205-bp window (`≤90 bp`, McNemar `p = 0.349`) and openly reporting LD-diluted distal 3'aQTL limitations (`150–2,000 bp`).
 
 ---
@@ -50,9 +50,9 @@ For **APARENT2** (`johli/aparent-resnet`), every PAS window is aligned with its 
 | **Tier 1: Unfiltered All** | 641 | **0.8730 (78.8%)** | 0.7701 (68.5%) | 0.7485 (66.6%) | 0.5584 (56.0%) | — |
 | **Tier 2: High-Expression (`TPM ≥ 15`)** | 414 | **0.9135 (83.6%)** | 0.7970 (69.6%) | 0.7756 (69.3%) | 0.5639 (53.9%) | — |
 | **Tier 3: Standard APA QC** | 198 | **0.9161 (86.4%)** | 0.7719 (71.2%) | 0.7366 (71.2%) | 0.6105 (58.6%) | — |
-| **Tier 4: Clean 2-PAS Binary** | 79 | **0.9186 (91.1%)** | 0.8273 (84.8%) | 0.7990 (84.8%) | 0.6901 (77.2%) | 0.6241 (72.2%) |
+| **Tier 4: Clean 2-PAS Binary** | 79 | **0.9186 (91.1%)** | 0.8273 (84.8%) | 0.7990 (84.8%) | 0.6901 (77.2%) | 0.6286 (72.2%) |
 
-*(Notice that under exact CSE-70 alignment and matched features, `APARENT2 + Motif (Calibrated)` consistently outperforms `PAS Motif + Softmax-KL` across all 4 tiers, while **ImmunoASO** maintains a `+0.0913` to `+0.1442` Pearson `r` margin over `APARENT2 + Motif (Calibrated)` and `+0.2945` over zero-shot `Borzoi`.)*
+*(Under exact CSE-70 alignment and matched features, `APARENT2 + Motif (Calibrated)` strictly outperforms `PAS Motif + Softmax-KL` across all 4 tiers, while **ImmunoASO** leads `APARENT2 + Motif (Calibrated)` by `+0.0913` to `+0.1442` Pearson `r` and strand-matched untransformed `Borzoi` by `+0.2900` Pearson `r`. Unstranded GTEx 87-tissue `Borzoi` tracks yield `r = 0.4141`, `Top-1 = 64.6%`; full details in [`results/rigorous_3tests_summary.json`](results/rigorous_3tests_summary.json).)*
 
 ### 2. Primary Human CD4+ T-Cell 3'aQTL Zero-Shot Benchmark (*Nature Communications* 2023)
 
@@ -67,14 +67,19 @@ Evaluated **strictly zero-shot** on primary human CD4+ T-cell 3'aQTLs (`CD4T-cel
 
 *(Honest interpretation: inside the shared 205-bp local cis-window, **ImmunoASO** and **APARENT2** are statistically tied overall (`McNemar p = 0.349`), with **APARENT2** slightly higher on Top-Quartile proximal variants (`67.0%` vs. `59.1%`). On un-fine-mapped distal CD4+ T-cell 3'aQTLs (`150–2,000 bp`), **APARENT2** outputs zero due to its 205-bp receptive field, while **ImmunoASO** produces non-zero predictions that do not reach statistical significance (`ρ = 0.0715`, `p = 0.182`), reflecting heavy LD-proxy dilution in non-fine-mapped QTL summary statistics.)*
 
-### 3. *In Silico* Cis-Element Interpretability Sanity Check (`chr20–22` 2-PAS Loci)
+### 3. Annotation-Zeroing Leakage Audit & Cis-Element Interpretability Check (`chr20–22`)
 
-We tested both **ImmunoASO** and **APARENT2** on identical 20-nt cis-element masks as an *in silico* interpretability sanity check (note: this measures learned cis-motif sensitivity, not external experimental knockdown validation):
+To verify that **ImmunoASO** does not rely on GENCODE annotation shortcuts (`x[4:7]` exon/CDS/UTR masks or `site_omics[0:4]` GENCODE TES counts), we zeroed out these features directly at inference time on `Human chr20–22` ([`eval/benchmark_rigorous_3tests.py`](eval/benchmark_rigorous_3tests.py) → [`results/rigorous_3tests_summary.json`](results/rigorous_3tests_summary.json)):
 
-| 20-nt *In Silico* Masking Perturbation (`chr20–22`) | Expected Canonical Direction | Loci n | **ImmunoASO** Concordance | **APARENT2 (CSE-70)** Concordance |
-| :--- | :--- | :---: | :---: | :---: |
-| **Proximal DSE (`+8..+28 bp` downstream of pPAS)** | 3'UTR Lengthening (`ΔProx < 0`) | 79 | **89.9%** (`71/79`) | 53.2% (`42/79`) |
-| **Distal `UGUA` (`-55..-35 bp` upstream of dPAS)** | 3'UTR Shortening (`ΔProx > 0`) | 21 | **85.7%** (`18/21`) | 38.1% (`8/21`) |
+| Inference-Time Feature Zeroing (`Human chr20–22`, Single-Shift) | Tier 1 All (`n = 641`) r (Top-1) | Tier 3 Std QC (`n = 198`) r (Top-1) | Tier 4 Clean 2-PAS (`n = 79`) r (Top-1) |
+| :--- | :---: | :---: | :---: |
+| **Full `ImmunoASO`** | **0.8801 (80.8%)** | **0.9201 (88.4%)** | 0.9283 (94.9%) |
+| **Zero GENCODE TES Counts Only** (`site_omics[0:4] = 0`) | 0.8775 (80.5%) | 0.9158 (86.4%) | 0.9312 (93.7%) |
+| **Zero GENCODE Masks Only** (`x[4:7] = 0`) | 0.8426 (77.4%) | 0.8802 (84.3%) | **0.9349 (96.2%)** |
+| **Zero BOTH GENCODE Masks & TES** (`x[4:7] = 0`, `TES = 0`) | 0.8379 (78.0%) | 0.8763 (82.8%) | 0.9345 (**97.5%**) |
+| **Zero ALL GENCODE + GTEx** (Pure Sequence + PhastCons + RNA Struct) | 0.8358 (77.5%) | 0.8739 (84.3%) | 0.9312 (**97.5%**) |
+
+*(Zeroing GENCODE TES counts causes only a `-0.0026` change on All-641; zeroing ALL GENCODE masks, TES counts, and GTEx simultaneously still preserves `r = 0.8358` unfiltered, `0.8739` Std-QC, and `0.9312` (`97.5%` Top-1) on clean 2-PAS loci—confirming performance is driven by sequence, RNA structure, and 126-RBP representations rather than annotation leakage. On cis-element interpretability sanity checks, **ImmunoASO** achieves `89.9%` on proximal DSE masking and `85.7%` on distal `UGUA` masking, while **APARENT2** reaches `95.2%` (`20/21`) when exact `TGTA` motifs are knocked out to neutral `NNNN`—demonstrating that both models learn canonical PAS cis-grammar, whereas `ImmunoASO`'s primary advantage lies in multi-PAS locus-level context.)*
 
 ### 4. Architectural Component Ablation (`Human chr20–22`, Unfiltered `n = 641`)
 
