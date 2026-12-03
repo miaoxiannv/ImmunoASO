@@ -1,0 +1,250 @@
+{
+  "aparent2_sanity": {
+    "aataaa": -0.1857,
+    "gggggg": -2.5301,
+    "delta": 2.3445
+  },
+  "chr20_22_frozen_7tta": {
+    "tier1_unfiltered": {
+      "ImmunoASO": {
+        "n_loci": 641,
+        "r": 0.873,
+        "rho": 0.8201,
+        "mae": 0.0952,
+        "top1": 0.7878
+      },
+      "APARENT2_Calibrated": {
+        "n_loci": 641,
+        "r": 0.6701,
+        "rho": 0.6059,
+        "mae": 0.1863,
+        "top1": 0.6147
+      },
+      "APARENT2_Raw": {
+        "n_loci": 641,
+        "r": 0.5594,
+        "rho": 0.5038,
+        "mae": 0.2062,
+        "top1": 0.5601
+      },
+      "Motif_Ridge": {
+        "n_loci": 641,
+        "r": 0.7482,
+        "rho": 0.7012,
+        "mae": 0.1576,
+        "top1": 0.6661
+      }
+    },
+    "tier2_tpm15": {
+      "ImmunoASO": {
+        "n_loci": 414,
+        "r": 0.9135,
+        "rho": 0.7925,
+        "mae": 0.0741,
+        "top1": 0.8357
+      },
+      "APARENT2_Calibrated": {
+        "n_loci": 414,
+        "r": 0.6946,
+        "rho": 0.583,
+        "mae": 0.1775,
+        "top1": 0.6232
+      },
+      "APARENT2_Raw": {
+        "n_loci": 414,
+        "r": 0.5677,
+        "rho": 0.4868,
+        "mae": 0.1983,
+        "top1": 0.5435
+      },
+      "Motif_Ridge": {
+        "n_loci": 414,
+        "r": 0.7753,
+        "rho": 0.6798,
+        "mae": 0.1474,
+        "top1": 0.6932
+      }
+    },
+    "tier3_std_qc": {
+      "ImmunoASO": {
+        "n_loci": 198,
+        "r": 0.9161,
+        "rho": 0.8493,
+        "mae": 0.0887,
+        "top1": 0.8636
+      },
+      "APARENT2_Calibrated": {
+        "n_loci": 198,
+        "r": 0.6636,
+        "rho": 0.6227,
+        "mae": 0.2142,
+        "top1": 0.6465
+      },
+      "APARENT2_Raw": {
+        "n_loci": 198,
+        "r": 0.6188,
+        "rho": 0.5747,
+        "mae": 0.2146,
+        "top1": 0.596
+      },
+      "Motif_Ridge": {
+        "n_loci": 198,
+        "r": 0.7367,
+        "rho": 0.7043,
+        "mae": 0.1872,
+        "top1": 0.7121
+      }
+    },
+    "tier4_clean_2pas": {
+      "ImmunoASO": {
+        "n_loci": 79,
+        "r": 0.9186,
+        "rho": 0.8783,
+        "mae": 0.0972,
+        "top1": 0.9114
+      },
+      "APARENT2_Calibrated": {
+        "n_loci": 79,
+        "r": 0.6746,
+        "rho": 0.7081,
+        "mae": 0.2609,
+        "top1": 0.7468
+      },
+      "APARENT2_Raw": {
+        "n_loci": 79,
+        "r": 0.6985,
+        "rho": 0.6505,
+        "mae": 0.2425,
+        "top1": 0.7848
+      },
+      "Motif_Ridge": {
+        "n_loci": 79,
+        "r": 0.7983,
+        "rho": 0.7963,
+        "mae": 0.2033,
+        "top1": 0.8481
+      }
+    }
+  },
+  "cd4_tcell_natcomm2023_3aqtl": {
+    "ImmunoASO": {
+      "all": {
+        "n": 400,
+        "sign_acc": 0.54,
+        "hits": 216,
+        "binom_p": 0.06051641842304961,
+        "rho": 0.1511,
+        "spearman_p": 0.002440180706540498
+      },
+      "top_quartile": {
+        "n": 100,
+        "sign_acc": 0.61,
+        "hits": 61,
+        "binom_p": 0.017600100108852396,
+        "rho": 0.3578,
+        "spearman_p": 0.0002576844751573825
+      }
+    },
+    "APARENT2": {
+      "all": {
+        "n": 400,
+        "sign_acc": 0.475,
+        "hits": 190,
+        "binom_p": 0.8531459409191088,
+        "rho": 0.1392,
+        "spearman_p": 0.005277550937715801
+      },
+      "top_quartile": {
+        "n": 100,
+        "sign_acc": 0.61,
+        "hits": 61,
+        "binom_p": 0.017600100108852396,
+        "rho": 0.3457,
+        "spearman_p": 0.0004269745730789914
+      }
+    }
+  },
+  "bimodal_rbp_perturbation_chr20_22": {
+    "cstf2_dse_mask_lengthening": {
+      "n": 79,
+      "hits": 71,
+      "concordance": 0.8987,
+      "mean_dprox": -0.1149,
+      "binom_p": 4.845561508536014e-14
+    },
+    "cfim25_ugua_mask_shortening": {
+      "n": 21,
+      "hits": 18,
+      "concordance": 0.8571,
+      "mean_dprox": 0.0861,
+      "binom_p": 0.0007448196411132812
+    }
+  },
+  "distal_3utr_are_mirna_audit": [
+    {
+      "gene": "CD40",
+      "chrom": "chr20",
+      "strand": "+",
+      "context": "SLE/RA B-cell co-stimulation (Tier-1 uncontroversial)",
+      "distal_ext_bp": 891,
+      "are_auuua_count": 1,
+      "u_richness": 0.238,
+      "immune_mirna_7mer_hits": {},
+      "total_mirna_hits": 0
+    },
+    {
+      "gene": "IFNAR1",
+      "chrom": "chr21",
+      "strand": "+",
+      "context": "SLE Type-I IFN receptor; anifrolumab axis (Tier-1 uncontroversial)",
+      "distal_ext_bp": 3985,
+      "are_auuua_count": 5,
+      "u_richness": 0.288,
+      "immune_mirna_7mer_hits": {
+        "miR-150-5p": 1
+      },
+      "total_mirna_hits": 1
+    },
+    {
+      "gene": "IFNAR2",
+      "chrom": "chr21",
+      "strand": "+",
+      "context": "SLE Type-I IFN receptor subunit (Tier-1 uncontroversial)",
+      "distal_ext_bp": 2964,
+      "are_auuua_count": 4,
+      "u_richness": 0.265,
+      "immune_mirna_7mer_hits": {
+        "miR-150-5p": 1
+      },
+      "total_mirna_hits": 1
+    },
+    {
+      "gene": "MAPK1",
+      "chrom": "chr22",
+      "strand": "-",
+      "context": "RA synovial/macrophage inflammation (Note: SLE T-cell ERK is hypoactive)",
+      "distal_ext_bp": 3890,
+      "are_auuua_count": 10,
+      "u_richness": 0.321,
+      "immune_mirna_7mer_hits": {
+        "miR-21-5p": 1,
+        "miR-181a-5p": 2
+      },
+      "total_mirna_hits": 3
+    },
+    {
+      "gene": "IKZF1",
+      "chrom": "chr7",
+      "strand": "+",
+      "context": "SLE plasmablast/IFN axis; iberdomide pharmacological precedent",
+      "distal_ext_bp": 3538,
+      "are_auuua_count": 8,
+      "u_richness": 0.306,
+      "immune_mirna_7mer_hits": {
+        "miR-146a-5p": 1
+      },
+      "total_mirna_hits": 1
+    }
+  ],
+  "elapsed_s": 155.6
+}
