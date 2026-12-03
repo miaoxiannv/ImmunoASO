@@ -1,10 +1,10 @@
 {
-  "n_screened": 90,
-  "n_thermo_pass": 78,
+  "n_screened": 75,
+  "n_thermo_pass": 65,
   "pass_rate": 0.8667,
-  "mean_dg_duplex_kcal": -28.07,
-  "mean_dg_aso_self_kcal": -0.61,
-  "mean_dg_net_moe_kcal": -29.5,
+  "mean_dg_duplex_kcal": -28.21,
+  "mean_dg_aso_self_kcal": -0.55,
+  "mean_dg_net_moe_kcal": -29.79,
   "wetlab_order_sheet": [
     {
       "order_id": "IASO-CD40-01",
@@ -35,20 +35,6 @@
       "displaced_rbps": "CSTF2(-0.08)"
     },
     {
-      "order_id": "IASO-ITCH-01",
-      "role": "Lead (Zero-Leakage chr20-22)",
-      "gene": "ITCH",
-      "pathway": "T-Cell / Autoimm",
-      "aso_seq_5to3": "GAGCAGAACAATAAGGCAAT",
-      "idt_2moe_5mc_ps": "/52MOErG/*/i2MOErA/*/i2MOErG/*/i2MOErC/*/i2MOErA/*/i2MOErG/*/i2MOErA/*/i2MOErA/*/i2MOErC/*/i2MOErA/*/i2MOErA/*/i2MOErT/*/i2MOErA/*/i2MOErA/*/i2MOErG/*/i2MOErG/*/i2MOErC/*/i2MOErA/*/i2MOErA/*/32MOErT/",
-      "delta_prox_imm": "-0.3686",
-      "delta_dist_nat": "0.2823",
-      "dg_net_moe_kcal": -34.68,
-      "dg_aso_self_kcal": 0.0,
-      "stealth_score": "1.0",
-      "displaced_rbps": "CSTF2(-0.03)"
-    },
-    {
       "order_id": "IASO-IFNAR1-01",
       "role": "Lead (Zero-Leakage chr20-22)",
       "gene": "IFNAR1",
@@ -61,6 +47,20 @@
       "dg_aso_self_kcal": 0.0,
       "stealth_score": "0.8475",
       "displaced_rbps": "CSTF2(-0.07)"
+    },
+    {
+      "order_id": "IASO-MAPK1-01",
+      "role": "Lead (Zero-Leakage chr20-22)",
+      "gene": "MAPK1",
+      "pathway": "Inflam / RA-SLE",
+      "aso_seq_5to3": "CCAGAGGAAAGCAACACTGA",
+      "idt_2moe_5mc_ps": "/52MOErC/*/i2MOErC/*/i2MOErA/*/i2MOErG/*/i2MOErA/*/i2MOErG/*/i2MOErG/*/i2MOErA/*/i2MOErA/*/i2MOErA/*/i2MOErG/*/i2MOErC/*/i2MOErA/*/i2MOErA/*/i2MOErC/*/i2MOErA/*/i2MOErC/*/i2MOErT/*/i2MOErG/*/32MOErA/",
+      "delta_prox_imm": "-0.308",
+      "delta_dist_nat": "0.1139",
+      "dg_net_moe_kcal": -35.91,
+      "dg_aso_self_kcal": -1.8,
+      "stealth_score": "1.0",
+      "displaced_rbps": "CSTF2(-0.10)"
     },
     {
       "order_id": "IASO-IKZF1-01",

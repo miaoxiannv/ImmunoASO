@@ -1,0 +1,137 @@
+{
+  "aparent2_backend": "exact_pytorch_h5",
+  "chr20_22_head2head": {
+    "tier1_unfiltered": {
+      "ImmunoASO_v8": {
+        "n_loci": 641,
+        "r": 0.873,
+        "rho": 0.8201,
+        "mae": 0.0952,
+        "top1": 0.7878
+      },
+      "APARENT2": {
+        "n_loci": 641,
+        "r": 0.5593,
+        "rho": 0.5037,
+        "mae": 0.2062,
+        "top1": 0.5601
+      },
+      "Motif_Ridge": {
+        "n_loci": 641,
+        "r": 0.7357,
+        "rho": 0.6885,
+        "mae": 0.1551,
+        "top1": 0.663
+      }
+    },
+    "tier2_tpm15": {
+      "ImmunoASO_v8": {
+        "n_loci": 414,
+        "r": 0.9134,
+        "rho": 0.7926,
+        "mae": 0.0742,
+        "top1": 0.8357
+      },
+      "APARENT2": {
+        "n_loci": 414,
+        "r": 0.5677,
+        "rho": 0.4868,
+        "mae": 0.1983,
+        "top1": 0.5435
+      },
+      "Motif_Ridge": {
+        "n_loci": 414,
+        "r": 0.7637,
+        "rho": 0.6691,
+        "mae": 0.1446,
+        "top1": 0.6812
+      }
+    },
+    "tier3_std_qc": {
+      "ImmunoASO_v8": {
+        "n_loci": 198,
+        "r": 0.916,
+        "rho": 0.8494,
+        "mae": 0.0888,
+        "top1": 0.8636
+      },
+      "APARENT2": {
+        "n_loci": 198,
+        "r": 0.6188,
+        "rho": 0.5747,
+        "mae": 0.2146,
+        "top1": 0.596
+      },
+      "Motif_Ridge": {
+        "n_loci": 198,
+        "r": 0.7211,
+        "rho": 0.6902,
+        "mae": 0.1838,
+        "top1": 0.697
+      }
+    },
+    "tier4_clean_2pas": {
+      "ImmunoASO_v8": {
+        "n_loci": 79,
+        "r": 0.9188,
+        "rho": 0.8786,
+        "mae": 0.0971,
+        "top1": 0.9114
+      },
+      "APARENT2": {
+        "n_loci": 79,
+        "r": 0.6985,
+        "rho": 0.6505,
+        "mae": 0.2425,
+        "top1": 0.7848
+      },
+      "Motif_Ridge": {
+        "n_loci": 79,
+        "r": 0.7832,
+        "rho": 0.7897,
+        "mae": 0.1903,
+        "top1": 0.8481
+      }
+    }
+  },
+  "rosmap_brain_sc3aqtl_head2head": {
+    "ImmunoASO_v8": {
+      "all": {
+        "n": 77,
+        "sign_acc": 0.5584,
+        "hits": 43,
+        "binom_p": 0.18101589886983077,
+        "rho": 0.2873,
+        "spearman_p": 0.011300896339477758
+      },
+      "top_quartile": {
+        "n": 20,
+        "sign_acc": 0.8,
+        "hits": 16,
+        "binom_p": 0.005908966064453125,
+        "rho": 0.5038,
+        "spearman_p": 0.02353803922116817
+      }
+    },
+    "APARENT2": {
+      "all": {
+        "n": 77,
+        "sign_acc": 0.5714,
+        "hits": 44,
+        "binom_p": 0.12715233307385,
+        "rho": 0.2808,
+        "spearman_p": 0.013377523552971058
+      },
+      "top_quartile": {
+        "n": 20,
+        "sign_acc": 0.75,
+        "hits": 15,
+        "binom_p": 0.020694732666015625,
+        "rho": 0.5624,
+        "spearman_p": 0.00984430003305582
+      }
+    }
+  },
+  "gtex_whole_blood_3aqtl_head2head": {},
+  "elapsed_s": 71.0
+}

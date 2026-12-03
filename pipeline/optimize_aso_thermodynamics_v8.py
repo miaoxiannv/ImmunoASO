@@ -86,6 +86,7 @@ def compute_viennarna_thermo(aso_dna: str, rna_access_local: float):
 
     return {
         "dg_duplex_kcal": round(dg_duplex, 2),
+        "dg_moe_empirical_kcal": round(dg_moe_bonus, 2),
         "dg_aso_self_kcal": round(dg_self, 2),
         "dg_aso_dimer_kcal": round(dg_dimer, 2),
         "dg_target_open_kcal": round(dg_open, 2),
@@ -95,20 +96,28 @@ def compute_viennarna_thermo(aso_dna: str, rna_access_local: float):
     }
 
 
+# Anti-inflammatory / immune-checkpoint negative regulators excluded from pPAS-blocking
+# downregulation (loss of ITCH, CBLB, or FOXP1 exacerbates autoimmunity).
+ANTI_INFLAM_EXCLUDE = {"ITCH", "CBLB", "FOXP1"}
+
+
 def main():
     rows = list(csv.DictReader(open(IN_CSV, encoding="utf-8")))
     enriched = []
+    excluded_genes = set()
     for r in rows:
+        if r["gene"] in ANTI_INFLAM_EXCLUDE:
+            excluded_genes.add(r["gene"])
+            continue
         th = compute_viennarna_thermo(r["aso_seq_5to3"], float(r["rna_accessibility"]))
-        # Updated Thermo-Aware Clinical Composite Score
+        # Mechanistically consistent Steric-Blocking Composite Score (Gapmer ChemGT decoupled!)
         eff = max(0.0, -0.5 * (float(r["delta_prox_native"]) + float(r["delta_prox_immune_film"])))
         comp_thermo = (
-            0.40 * min(eff / 0.35, 1.0)
+            0.50 * min(eff / 0.35, 1.0)
             + 0.25 * float(r["stealth_score"])
-            + 0.20 * th["thermo_score"]
-            + 0.15 * float(r["chemgt_potency_moe_po"])
+            + 0.25 * th["thermo_score"]
         )
-        nr = dict(r)
+        nr = {k: v for k, v in r.items() if k != "chemgt_potency_moe_po"}
         nr.update(th)
         nr["idt_2moe_5mc_ps"] = to_idt_moe_ps(r["aso_seq_5to3"])
         nr["thermo_composite_score"] = round(float(comp_thermo), 4)
@@ -121,10 +130,10 @@ def main():
         w.writerows(enriched)
 
     n_pass = sum(1 for x in enriched if x["thermo_gate_pass"])
-    print(f"=== [Optimization 2: ViennaRNA Thermodynamics] Screened {len(enriched)} ASOs | Thermo-Gate Pass: {n_pass}/{len(enriched)} ({n_pass/len(enriched)*100:.1f}%) ===")
+    print(f"=== [Clean Steric-Blocking Thermodynamics] Excluded anti-inflammatory {sorted(excluded_genes)} | Screened {len(enriched)} ASOs (15 pro-inflammatory targets) | Thermo-Gate Pass: {n_pass}/{len(enriched)} ({n_pass/len(enriched)*100:.1f}%) ===")
 
-    # Build curated Wet-Lab Order Sheet (Top zero-leakage leads: CD40, IFNAR2, ITCH, IFNAR1 + IKZF1 + Controls)
-    priority_genes = ["CD40", "IFNAR2", "ITCH", "IFNAR1", "IKZF1"]
+    # Build curated Priority Experimental Candidate Panel (Zero-leakage pro-inflammatory CD40, IFNAR2, IFNAR1, MAPK1 + SLE hub IKZF1 + Controls)
+    priority_genes = ["CD40", "IFNAR2", "IFNAR1", "MAPK1", "IKZF1"]
     order_rows = []
     for g in priority_genes:
         g_cands = [x for x in enriched if x["gene"] == g and x["thermo_gate_pass"]]
@@ -208,10 +217,10 @@ def main():
     sc = ax.scatter(dg_net[passed], dpau[passed], c=stealth[passed], cmap="viridis", s=55, edgecolors="#1E293B", lw=0.6, label="Thermo-Gate Pass")
     ax.scatter(dg_net[~passed], dpau[~passed], c="#CBD5E1", marker="x", s=45, label="Filtered (Weak ΔG / Hairpin)")
     ax.axvline(-22.0, color="#C25638", ls="--", lw=1.0, label="ΔG_net Gate (-22 kcal/mol)")
-    plt.colorbar(sc, ax=ax, label="TLR7/8/9 Stealth Score")
-    ax.set_xlabel("Net 2'-MOE Binding Free Energy ΔG_net (kcal/mol)")
+    plt.colorbar(sc, ax=ax, label="TLR7/8/9 Motif Avoidance Score")
+    ax.set_xlabel("Net Binding Energy ΔG_net (ViennaRNA + Empirical 2'-MOE, kcal/mol)")
     ax.set_ylabel("Immune-FiLM Proximal Suppression (-ΔPAU)")
-    ax.set_title("A. ViennaRNA ΔG_net vs. APA Rescue Efficacy", fontweight="bold")
+    ax.set_title("A. Net Binding ΔG vs. pPAS Suppression (15 Pro-Inflam Targets)", fontweight="bold")
     ax.legend(fontsize=7.5); ax.grid(alpha=0.25)
 
     ax = axes[1]
