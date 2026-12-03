@@ -7,6 +7,7 @@ except ImportError:
     TLR78SafetyScorer = None
     SafetyReport = None
 from immunoaso.models.v4_unet_transformer import ImmunoASOv4
+from immunoaso.models.v10_causal_apa import ImmunoASOv10, compute_v10_loss
 
 __all__ = [
     "DilatedResBlock",
@@ -17,4 +18,6 @@ __all__ = [
     "TLR78SafetyScorer",
     "SafetyReport",
     "ImmunoASOv4",
+    "ImmunoASOv10",
+    "compute_v10_loss",
 ]

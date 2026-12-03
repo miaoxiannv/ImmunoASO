@@ -145,6 +145,9 @@ pip install -e .
 # 1. Train & Evaluate ImmunoASO-Clean (100% GENCODE-Free 7-ch + Float32 CD4+ 3'aQTL + TREND-DB RBP-KD)
 IMMUNOASO_ROOT=$(pwd) python train/v2_production/train_v9_gencode_free.py
 
+# 1b. Next-Gen Architecture (50.5M Pure 7-ch Causal RBP Bottleneck + Edge-Biased Competitive Transformer; bf16 A800/A100/L4)
+IMMUNOASO_ROOT=$(pwd) python train/v2_production/train_v10_causal_apa.py
+
 # 2. Run Complete SOTA Audit (CSE-70 APARENT2 Calibrated, Stratified CD4+ 3'aQTL, Borzoi 524-kb)
 IMMUNOASO_ROOT=$(pwd) python eval/benchmark_complete_audit_5items.py
 IMMUNOASO_ROOT=$(pwd) python eval/benchmark_rigorous_3tests.py
