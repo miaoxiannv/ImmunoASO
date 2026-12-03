@@ -295,6 +295,8 @@ class ExactAPARENT2(nn.Module):
 
 
 def score_immuno_stealth(aso_dna: str):
+    import re
+    from collections import Counter
     aso_dna = aso_dna.upper()
     aso_rna = aso_dna.replace("T", "U")
     L = len(aso_dna)
@@ -308,10 +310,25 @@ def score_immuno_stealth(aso_dna: str):
     cpg_count = aso_dna.count("CG")
     g4_flag = 1 if ("GGGG" in aso_dna) else 0
     poly_run = 1 if any(b * 5 in aso_dna for b in "ACGT") else 0
+    cnt = Counter(aso_dna)
+    h1 = -sum((c / L) * math.log2(c / L) for c in cnt.values())
+    max_di = 1
+    for i in range(L - 1):
+        di = aso_dna[i:i + 2]
+        if di[0] == di[1]: continue
+        k = 1
+        while i + 2 * (k + 1) <= L and aso_dna[i + 2 * k:i + 2 * (k + 1)] == di:
+            k += 1
+        if k > max_di: max_di = k
+    max_hp = max((len(m.group(0)) for m in re.finditer(r"(A+|C+|G+|T+)", aso_dna)), default=1)
+    pur_pct = round(100.0 * (aso_dna.count("A") + aso_dna.count("G")) / max(L, 1), 1)
+    comp_pass = (h1 >= 1.50) and (max_di < 4) and (max_hp < 5) and (15.0 <= pur_pct < 85.0)
     gc_pen = max(0.0, 0.38 - gc) * 2.5 + max(0.0, gc - 0.64) * 2.5
     stealth = max(0.0, 1.0 - 0.55 * tlr78_risk - 0.25 * g4_flag - 0.15 * poly_run - 0.20 * gc_pen)
     return {"stealth_score": round(float(stealth), 4), "tlr78_risk": round(float(tlr78_risk), 4),
-            "gc_pct": round(float(gc * 100), 1), "cpg_count": int(cpg_count), "g4_risk": int(g4_flag)}
+            "gc_pct": round(float(gc * 100), 1), "cpg_count": int(cpg_count), "g4_risk": int(g4_flag),
+            "shannon_h1": round(float(h1), 3), "max_dinuc_rep": int(max_di), "max_homopol": int(max_hp),
+            "purine_pct": pur_pct, "complexity_pass": bool(comp_pass)}
 
 
 def to_idt_moe_ps(seq_5to3: str) -> str:
@@ -694,11 +711,13 @@ def main():
     print(f"  [v10.1 15-Target Screen] Total={len(all_75_leads)} | Thermo Pass={n_pass}/{len(all_75_leads)} ({n_pass/len(all_75_leads)*100:.1f}%) | "
           f"LatentKO Concordant (evicted RBP KO lowers pPAS)={n_conc}/{len(all_75_leads)} ({n_conc/len(all_75_leads)*100:.1f}%)", flush=True)
 
-    # Export Priority Wet-Lab Order Sheet v10.1
+    # Export Priority Wet-Lab Order Sheet v10.1 (requiring thermo + complexity gates; non-targeting scramble reports ΔG_net = N/A)
     priority_genes = ["IFNAR1", "IFNAR2", "IKZF1", "CD40", "MAPK1"]
     order_rows = []
     for g in priority_genes:
-        g_cands = [x for x in all_75_leads if x["gene"] == g and x["thermo_gate_pass"]] or [x for x in all_75_leads if x["gene"] == g]
+        g_cands = [x for x in all_75_leads if x["gene"] == g and x["thermo_gate_pass"] and x["complexity_pass"]] or \
+                  [x for x in all_75_leads if x["gene"] == g and x["thermo_gate_pass"]] or \
+                  [x for x in all_75_leads if x["gene"] == g]
         if g_cands:
             top = g_cands[0]
             order_rows.append({
@@ -729,7 +748,7 @@ def main():
         "gene": "NON_TARGET", "pathway": "Negative Control", "offset_from_ppas": 0,
         "aso_seq_5to3": scram, "idt_2moe_5mc_ps": to_idt_moe_ps(scram),
         "delta_prox_v10_1": 0.0, "delta_dist_v10_1": 0.0,
-        "dg_net_moe_kcal": th_sc["dg_net_moe_kcal"], "dg_aso_self_kcal": th_sc["dg_aso_self_kcal"],
+        "dg_net_moe_kcal": "N/A", "dg_aso_self_kcal": th_sc["dg_aso_self_kcal"],
         "stealth_score": 1.0, "displaced_rbps": "None (GC=50%, 0 GU, 0 CpG)",
         "top_evicted_rbp": "None", "latent_ko_evicted_dprox": 0.0, "latent_ko_concordant": True,
     })
@@ -738,7 +757,7 @@ def main():
         w = csv.DictWriter(f, fieldnames=list(order_rows[0].keys()))
         w.writeheader(); w.writerows(order_rows)
     for r in order_rows:
-        print(f"    {r['order_id']:<19s} | {r['gene']:<10s} | ΔProx={r['delta_prox_v10_1']:+.4f} | ΔG={r['dg_net_moe_kcal']:6.2f} | Stealth={r['stealth_score']:.2f} | "
+        print(f"    {r['order_id']:<19s} | {r['gene']:<10s} | ΔProx={r['delta_prox_v10_1']:+.4f} | ΔG={str(r['dg_net_moe_kcal']):>6s} | Stealth={r['stealth_score']:.2f} | "
               f"Evicted={r['top_evicted_rbp']} (LKO ΔProx={r['latent_ko_evicted_dprox']:+.5f}) | {r['aso_seq_5to3']}", flush=True)
 
     # ==========================================================================
