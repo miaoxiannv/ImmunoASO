@@ -13,7 +13,7 @@ Build a camera-ready ICLR / Nature-ML Figure 1 SVG for ImmunoASO-v8.0 following:
 from pathlib import Path
 import math
 
-OUT_DIR = Path(r"e:\Projects\04_项目管理\计算相关内容\immuno_apa_design\runs\v2_production\fig1_figgenie")
+OUT_DIR = Path(__file__).resolve().parents[1] / "runs" / "v2_production" / "fig1_figgenie"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 W, H = 504, 244  # Exact double-column print width (504 pt = 7.0 in)

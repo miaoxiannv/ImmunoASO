@@ -1,10 +1,11 @@
 ﻿$env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
 $env:COLAB_CLI_RETRIES = "0"
-$C = "e:\Projects\04_项目管理\计算相关内容\easycolab\.venv\Scripts\colab.exe"
-$PY = "e:\Projects\04_项目管理\计算相关内容\easycolab\.venv\Scripts\python.exe"
-$BRIDGE = "e:\Projects\04_项目管理\计算相关内容\easycolab\colab_bridge.py"
-$ROOT = "e:\Projects\04_项目管理\计算相关内容\immuno_apa_design"
+$ROOT = if ($env:IMMUNOASO_ROOT) { $env:IMMUNOASO_ROOT } else { (Resolve-Path (Join-Path $PSScriptRoot "..")).Path }
+$EASYCOLAB = if ($env:EASYCOLAB_ROOT) { $env:EASYCOLAB_ROOT } else { (Join-Path (Split-Path $ROOT -Parent) "easycolab") }
+$C = Join-Path $EASYCOLAB ".venv\Scripts\colab.exe"
+$PY = Join-Path $EASYCOLAB ".venv\Scripts\python.exe"
+$BRIDGE = Join-Path $EASYCOLAB "colab_bridge.py"
 
 if (Test-Path "$ROOT\checkpoints\v2_production\immunoaso_v5_phastcons_s42.pt") {
     Write-Output ">>> V5_ALREADY_DONE"

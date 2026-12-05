@@ -1,16 +1,16 @@
 <div align="center">
 
-# ImmunoASO
+# ImmunoASO / CausalAPA-v2
 
-**GENCODE-Free Causal Multi-Scale APA Oracle & Pharma-Grade Steric-Blocking ASO Design Framework**
+**Causal Multi-Scale APA Modeling, Pearl `do(RBP=0)` Perturbation & Pharma-Grade Steric-Blocking ASO Design Framework**
 
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.1+-EE4C2C.svg)](https://pytorch.org/)
+[![C++17 OpenMP](https://img.shields.io/badge/C%2B%2B17_OpenMP-2.1x--95.2x_Accel-00599C.svg)](build_cpp.py)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Zero-Leakage chr20-22](https://img.shields.io/badge/chr20--22_All_r-0.8713_(Top--1_80.7%25)-1B7A6E.svg)](#1-frozen-head-to-head-comparison-against-sota-zero-leakage-human-chr2022)
-[![126-RBP eCLIP](https://img.shields.io/badge/chr20--22_126--RBP-AUROC_0.9230_|_AUPRC_49.0x-2E6F9E.svg)](#1-frozen-head-to-head-comparison-against-sota-zero-leakage-human-chr2022)
-[![CD4+ T-Cell 3'aQTL](https://img.shields.io/badge/Float32_CD4_3'aQTL_TopQ-68.2%25_(Tied_AP2,_p=0.61)-6B4C9A.svg)](#2-float32-primary-human-cd4-t-cell-3aqtl-zero-shot-benchmark-nature-communications-2023)
-[![TREND-DB Confounder-Controlled](https://img.shields.io/badge/TREND--DB_Confounder_Audit-Stage--1_Wald_p=2.5e--4-C25638.svg)](#3-external-experimental-rbp-knockdown-validation--confounder-control-trend-db-nature-communications-2018)
-[![Pharma-Grade Microwalk](https://img.shields.io/badge/Pharma_Panel-15%2F15_0--SNP_|_9%2F15_Cyno--0-0E7490.svg)](#pharma-grade-steric-blocking-aso-microwalk--translational-panel)
+[![CausalAPA-v2 LCL 3'aQTL](https://img.shields.io/badge/LCL_3'aQTL-80.7%25_(Paired_81.7%25_%231)-1B7A6E.svg)](#causalapa-v2-latest--post-audit-verified-release)
+[![CausalAPA-v2 Blind ASO](https://img.shields.io/badge/Blind_Wet--Lab_ASO-AUROC_0.9441_|_NEAT1_ρ=+0.90-2E6F9E.svg)](#causalapa-v2-latest--post-audit-verified-release)
+[![Pearl do(RBP=0)](https://img.shields.io/badge/TREND--DB_do(RBP=0)-78.3%25_(NUDT21_89.6%25)-6B4C9A.svg)](#causalapa-v2-latest--post-audit-verified-release)
+[![v10.1 Zero-Leakage](https://img.shields.io/badge/v10.1_chr20--22_r-0.8713_(126--RBP_0.9230)-0E7490.svg)](#1-frozen-head-to-head-comparison-against-sota-zero-leakage-human-chr2022)
 
 </div>
 
@@ -29,7 +29,35 @@
 
 ---
 
-## Overview
+## CausalAPA-v2 (Latest — Post-Audit Verified Release)
+
+**CausalAPA-v2** (`immunoaso/models/causal_apa_v2.py`, `immunoaso/models/aso_operator.py`, `immunoaso/csrc/immunoaso_core.cpp`) upgrades the repository into a modular four-pillar causal APA and ASO intervention platform, audited end-to-end against official external SOTA source code (`APARENT2`, `PolyaStrength`, `Borzoi`) and verified strictly in `float32` (TF32 disabled) with zero wet-lab ASO parameter fitting:
+
+- **Phase 1 — `CisEncoderV2` (`1.029M` params, `train/causal_v2/train_phase1_fcis_mpra.py`)**: High-precision 205-nt dilated ResNet cis-APA encoder trained cleanly on MPRA libraries with zero test-variant leakage.
+- **Phase 2 — `CausalAPAv2Endogenous` (`train/causal_v2/train_phase2_endogenous.py`)**: Multi-PAS competitive locus model fusing `f_cis`, 9-column locus geometry, 1-kb 126-RBP foundation representations, and tissue/immune cell-state conditioning across PolyASite 2.0, GTEx, and primary immune subsets.
+- **Phase 3 — `CausalAPAv2Interventional` (`train/causal_v2/train_phase3_causal_kd.py`)**: Explicit Pearl `do(RBP_r = 0)` interventional residual head trained on TREND-DB + LABRAT knockdowns with `20` held-out unseen eCLIP RBPs (`max_res = 0.0`) and `6` held-out GTEx tissues strictly isolated (`include_heldout_tissues=False`).
+- **Phase 4 — Biophysical `do(ASO_j)` Steric Operator + C++17/OpenMP Kernels (`immunoaso/models/aso_operator.py`, `immunoaso/accel.py`, `immunoaso/csrc/immunoaso_core.cpp`)**: Combines duplex occupancy (`M1`), true 20-nt per-base `ViennaRNA hc_add_up` co-transcriptional refolding (`M2`, `min p_unp = 1.0`), and 126-RBP steric eviction (`M3`) under fair on-manifold `MC16` random-nucleotide marginalization (matching APARENT2 Scrambler), accelerated `2.1×–95.2×` (`max_abs_diff = 0`) by 6 C++17+OpenMP kernels.
+
+### Verified Four-Pillar Performance Summary (Single-Source JSONs in `results/`)
+
+| Pillar & Benchmark (Strict `float32`, Zero Leakage) | CausalAPA-v2 Verified Performance | Fair External SOTA Reference | Single-Source Artifact |
+| :--- | :--- | :--- | :--- |
+| **Pillar 1 — Cis MPRA** (`n = 21,734` measured variants) | Overall `r = 0.8633` (`ρ = 0.5729`); SNV `r = 0.7154`; CFIm `TGTA r = 0.9566` | `APARENT2`: `0.8834` (`SNV 0.7401`); `PolyaStrength`: `0.8135` (`SNV 0.6431`) | [`causal_v2_phase1_v2_reviewer_clean_4sota.json`](results/causal_v2_phase1_v2_reviewer_clean_4sota.json) |
+| **Pillar 2 — Endogenous & Cross-Tissue** (`chr20–22` blind) | Static `WUI r = 0.7191` / `PAU r = 0.8077` (`+0.228` vs `f_cis`); **6 held-out GTEx tissues `ρ = 0.4204`**; `CD4 Stim/Naive 71.0%`, `CD4/B 78.0%` | Borzoi 186M paper reports `R = 0.23–0.41` across 5 GTEx tissues | [`causal_v2_phase2_gate2_results.json`](results/causal_v2_phase2_gate2_results.json) |
+| **Pillar 3 — Pearl `do(RBP_r = 0)`** (`chr20–22` blind) | TREND-DB seen RBPs **`78.3%`** (`101/129`, `p = 3.5e-11`, strong `81.7%`, `\|ΔWUI\|` AUROC `0.7438`); Core CPA 14 **`69.6%`** (`NUDT21 89.6%`) | *Honest limits*: 1:1 covariate-matched affected AUROC `0.5427`; 20 unseen RBPs weak (`LABRAT 55.5%, p = 0.013`) | [`causal_v2_phase3_gate3_results.json`](results/causal_v2_phase3_gate3_results.json) |
+| **Pillar 4A — 100% Blind Wet-Lab APA-ASO** (fair `MC16`, 10 genes excluded, `0` ASO params) | Monotonic ladder: `M0 0.8531 → M1 0.9231 → M2 0.9371 →` **`M3 0.9441`** (`Targeted-19: 0.7308 → 0.8974`); **`NEAT1 5-walk ρ = +0.900 (#1)`**; **`DUX4 6-AUC = 1.000 / 5-ρ = +0.600 (#1)`**; `Mouse-5 1.00/1.00/0.75` | `APARENT2 [80:110]`: `0.9441` (`NEAT1 +0.70`, `DUX4 0.75 / -0.10`); `APARENT2 [77:127]`: `0.9580` (`DUX4 0.875 / +0.30`); `PolyaStrength`: `0.9510` (`DUX4 0.50 / -0.50`) | [`causal_v2_phase4_pillar4_wetlab_blind.json`](results/causal_v2_phase4_pillar4_wetlab_blind.json) |
+| **Pillar 4B — Unified 4-SOTA Zero-Shot 3′aQTL** (`v2_clean`, 1-Lead-SNP/Gene) | **`GEUVADIS LCL`: `80.7%` (Paired `81.7%`, #1)**; `CD4+ T`: `59.9%` (Paired `61.2%`); `Naive B`: `69.0%` (Paired `71.1%`; `Phase 1 75.6%`) | `Borzoi 524-kb` (official `unclip=False + --rc`): `LCL 71.8%`, **`CD4+ T 71.3% (#1)`**, **`Naive B 75.6%`**; `APARENT2 [80:110]`: `72.7% / 59.9% / 69.0%`; `PolyaStrength (T=2.0)`: `76.1% / 57.7% / 65.5%` | [`causal_v2_phase4_unified_4sota_3aqtl.json`](results/causal_v2_phase4_unified_4sota_3aqtl.json) |
+| **Pillar 4C — 5-Target Autoimmune B-Cell Panel** (`true20 hc_add_up + MC16`) | All 5 Top-1 leads (`IFNAR1`, `IFNAR2`, `IKZF1`, `MAPK1`, `CD40`) verified inside Roche sweet spot `[-38, -24] kcal/mol`; true 20-nt `dG_open` caught `IASO-MAPK1-MW1` (`-22.9`) out of sweet spot | Full `GGGenome` pre-mRNA/bulge + `gnomAD` SNP + `macFas5` Cyno + `MASON` controls preserved | [`wetlab_microwalk_panel_causal_v2_phase4.csv`](results/wetlab_microwalk_panel_causal_v2_phase4.csv) |
+
+**Full Audit & Verification Documentation:**
+- Final post-fix four-pillar report: [`docs/PHASE4_FINAL_FIXED_REPORT_20261205.md`](docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)
+- Forensic audit of external SOTA papers & official upstream source code: [`docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md`](docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md)
+- Independent Codex CLI bug & leakage audit report: [`docs/CODEX_AUDIT_REPORT_20261205.md`](docs/CODEX_AUDIT_REPORT_20261205.md)
+- Complete model & ablation registry: [`MODEL_REGISTRY.md`](MODEL_REGISTRY.md)
+
+---
+
+## Legacy Architecture Archive: ImmunoASO-v10.1 (`50.49M`, Pure 7-Channel)
 
 **ImmunoASO** is an annotation-free (`0` GENCODE masks, `0` GTEx expression features), causally intervenable deep learning framework for multi-PAS alternative polyadenylation (APA) prediction coupled with a **pharma-grade steric-blocking antisense oligonucleotide (2'-MOE / 5mC / PS ASO) design & translational audit pipeline** targeting pro-inflammatory autoimmune 3'UTR axes (zero retraining; locked `immunoaso_v10_1_causal_apa_fp16.pt` weights evaluated strictly in `float32`).
 
@@ -169,18 +197,29 @@ git clone https://github.com/miaoxiannv/ImmunoASO.git
 cd ImmunoASO
 pip install -r requirements.txt
 pip install -e .
+
+# Build C++17 + OpenMP acceleration kernels (immunoaso/csrc/immunoaso_core.cpp)
+python build_cpp.py
+pytest tests/
 ```
 
 ```bash
-# 1. Train & Evaluate ImmunoASO (Pure 7-ch Causal Oracle, bf16 on L4/A100/A800, float32 Evals)
-IMMUNOASO_ROOT=$(pwd) python train/v2_production/train_v10_causal_apa.py
+# === CausalAPA-v2 (Latest — Phase 1 to Phase 4, Strict float32) ===
+# 1. Pillar 4A: 100% Blind Wet-Lab APA-ASO Benchmark (fair MC16 marginalization)
+IMMUNOASO_ROOT=$(pwd) python eval/eval_phase4_pillar4_wetlab_blind.py --mask-mode mc16
 
-# 2. Reproduce Frozen Closure Audits, TREND-DB Wald/LRT + 1:1 Matching & chr20-22 126-RBP AUPRC (Pure float32)
+# 2. Pillar 4B: Borzoi 524-kb Fixed (--rc + official old_transform=True) + Unified 4-SOTA 3'aQTL
+IMMUNOASO_ROOT=$(pwd) python eval/eval_phase4_borzoi_fixed_hpc.py --device cuda --out results/borzoi_524kb_qtl_scores.json
+IMMUNOASO_ROOT=$(pwd) python eval/eval_phase4_unified_4sota_3aqtl.py
+
+# 3. Pillar 4C: Autoimmune B-Cell 5-Target Pharma Panel Refresh (true 20-nt hc_add_up + MC16)
+IMMUNOASO_ROOT=$(pwd) python eval/refresh_autoimmune_aso_phase4_pharma.py --device auto --mask-mode mc16
+
+# === Legacy ImmunoASO-v10.1 Reproduction ===
+IMMUNOASO_ROOT=$(pwd) python train/v2_production/train_v10_causal_apa.py
 IMMUNOASO_ROOT=$(pwd) python eval/benchmark_v10_1_final_closure.py
 IMMUNOASO_ROOT=$(pwd) python eval/audit_trenddb_confounders_and_auprc.py --phase local
 IMMUNOASO_ROOT=$(pwd) python eval/audit_trenddb_confounders_and_auprc.py --phase gpu
-
-# 3. Reproduce Pharma-Grade ViennaRNA hc_add_up Refolding, GGGenome pre-mRNA/Bulge, PFRED & MASON Panel (Zero Retrain)
 IMMUNOASO_ROOT=$(pwd) python eval/upgrade_aso_pharma_grade_v10_1.py --phase gpu
 IMMUNOASO_ROOT=$(pwd) python eval/upgrade_aso_pharma_grade_v10_1.py --phase local
 ```

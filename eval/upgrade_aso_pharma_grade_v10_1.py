@@ -285,7 +285,9 @@ def compute_pharma_thermo_and_seed(aso_dna: str, local_target_context_dna: str, 
     max_seed_unp = float(max(p_unp_tgt[s:s + 6].mean() for s in range(0, L - 5)))
 
     fc_con = RNA.fold_compound(ctx_rna, md)
-    fc_con.hc_add_up(tgt_rel_start + 1, L)  # 1-based start, length L forced unpaired
+    st_1b = int(tgt_rel_start) + 1
+    for _pos in range(st_1b, min(n_ctx + 1, st_1b + int(L))):
+        fc_con.hc_add_up(_pos, RNA.CONSTRAINT_CONTEXT_ALL_LOOPS)
     _, mfe_con = fc_con.mfe()
     dg_open = max(0.0, float(mfe_con) - float(mfe_wt))
 
@@ -337,7 +339,9 @@ def compute_cotrans_bpp_profile(rna_seq: str, hc_up_span=None, max_bp_span: int 
     fc = RNA.fold_compound(rna_seq, md)
     if hc_up_span is not None:
         st_1based, length = hc_up_span
-        fc.hc_add_up(int(st_1based), int(length))
+        st1 = int(st_1based)
+        for _pos in range(st1, min(n + 1, st1 + int(length))):
+            fc.hc_add_up(_pos, RNA.CONSTRAINT_CONTEXT_ALL_LOOPS)
     _, mfe = fc.mfe()
     fc.exp_params_rescale(mfe)
     fc.pf()
@@ -1386,7 +1390,7 @@ def run_phase_local():
     from pyliftover import LiftOver
 
     t0 = time.time()
-    SCRATCH = Path(os.environ.get("IMMUNOASO_SCRATCH", r"C:\Users\伯言\.gemini\antigravity\brain\bc0d213b-7a29-4159-b127-b88b8675d719\scratch"))
+    SCRATCH = Path(os.environ.get("IMMUNOASO_SCRATCH", str(ROOT / "runs" / "scratch")))
     cache_dir = SCRATCH / "pharma_api_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
 

@@ -12,6 +12,9 @@
 //      immunogenicity feature extraction.
 // =============================================================================
 
+#include <array>
+#include <string_view>
+#include <unordered_map>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -462,5 +465,110 @@ API_EXPORT void tlr78_3mer_feat_batch(
             row[off++] = (b[p] == 'G') ? is_m : 0.0f;
             row[off++] = (b[p] == 'U') ? is_m : 0.0f;
         }
+    }
+}
+
+
+API_EXPORT void compute_pas_geo_exact(const int64_t* pos, int n, float* out) {
+    if (n == 0) return;
+    auto dist = [&](int a, int b) { return std::abs(double(pos[a]) - double(pos[b])); };
+    const double span = std::max(1.0, dist(0, n-1));
+    const double span_feature = n == 1 ? 0.0 : std::log1p(span) / 10.0;
+    const double count_feature = std::log(double(n)) / 3.0;
+    #pragma omp parallel for if(n >= 512)
+    for (int i = 0; i < n; ++i) {
+        float* row = out + 9 * i;
+        row[0] = dist(i, 0) / span;
+        row[1] = i == 0;
+        row[2] = i == n-1;
+        row[3] = std::log1p(dist(i, 0)) / 10.0;
+        row[4] = std::log1p(dist(i, n-1)) / 10.0;
+        row[5] = span_feature;
+        row[6] = i ? std::log1p(dist(i, i-1)) / 10.0 : 0;
+        row[7] = i+1 < n ? std::log1p(dist(i+1, i)) / 10.0 : 0;
+        row[8] = count_feature;
+    }
+}
+
+API_EXPORT void seqs_to_onehot_ncl_batch(const char* input, int n, int length, float* out) {
+    #pragma omp parallel for if(n >= 16)
+    for (int i = 0; i < n; ++i) {
+        const char* seq = input + size_t(i) * length;
+        float* dst = out + size_t(i) * length * 4;
+        std::fill_n(dst, size_t(4) * length, 0.0f);
+        for (int j = 0; j < length; ++j) {
+            const char c = seq[j];
+            const int b = encode_base(c);
+            if (b < 4 && c != 'U' && c != 'u') dst[b * length + j] = 1;
+        }
+    }
+}
+
+namespace {
+using Window = std::string_view;
+
+int count_word(Window s, Window word) {
+    int count = 0;
+    size_t next = 0;
+    while ((next = s.find(word, next)) != Window::npos) {
+        ++count;
+        next += word.size();
+    }
+    return count;
+}
+
+std::array<float, 8> pas_stats(Window s, int& anchor) {
+    static const std::unordered_map<Window, float> motifs = {
+        {"AATAAA",1.f},{"ATTAAA",.82f},{"TATAAA",.55f},{"AGTAAA",.52f},
+        {"AATACA",.45f},{"CATAAA",.42f},{"AATATA",.40f},{"GATAAA",.38f},
+        {"AATGAA",.35f},{"AAGAAA",.35f},{"ACTAAA",.32f},{"AATAGA",.30f}
+    };
+    float best = 0;
+    anchor = 492;
+    for (int p = 467; p <= 501; ++p) {
+        auto it = motifs.find(s.substr(p, 6));
+        if (it != motifs.end() && (it->second > best ||
+            (it->second == best && std::abs(491-p) < std::abs(491-anchor)))) {
+            anchor = p;
+            best = it->second;
+        }
+    }
+    auto dse = s.substr(517,75);
+    auto gc = [](Window w) { return (std::count(w.begin(), w.end(), 'C') +
+                                     std::count(w.begin(), w.end(), 'G')) / 150.f; };
+    return {best, count_word(s.substr(392,105),"TGTA") / 4.f,
+            count_word(s.substr(212,180),"TGTA") / 4.f,
+            count_word(dse,"T") / 75.f, (count_word(dse,"GT") + count_word(dse,"TG")) / 75.f,
+            count_word(s.substr(412,200),"A") / 200.f, gc(s.substr(362,150)), gc(s.substr(512,150))};
+}
+}
+
+API_EXPORT void compute_pas_bio_batch(const char* input, int n, const int32_t* spans,
+                                      float weight, float* out, int32_t* anchors) {
+    #pragma omp parallel for if(n >= 16)
+    for (int i = 0; i < n; ++i) {
+        Window seq(input + size_t(i)*1024, 1024);
+        auto stats = pas_stats(seq, anchors[i]);
+        const int a = std::max(0, spans[2*i]), b = std::min(1024, spans[2*i+1]);
+        if (b > a && weight > 0) {
+            std::array<char,1024> masked;
+            std::copy(seq.begin(), seq.end(), masked.begin());
+            std::fill(masked.begin()+a, masked.begin()+b, 'N');
+            int unused;
+            auto other = pas_stats(Window(masked.data(), masked.size()), unused);
+            for (int j=0; j<8; ++j) stats[j] = (1.f-weight)*stats[j] + weight*other[j];
+        }
+        std::copy(stats.begin(),stats.end(),out + 8*i);
+    }
+}
+
+API_EXPORT void bpp_tri_to_unpaired_f64(const double* bpp, int n, int span, double* out) {
+    const size_t stride = size_t(n)+1;
+    #pragma omp parallel for if(n >= 128)
+    for (int i=1; i<=n; ++i) {
+        double paired = 0;
+        for (int j=std::max(1,i-span); j<i; ++j) paired += std::max(0.,bpp[j*stride+i]);
+        for (int j=i+1; j<=std::min(n,i+span); ++j) paired += std::max(0.,bpp[i*stride+j]);
+        out[i-1] = std::clamp(1.-paired,0.,1.);
     }
 }

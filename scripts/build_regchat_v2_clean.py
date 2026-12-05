@@ -17,7 +17,7 @@ Refined using FigGenie-paper-diagram-skill print-physics & visual restraint rule
 from pathlib import Path
 import math
 
-OUT_DIR = Path(r"e:\Projects\04_项目管理\计算相关内容\immuno_apa_design\runs\v2_production\fig1_regchat_style")
+OUT_DIR = Path(__file__).resolve().parents[1] / "runs" / "v2_production" / "fig1_regchat_style"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 W, H = 504, 504  # Balanced square-ish double-column print size (7.0 x 7.0 in)

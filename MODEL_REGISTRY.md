@@ -1,6 +1,18 @@
 # ImmunoASO-Design 模型注册表（Model Registry）
 
-本文档记录 `ImmunoASO-Design` 项目中所有**现役 v2.0 旗舰模型**与**历史 v1.0 / 消融对照模型**的架构、数据来源、核心验证指标及文件路径，便于端到端部署复现与论文方法学（Methods / Ablation Table）撰写。
+本文档记录 `ImmunoASO-Design` 项目中最新 **`CausalAPA-v2` 因果干预模型族**、**`v10.1` / `v2.0` 旗舰模型**与**历史 `v1.0` 消融对照模型**的架构、数据来源、核心验证指标及文件路径，便于端到端部署复现与论文方法学（Methods / Ablation Table）撰写。
+
+---
+
+## 零、最新 CausalAPA-v2 四支柱因果模型族（`checkpoints/causal_v2/`，2026-12-05 审计定稿）
+
+| ID | 模型名称 | 文件路径 | 架构 / 算法 | 核心核验指标（Strict `float32`，零泄露） | 对应训练/评测脚本 |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| **C-P1** | **`CisEncoderV2 (f_cis)`** | `checkpoints/causal_v2/causal_apa_v2_fcis_v2_best_ema.pt` | `1.029M` 参数 205-nt 膨胀残差顺式编码器（EMA） | **21,734 实测 MPRA 变异**: `r = 0.8633`（`ρ = 0.5729`）；SNV `r = 0.7154`（领先 `PolyaStrength +0.072`）；CFIm `TGTA r = 0.9566` | `train/causal_v2/train_phase1_v2_and_sota.py`<br>`eval/eval_phase1_v2_reviewer_clean_4sota.py` |
+| **C-P2** | **`CausalAPAv2Endogenous`** | `checkpoints/causal_v2/causal_apa_v2_phase2_best_ema.pt` | 多 PAS 竞争位点模型（`f_cis` + 9 列几何特征 + 1-kb 126-RBP 底座 + 组织/免疫态门控） | **`chr20–22` 静态 PolyASite 2.0**: `WUI r = 0.7191`, `PAU r = 0.8077`；**6 留出 GTEx 组织零样本**: `ρ = 0.4204`；原代免疫 `CD4 Stim/Naive 71.0%`, `CD4/B 78.0%` | `train/causal_v2/train_phase2_endogenous.py` |
+| **C-P3 (当前主推)** | **`CausalAPAv2Interventional`** | `checkpoints/causal_v2/causal_apa_v2_phase3_best_ema.pt` | `385K` 干预头 + 显式 Pearl `do(RBP_r = 0)` 敲降残差（严格隔离 20 未见 RBP 与 6 未见组织）+ `do(ASO_j)` 物理算子（`M0→M3` + `MC16` + 真 20-nt `hc_add_up` + C++17/OpenMP 核） | **TREND-DB 盲测**: `78.3%`（`101/129`, 强效应 `81.7%`, `NUDT21 89.6%`）；**盲测湿实验 ASO (`MC16`)**: `H24 = 0.9441 / Tgt19 = 0.8974`, **`NEAT1 ρ = +0.900 (#1)`**, **`DUX4 AUC = 1.000 / ρ = +0.600 (#1)`**；**3′aQTL**: **`LCL 80.7% (配对 81.7%, #1)`** | `train/causal_v2/train_phase3_causal_kd.py`<br>`eval/eval_phase4_pillar4_wetlab_blind.py`<br>`eval/eval_phase4_unified_4sota_3aqtl.py` |
+
+*(详细审计与修复前后完整对照见 [`docs/PHASE4_FINAL_FIXED_REPORT_20261205.md`](docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)、[`docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md`](docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md) 与 [`docs/CODEX_AUDIT_REPORT_20261205.md`](docs/CODEX_AUDIT_REPORT_20261205.md)。)*
 
 ---
 

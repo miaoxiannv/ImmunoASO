@@ -2,6 +2,7 @@
 Zero-copy ctypes bridge to the C++17 + OpenMP acceleration library (immunoaso_core),
 with bit-for-bit equivalent pure-Python/NumPy fallbacks when compiled binary is absent.
 """
+import math
 import ctypes
 import os
 import platform
@@ -85,6 +86,22 @@ def _load_cpp_lib():
         ctypes.POINTER(ctypes.c_float),
     ]
     lib.tlr78_3mer_feat_batch.restype = None
+
+
+    # Older packaged libraries still serve their original kernels.
+    arr = lambda dtype: np.ctypeslib.ndpointer(dtype=dtype, flags="C_CONTIGUOUS")
+    i, f, buf = ctypes.c_int, ctypes.c_float, ctypes.c_char_p
+    signatures = {
+        "compute_pas_geo_exact": [arr(np.int64), i, arr(np.float32)],
+        "compute_pas_bio_batch": [buf, i, arr(np.int32), f, arr(np.float32), arr(np.int32)],
+        "seqs_to_onehot_ncl_batch": [buf, i, i, arr(np.float32)],
+        "bpp_tri_to_unpaired_f64": [arr(np.float64), i, i, arr(np.float64)],
+    }
+    for name, args in signatures.items():
+        fn = getattr(lib, name, None)
+        if fn is not None:
+            fn.argtypes = args
+            fn.restype = None
 
     _LIB = lib
     _LIB_PATH = cand
@@ -407,4 +424,182 @@ def tlr78_3mer_feat_batch(
             is_m = 1.0 if ch == "m" else 0.0
             f.extend([is_m if bs == b else 0.0 for b in BASES])
         out[i] = f
+    return out
+
+
+BASE_LUT = np.full(256, 4, dtype=np.uint8)
+for _i, _ch in enumerate("ACGT"):
+    BASE_LUT[ord(_ch)] = _i
+    BASE_LUT[ord(_ch.lower())] = _i
+
+PAS_HEXAMERS = {
+    "AATAAA": 1.00, "ATTAAA": 0.82, "TATAAA": 0.55, "AGTAAA": 0.52,
+    "AATACA": 0.45, "CATAAA": 0.42, "AATATA": 0.40, "GATAAA": 0.38,
+    "AATGAA": 0.35, "AAGAAA": 0.35, "ACTAAA": 0.32, "AATAGA": 0.30,
+}
+
+def seq_to_onehot_ncl(seq: str) -> np.ndarray:
+    """(4, L) float32 [A,C,G,T], N->0."""
+    u8 = BASE_LUT[np.frombuffer(seq.upper().encode("ascii"), dtype=np.uint8)]
+    out = np.zeros((4, len(seq)), dtype=np.float32)
+    for b in range(4):
+        out[b, u8 == b] = 1.0
+    return out
+
+
+def _geo_reference(coords: list[int]) -> np.ndarray:
+    """9 pure-geometry kinetic features per PAS (ordered 5' -> 3', K >= 2)."""
+    K = len(coords)
+    if K == 1:
+        return np.asarray([[0,1,1,0,0,0,0,0,0]], dtype=np.float32)
+    span = max(abs(coords[-1] - coords[0]), 1)
+    log_span = math.log1p(span)
+    log_k = math.log(K)
+    out = np.zeros((K, 9), dtype=np.float32)
+    for k in range(K):
+        d_p0 = abs(coords[k] - coords[0])
+        d_pn = abs(coords[-1] - coords[k])
+        rel = d_p0 / span
+        gap_up = abs(coords[k] - coords[k - 1]) if k > 0 else 0
+        gap_dn = abs(coords[k + 1] - coords[k]) if k < K - 1 else 0
+        out[k] = [
+            rel,
+            1.0 if k == 0 else 0.0,
+            1.0 if k == K - 1 else 0.0,
+            math.log1p(d_p0) / 10.0,
+            math.log1p(d_pn) / 10.0,
+            log_span / 10.0,
+            math.log1p(gap_up) / 10.0,
+            math.log1p(gap_dn) / 10.0,
+            log_k / 3.0,
+        ]
+    return out
+
+
+def compute_bio_from_seq1024(seq1024: str, mask_span: tuple[int, int] | None = None, mask_weight: float = 0.0) -> tuple[np.ndarray, int]:
+    """
+    Exact 8 pure-DNA biophysical motif features from cleavage-centered 1,024-nt window
+    (cs at idx 512), plus CSE anchor_70 index! If `mask_span=(a,b)` with `mask_weight>0`,
+    linearly blends WT and N-masked motif statistics by `mask_weight`.
+    """
+    # Anchor CSE-70 strictly on WT sequence (so reference frame never shifts!)
+    up_s, up_e = 512 - 45, 512 - 5
+    best_sc, best_pos = 0.0, None
+    for p in range(up_s, up_e - 5):
+        sc = PAS_HEXAMERS.get(seq1024[p:p + 6], 0.0)
+        if sc > best_sc or (sc > 0 and sc == best_sc and abs((512 - p) - 21) < abs((512 - best_pos) - 21)):
+            best_sc = sc
+            best_pos = p
+    anchor_70 = best_pos if best_pos is not None else (512 - 20)
+
+    def _stats(s: str) -> np.ndarray:
+        best_s = 0.0
+        for p in range(up_s, up_e - 5):
+            sc_ = PAS_HEXAMERS.get(s[p:p + 6], 0.0)
+            if sc_ > best_s:
+                best_s = sc_
+        up_cfim = s[512 - 120:512 - 15]
+        far_cfim = s[512 - 300:512 - 120]
+        dse = s[512 + 5:512 + 80]
+        mid200 = s[512 - 100:512 + 100]
+        up150 = s[512 - 150:512]
+        dn150 = s[512:512 + 150]
+        return np.array([
+            best_s,
+            up_cfim.count("TGTA") / 4.0,
+            far_cfim.count("TGTA") / 4.0,
+            dse.count("T") / max(len(dse), 1),
+            (dse.count("GT") + dse.count("TG")) / max(len(dse), 1),
+            mid200.count("A") / max(len(mid200), 1),
+            (up150.count("G") + up150.count("C")) / max(len(up150), 1),
+            (dn150.count("G") + dn150.count("C")) / max(len(dn150), 1),
+        ], dtype=np.float32)
+
+    wt_bio = _stats(seq1024)
+    if mask_span is not None and mask_weight > 0.0:
+        a, b = max(0, mask_span[0]), min(1024, mask_span[1])
+        if b > a:
+            s_masked = seq1024[:a] + ("N" * (b - a)) + seq1024[b:]
+            m_bio = _stats(s_masked)
+            return ((1.0 - mask_weight) * wt_bio + mask_weight * m_bio).astype(np.float32), anchor_70
+    return wt_bio, anchor_70
+
+
+
+def _phase4_kernel(name, use_cpp):
+    return getattr(_load_cpp_lib(), name, None) if use_cpp else None
+
+
+def compute_pas_geo_exact(coords, use_cpp=True):
+    pos = np.ascontiguousarray(coords, dtype=np.int64)
+    if pos.ndim != 1 or not len(pos):
+        raise ValueError("expected at least one PAS coordinate")
+    fn = _phase4_kernel("compute_pas_geo_exact", use_cpp)
+    if fn is None:
+        return _geo_reference(pos.tolist())
+    out = np.empty((len(pos), 9), np.float32)
+    fn(pos, len(pos), out)
+    return out
+
+
+def _sequence_buffer(seqs, length):
+    if any(len(s) != length for s in seqs):
+        raise ValueError(f"all windows must be {length} nt")
+    return "".join(seqs).encode("ascii")
+
+
+def seqs_to_onehot_ncl_batch(seqs, length=None, use_cpp=True):
+    if length is None:
+        length = len(seqs[0]) if len(seqs) else 0
+    buf = _sequence_buffer(seqs, length)
+    out = np.empty((len(seqs), 4, length), np.float32)
+    fn = _phase4_kernel("seqs_to_onehot_ncl_batch", use_cpp)
+    if fn is not None:
+        fn(buf, len(seqs), length, out)
+    else:
+        for i, seq in enumerate(seqs):
+            out[i] = seq_to_onehot_ncl(seq)
+    return out
+
+
+def compute_pas_bio_batch(seqs, spans=None, weight=0.0, use_cpp=True):
+    buf = _sequence_buffer(seqs, 1024)
+    n = len(seqs)
+    if spans is None:
+        limits = np.zeros((n, 2), dtype=np.int32)
+    else:
+        if len(spans) != n:
+            raise ValueError("expected one interval per window")
+        limits = np.asarray([(0, 0) if s is None else s for s in spans], dtype=np.int32).reshape(n, 2)
+    if not 0 <= weight <= 1:
+        raise ValueError("mask weight must be in [0, 1]")
+    out = np.empty((n, 8), np.float32)
+    anchors = np.empty(n, np.int32)
+    fn = _phase4_kernel("compute_pas_bio_batch", use_cpp)
+    if fn is None:
+        for i, seq in enumerate(seqs):
+            out[i], anchors[i] = compute_bio_from_seq1024(seq, limits[i], weight)
+    else:
+        fn(buf, n, limits, weight, out, anchors)
+    return out, anchors
+
+
+def bpp_tri_to_unpaired_f64(bpp, max_bp_span, use_cpp=True):
+    """Reduce ViennaRNA's 1-based upper triangle, including both ends of each pair."""
+    a = np.ascontiguousarray(bpp, dtype=np.float64)
+    if a.ndim != 2 or a.shape[0] != a.shape[1] or a.shape[0] < 1:
+        raise ValueError("expected a 1-based square BPP matrix")
+    n = len(a) - 1
+    span = n if max_bp_span < 0 else min(max_bp_span, n)
+    out = np.zeros(n, dtype=np.float64)
+    fn = _phase4_kernel("bpp_tri_to_unpaired_f64", use_cpp)
+    if fn is None:
+        for i in range(1, n+1):
+            for j in range(i+1, min(n,i+span)+1):
+                probability = a[i,j]
+                if probability > 0:
+                    out[i-1] += probability
+                    out[j-1] += probability
+        return np.clip(1.0 - out, 0.0, 1.0)
+    fn(a, n, span, out)
     return out

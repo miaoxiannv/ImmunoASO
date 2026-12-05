@@ -32,7 +32,10 @@ def build_cpp_core(force: bool = True) -> Path:
         print(f"[build_cpp] Up to date: {out}")
         return out
 
-    cxx = shutil.which("g++") or shutil.which("clang++")
+    conda_gxx = Path.home() / ".local/share/mamba/envs/buildenv/bin/x86_64-conda-linux-gnu-g++"
+    cxx = os.environ.get("CXX")
+    if not cxx:
+        cxx = str(conda_gxx) if conda_gxx.is_file() else shutil.which("g++") or shutil.which("clang++")
     if not cxx:
         raise RuntimeError("No C++17 compiler (g++/clang++) found in PATH.")
     cxx = _win_short_path(cxx)
@@ -68,6 +71,9 @@ def build_cpp_core(force: bool = True) -> Path:
         cmd += ["-fPIC"]
     else:
         cmd += ["-fPIC", "-fopenmp"]
+        prefix = Path(shutil.which(cxx) or cxx).absolute().parent.parent
+        if (prefix / "conda-meta").is_dir():
+            cmd.append(f"-Wl,-rpath,{prefix / 'lib'}")
 
     cmd += [src.name, "-o", out.name]
     print("[build_cpp] Running:", " ".join(cmd))

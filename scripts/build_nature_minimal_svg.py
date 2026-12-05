@@ -9,7 +9,7 @@ All prose belongs in the Figure Caption, exactly like Nature / Science / ICLR Or
 from pathlib import Path
 import math
 
-OUT_DIR = Path(r"e:\Projects\04_项目管理\计算相关内容\immuno_apa_design\runs\v2_production\fig1_figgenie")
+OUT_DIR = Path(__file__).resolve().parents[1] / "runs" / "v2_production" / "fig1_figgenie"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 W, H = 504, 210  # Sleek wide Nature double-column aspect (504 x 210 pt)

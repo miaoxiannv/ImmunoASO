@@ -25,7 +25,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-ROOT = Path(r"e:\Projects\04_项目管理\计算相关内容\immuno_apa_design")
+ROOT = Path(__file__).resolve().parents[1]
 IN_CSV = ROOT / "results" / "autoimmune_aso_v8_candidates.csv"
 OUT_CSV = ROOT / "results" / "autoimmune_aso_v8_thermo_leads.csv"
 ORDER_CSV = ROOT / "results" / "wetlab_top_order_sheet.csv"

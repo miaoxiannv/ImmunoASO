@@ -7,16 +7,23 @@ dist/
 build/
 .pytest_cache/
 .mypy_cache/
+*.so
+*.dll
+*.dylib
+*.pyd
 
-# Virtual environments & IDE
+# Virtual environments, HPC logs & IDE
 .venv/
+.venv_hpc/
 venv/
+logs/
+slurm/
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 
-# Large model checkpoints, raw genomic data, and binary caches (host on HuggingFace/Zenodo)
+# Large model checkpoints, raw/derived genomic datasets, and binary caches (host on HuggingFace/Zenodo)
 checkpoints/
 data_raw/
 runs/
@@ -43,7 +50,13 @@ tools/
 *.parquet
 *.pptx
 *.zip
+*.tar.gz
+*.tgz
+data/causal_v2/
 data/tlr78_real/
+data/public_benchmarks/bcell_3aqtl/
+data/public_benchmarks/external_sota/
+data/public_benchmarks/natcomm2023_immune_3aqtl/
 data/public_benchmarks/*.xlsx
 data/public_benchmarks/*.pdf
 

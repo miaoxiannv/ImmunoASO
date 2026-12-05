@@ -10,7 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Circle
 
-ROOT = Path(r"e:\Projects\04_项目管理\计算相关内容\immuno_apa_design")
+ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "runs" / "v2_production"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 

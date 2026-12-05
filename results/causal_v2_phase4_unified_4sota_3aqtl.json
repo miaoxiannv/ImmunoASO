@@ -1,0 +1,3271 @@
+{
+  "meta": {
+    "task": "Unified 4-SOTA + CausalAPA-v2 (Phase 1/2/3) v2_clean 3'aQTL Alignment with Exact McNemar p",
+    "device": "cpu",
+    "training_overlap_key": "Phase 2/3 pack: ENSG, chromosome and exact ordered PAS coordinates; val/test are pack members, absent reported separately",
+    "eval_dtype": "strict_float32",
+    "post_hoc_sign_flipping": false,
+    "elapsed_s": 301.3
+  },
+  "cohorts": {
+    "lcl_lead": {
+      "n_full": 88,
+      "mode": "tx_pas",
+      "metrics_full": {
+        "phase1_fcis": {
+          "n": 88,
+          "acc": 0.6932,
+          "hits": 61,
+          "binom_p": 0.0001870110074724608,
+          "rho": 0.495,
+          "spearman_p": 9.450033066375326e-07,
+          "topq_n": 22,
+          "topq_hits": 19,
+          "topq_acc": 0.8636,
+          "topq_rho": 0.5471
+        },
+        "phase2_full": {
+          "n": 88,
+          "acc": 0.7955,
+          "hits": 70,
+          "binom_p": 1.0391772520887368e-08,
+          "rho": 0.5473,
+          "spearman_p": 3.446307940781327e-08,
+          "topq_n": 22,
+          "topq_hits": 17,
+          "topq_acc": 0.7727,
+          "topq_rho": 0.6126
+        },
+        "phase3_term12": {
+          "n": 88,
+          "acc": 0.8068,
+          "hits": 71,
+          "binom_p": 2.5769773483004237e-09,
+          "rho": 0.5784,
+          "spearman_p": 3.605217580826342e-09,
+          "topq_n": 22,
+          "topq_hits": 18,
+          "topq_acc": 0.8182,
+          "topq_rho": 0.6488
+        },
+        "phase3_full": {
+          "n": 88,
+          "acc": 0.8068,
+          "hits": 71,
+          "binom_p": 2.5769773483004237e-09,
+          "rho": 0.5607,
+          "spearman_p": 1.3326055930151356e-08,
+          "topq_n": 22,
+          "topq_hits": 18,
+          "topq_acc": 0.8182,
+          "topq_rho": 0.6556
+        },
+        "phase3_ref_h1kb": {
+          "n": 88,
+          "acc": 0.7386,
+          "hits": 65,
+          "binom_p": 4.25055380684516e-06,
+          "rho": 0.5126,
+          "spearman_p": 3.297392608176183e-07,
+          "topq_n": 22,
+          "topq_hits": 18,
+          "topq_acc": 0.8182,
+          "topq_rho": 0.6883
+        },
+        "aparent2_official_80_110": {
+          "n": 88,
+          "acc": 0.7273,
+          "hits": 64,
+          "binom_p": 1.1863295393719823e-05,
+          "rho": 0.5707,
+          "spearman_p": 6.431866981570751e-09,
+          "topq_n": 22,
+          "topq_hits": 20,
+          "topq_acc": 0.9091,
+          "topq_rho": 0.7019
+        },
+        "aparent2_narrow_77_127": {
+          "n": 88,
+          "acc": 0.7273,
+          "hits": 64,
+          "binom_p": 1.1863295393719823e-05,
+          "rho": 0.5598,
+          "spearman_p": 1.4287125150348349e-08,
+          "topq_n": 22,
+          "topq_hits": 20,
+          "topq_acc": 0.9091,
+          "topq_rho": 0.6702
+        },
+        "polyastrength_cal_T20": {
+          "n": 88,
+          "acc": 0.7614,
+          "hits": 67,
+          "binom_p": 4.601537999537201e-07,
+          "rho": 0.5515,
+          "spearman_p": 2.5610653361361264e-08,
+          "topq_n": 22,
+          "topq_hits": 19,
+          "topq_acc": 0.8636,
+          "topq_rho": 0.6285
+        },
+        "polyastrength_raw_T10": {
+          "n": 88,
+          "acc": 0.7614,
+          "hits": 67,
+          "binom_p": 4.601537999537201e-07,
+          "rho": 0.5456,
+          "spearman_p": 3.866088815043543e-08,
+          "topq_n": 22,
+          "topq_hits": 18,
+          "topq_acc": 0.8182,
+          "topq_rho": 0.4737
+        }
+      },
+      "training_overlap_full": {
+        "seen_chr1_17_train": {
+          "phase1_fcis": {
+            "n": 63,
+            "hits": 47,
+            "acc": 0.746
+          },
+          "phase2_full": {
+            "n": 63,
+            "hits": 51,
+            "acc": 0.8095
+          },
+          "phase3_term12": {
+            "n": 63,
+            "hits": 51,
+            "acc": 0.8095
+          },
+          "phase3_full": {
+            "n": 63,
+            "hits": 51,
+            "acc": 0.8095
+          },
+          "phase3_ref_h1kb": {
+            "n": 63,
+            "hits": 47,
+            "acc": 0.746
+          },
+          "aparent2_official_80_110": {
+            "n": 63,
+            "hits": 46,
+            "acc": 0.7302
+          },
+          "aparent2_narrow_77_127": {
+            "n": 63,
+            "hits": 47,
+            "acc": 0.746
+          },
+          "polyastrength_cal_T20": {
+            "n": 63,
+            "hits": 48,
+            "acc": 0.7619
+          },
+          "polyastrength_raw_T10": {
+            "n": 63,
+            "hits": 48,
+            "acc": 0.7619
+          }
+        },
+        "unseen_chr18_22_or_absent": {
+          "phase1_fcis": {
+            "n": 25,
+            "hits": 14,
+            "acc": 0.56
+          },
+          "phase2_full": {
+            "n": 25,
+            "hits": 19,
+            "acc": 0.76
+          },
+          "phase3_term12": {
+            "n": 25,
+            "hits": 20,
+            "acc": 0.8
+          },
+          "phase3_full": {
+            "n": 25,
+            "hits": 20,
+            "acc": 0.8
+          },
+          "phase3_ref_h1kb": {
+            "n": 25,
+            "hits": 18,
+            "acc": 0.72
+          },
+          "aparent2_official_80_110": {
+            "n": 25,
+            "hits": 18,
+            "acc": 0.72
+          },
+          "aparent2_narrow_77_127": {
+            "n": 25,
+            "hits": 17,
+            "acc": 0.68
+          },
+          "polyastrength_cal_T20": {
+            "n": 25,
+            "hits": 19,
+            "acc": 0.76
+          },
+          "polyastrength_raw_T10": {
+            "n": 25,
+            "hits": 19,
+            "acc": 0.76
+          }
+        },
+        "val_chr18_19": {
+          "phase1_fcis": {
+            "n": 12,
+            "hits": 6,
+            "acc": 0.5
+          },
+          "phase2_full": {
+            "n": 12,
+            "hits": 9,
+            "acc": 0.75
+          },
+          "phase3_term12": {
+            "n": 12,
+            "hits": 11,
+            "acc": 0.9167
+          },
+          "phase3_full": {
+            "n": 12,
+            "hits": 11,
+            "acc": 0.9167
+          },
+          "phase3_ref_h1kb": {
+            "n": 12,
+            "hits": 10,
+            "acc": 0.8333
+          },
+          "aparent2_official_80_110": {
+            "n": 12,
+            "hits": 9,
+            "acc": 0.75
+          },
+          "aparent2_narrow_77_127": {
+            "n": 12,
+            "hits": 8,
+            "acc": 0.6667
+          },
+          "polyastrength_cal_T20": {
+            "n": 12,
+            "hits": 8,
+            "acc": 0.6667
+          },
+          "polyastrength_raw_T10": {
+            "n": 12,
+            "hits": 8,
+            "acc": 0.6667
+          }
+        },
+        "test_chr20_22": {
+          "phase1_fcis": {
+            "n": 9,
+            "hits": 6,
+            "acc": 0.6667
+          },
+          "phase2_full": {
+            "n": 9,
+            "hits": 8,
+            "acc": 0.8889
+          },
+          "phase3_term12": {
+            "n": 9,
+            "hits": 7,
+            "acc": 0.7778
+          },
+          "phase3_full": {
+            "n": 9,
+            "hits": 7,
+            "acc": 0.7778
+          },
+          "phase3_ref_h1kb": {
+            "n": 9,
+            "hits": 7,
+            "acc": 0.7778
+          },
+          "aparent2_official_80_110": {
+            "n": 9,
+            "hits": 7,
+            "acc": 0.7778
+          },
+          "aparent2_narrow_77_127": {
+            "n": 9,
+            "hits": 7,
+            "acc": 0.7778
+          },
+          "polyastrength_cal_T20": {
+            "n": 9,
+            "hits": 8,
+            "acc": 0.8889
+          },
+          "polyastrength_raw_T10": {
+            "n": 9,
+            "hits": 8,
+            "acc": 0.8889
+          }
+        },
+        "absent_from_pack": {
+          "phase1_fcis": {
+            "n": 4,
+            "hits": 2,
+            "acc": 0.5
+          },
+          "phase2_full": {
+            "n": 4,
+            "hits": 2,
+            "acc": 0.5
+          },
+          "phase3_term12": {
+            "n": 4,
+            "hits": 2,
+            "acc": 0.5
+          },
+          "phase3_full": {
+            "n": 4,
+            "hits": 2,
+            "acc": 0.5
+          },
+          "phase3_ref_h1kb": {
+            "n": 4,
+            "hits": 1,
+            "acc": 0.25
+          },
+          "aparent2_official_80_110": {
+            "n": 4,
+            "hits": 2,
+            "acc": 0.5
+          },
+          "aparent2_narrow_77_127": {
+            "n": 4,
+            "hits": 2,
+            "acc": 0.5
+          },
+          "polyastrength_cal_T20": {
+            "n": 4,
+            "hits": 3,
+            "acc": 0.75
+          },
+          "polyastrength_raw_T10": {
+            "n": 4,
+            "hits": 3,
+            "acc": 0.75
+          }
+        }
+      },
+      "zones_full": {
+        "phase1_fcis": {
+          "core_n": 70,
+          "core_acc": 0.7429,
+          "far_n": 18,
+          "far_acc": 0.5
+        },
+        "phase2_full": {
+          "core_n": 70,
+          "core_acc": 0.7857,
+          "far_n": 18,
+          "far_acc": 0.8333
+        },
+        "phase3_term12": {
+          "core_n": 70,
+          "core_acc": 0.8,
+          "far_n": 18,
+          "far_acc": 0.8333
+        },
+        "phase3_full": {
+          "core_n": 70,
+          "core_acc": 0.8143,
+          "far_n": 18,
+          "far_acc": 0.7778
+        },
+        "phase3_ref_h1kb": {
+          "core_n": 70,
+          "core_acc": 0.7571,
+          "far_n": 18,
+          "far_acc": 0.6667
+        },
+        "aparent2_official_80_110": {
+          "core_n": 70,
+          "core_acc": 0.7857,
+          "far_n": 18,
+          "far_acc": 0.5
+        },
+        "aparent2_narrow_77_127": {
+          "core_n": 70,
+          "core_acc": 0.7714,
+          "far_n": 18,
+          "far_acc": 0.5556
+        },
+        "polyastrength_cal_T20": {
+          "core_n": 70,
+          "core_acc": 0.8,
+          "far_n": 18,
+          "far_acc": 0.6111
+        },
+        "polyastrength_raw_T10": {
+          "core_n": 70,
+          "core_acc": 0.8,
+          "far_n": 18,
+          "far_acc": 0.6111
+        }
+      },
+      "mcnemar_full": {
+        "p3_full_vs_phase1_fcis": {
+          "a_only_wins": 15,
+          "b_only_wins": 5,
+          "n_discordant": 20,
+          "mcnemar_p": 0.04138946533203125
+        },
+        "p3_full_vs_phase2_full": {
+          "a_only_wins": 6,
+          "b_only_wins": 5,
+          "n_discordant": 11,
+          "mcnemar_p": 1.0
+        },
+        "p3_full_vs_aparent2_official_80_110": {
+          "a_only_wins": 13,
+          "b_only_wins": 6,
+          "n_discordant": 19,
+          "mcnemar_p": 0.1670684814453125
+        },
+        "p3_full_vs_aparent2_narrow_77_127": {
+          "a_only_wins": 14,
+          "b_only_wins": 7,
+          "n_discordant": 21,
+          "mcnemar_p": 0.18924713134765625
+        },
+        "p3_full_vs_polyastrength_cal_T20": {
+          "a_only_wins": 13,
+          "b_only_wins": 9,
+          "n_discordant": 22,
+          "mcnemar_p": 0.5234670639038086
+        },
+        "p3_full_vs_polyastrength_raw_T10": {
+          "a_only_wins": 13,
+          "b_only_wins": 9,
+          "n_discordant": 22,
+          "mcnemar_p": 0.5234670639038086
+        },
+        "p3_t12_vs_aparent2": {
+          "a_only_wins": 13,
+          "b_only_wins": 6,
+          "n_discordant": 19,
+          "mcnemar_p": 0.1670684814453125
+        },
+        "p3_t12_vs_polya_T20": {
+          "a_only_wins": 14,
+          "b_only_wins": 10,
+          "n_discordant": 24,
+          "mcnemar_p": 0.5412561893463135
+        },
+        "p3_t12_vs_polya_T10": {
+          "a_only_wins": 14,
+          "b_only_wins": 10,
+          "n_discordant": 24,
+          "mcnemar_p": 0.5412561893463135
+        }
+      },
+      "borzoi_exact_paired_subset": {
+        "n_exact_paired": 71,
+        "training_overlap": {
+          "seen_chr1_17_train": {
+            "phase1_fcis": {
+              "n": 53,
+              "hits": 40,
+              "acc": 0.7547
+            },
+            "phase2_full": {
+              "n": 53,
+              "hits": 42,
+              "acc": 0.7925
+            },
+            "phase3_term12": {
+              "n": 53,
+              "hits": 42,
+              "acc": 0.7925
+            },
+            "phase3_full": {
+              "n": 53,
+              "hits": 43,
+              "acc": 0.8113
+            },
+            "phase3_ref_h1kb": {
+              "n": 53,
+              "hits": 39,
+              "acc": 0.7358
+            },
+            "aparent2_official_80_110": {
+              "n": 53,
+              "hits": 39,
+              "acc": 0.7358
+            },
+            "aparent2_narrow_77_127": {
+              "n": 53,
+              "hits": 38,
+              "acc": 0.717
+            },
+            "polyastrength_cal_T20": {
+              "n": 53,
+              "hits": 40,
+              "acc": 0.7547
+            },
+            "polyastrength_raw_T10": {
+              "n": 53,
+              "hits": 40,
+              "acc": 0.7547
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 53,
+              "hits": 41,
+              "acc": 0.7736
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 53,
+              "hits": 41,
+              "acc": 0.7736
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 53,
+              "hits": 42,
+              "acc": 0.7925
+            },
+            "borzoi_524kb_covr3_immune": {
+              "n": 53,
+              "hits": 40,
+              "acc": 0.7547
+            }
+          },
+          "unseen_chr18_22_or_absent": {
+            "phase1_fcis": {
+              "n": 18,
+              "hits": 11,
+              "acc": 0.6111
+            },
+            "phase2_full": {
+              "n": 18,
+              "hits": 13,
+              "acc": 0.7222
+            },
+            "phase3_term12": {
+              "n": 18,
+              "hits": 15,
+              "acc": 0.8333
+            },
+            "phase3_full": {
+              "n": 18,
+              "hits": 15,
+              "acc": 0.8333
+            },
+            "phase3_ref_h1kb": {
+              "n": 18,
+              "hits": 13,
+              "acc": 0.7222
+            },
+            "aparent2_official_80_110": {
+              "n": 18,
+              "hits": 13,
+              "acc": 0.7222
+            },
+            "aparent2_narrow_77_127": {
+              "n": 18,
+              "hits": 12,
+              "acc": 0.6667
+            },
+            "polyastrength_cal_T20": {
+              "n": 18,
+              "hits": 14,
+              "acc": 0.7778
+            },
+            "polyastrength_raw_T10": {
+              "n": 18,
+              "hits": 14,
+              "acc": 0.7778
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 18,
+              "hits": 10,
+              "acc": 0.5556
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 18,
+              "hits": 8,
+              "acc": 0.4444
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 18,
+              "hits": 9,
+              "acc": 0.5
+            },
+            "borzoi_524kb_covr3_immune": {
+              "n": 18,
+              "hits": 10,
+              "acc": 0.5556
+            }
+          },
+          "val_chr18_19": {
+            "phase1_fcis": {
+              "n": 10,
+              "hits": 5,
+              "acc": 0.5
+            },
+            "phase2_full": {
+              "n": 10,
+              "hits": 7,
+              "acc": 0.7
+            },
+            "phase3_term12": {
+              "n": 10,
+              "hits": 9,
+              "acc": 0.9
+            },
+            "phase3_full": {
+              "n": 10,
+              "hits": 9,
+              "acc": 0.9
+            },
+            "phase3_ref_h1kb": {
+              "n": 10,
+              "hits": 8,
+              "acc": 0.8
+            },
+            "aparent2_official_80_110": {
+              "n": 10,
+              "hits": 7,
+              "acc": 0.7
+            },
+            "aparent2_narrow_77_127": {
+              "n": 10,
+              "hits": 6,
+              "acc": 0.6
+            },
+            "polyastrength_cal_T20": {
+              "n": 10,
+              "hits": 6,
+              "acc": 0.6
+            },
+            "polyastrength_raw_T10": {
+              "n": 10,
+              "hits": 6,
+              "acc": 0.6
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 10,
+              "hits": 3,
+              "acc": 0.3
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 10,
+              "hits": 2,
+              "acc": 0.2
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 10,
+              "hits": 3,
+              "acc": 0.3
+            },
+            "borzoi_524kb_covr3_immune": {
+              "n": 10,
+              "hits": 5,
+              "acc": 0.5
+            }
+          },
+          "test_chr20_22": {
+            "phase1_fcis": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8
+            },
+            "phase2_full": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8
+            },
+            "phase3_term12": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8
+            },
+            "phase3_full": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8
+            },
+            "phase3_ref_h1kb": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8
+            },
+            "aparent2_official_80_110": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8
+            },
+            "aparent2_narrow_77_127": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8
+            },
+            "polyastrength_cal_T20": {
+              "n": 5,
+              "hits": 5,
+              "acc": 1.0
+            },
+            "polyastrength_raw_T10": {
+              "n": 5,
+              "hits": 5,
+              "acc": 1.0
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 5,
+              "hits": 5,
+              "acc": 1.0
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 5,
+              "hits": 5,
+              "acc": 1.0
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 5,
+              "hits": 5,
+              "acc": 1.0
+            },
+            "borzoi_524kb_covr3_immune": {
+              "n": 5,
+              "hits": 3,
+              "acc": 0.6
+            }
+          },
+          "absent_from_pack": {
+            "phase1_fcis": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "phase2_full": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "phase3_term12": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "phase3_full": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "phase3_ref_h1kb": {
+              "n": 3,
+              "hits": 1,
+              "acc": 0.3333
+            },
+            "aparent2_official_80_110": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "aparent2_narrow_77_127": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "polyastrength_cal_T20": {
+              "n": 3,
+              "hits": 3,
+              "acc": 1.0
+            },
+            "polyastrength_raw_T10": {
+              "n": 3,
+              "hits": 3,
+              "acc": 1.0
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 3,
+              "hits": 1,
+              "acc": 0.3333
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 3,
+              "hits": 1,
+              "acc": 0.3333
+            },
+            "borzoi_524kb_covr3_immune": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            }
+          }
+        },
+        "metrics": {
+          "phase1_fcis": {
+            "n": 71,
+            "acc": 0.7183,
+            "hits": 51,
+            "binom_p": 0.0001515817067792465,
+            "rho": 0.4891,
+            "spearman_p": 1.5064833115510466e-05,
+            "topq_n": 18,
+            "topq_hits": 16,
+            "topq_acc": 0.8889,
+            "topq_rho": 0.581
+          },
+          "phase2_full": {
+            "n": 71,
+            "acc": 0.7746,
+            "hits": 55,
+            "binom_p": 1.8766188442965254e-06,
+            "rho": 0.4994,
+            "spearman_p": 9.275562337518488e-06,
+            "topq_n": 18,
+            "topq_hits": 14,
+            "topq_acc": 0.7778,
+            "topq_rho": 0.6574
+          },
+          "phase3_term12": {
+            "n": 71,
+            "acc": 0.8028,
+            "hits": 57,
+            "binom_p": 1.3329585693543043e-07,
+            "rho": 0.5504,
+            "spearman_p": 6.593170488231328e-07,
+            "topq_n": 18,
+            "topq_hits": 15,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.7028
+          },
+          "phase3_full": {
+            "n": 71,
+            "acc": 0.8169,
+            "hits": 58,
+            "binom_p": 3.13471442242553e-08,
+            "rho": 0.5301,
+            "spearman_p": 1.993325520167908e-06,
+            "topq_n": 18,
+            "topq_hits": 15,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.6821
+          },
+          "phase3_ref_h1kb": {
+            "n": 71,
+            "acc": 0.7324,
+            "hits": 52,
+            "binom_p": 5.6134323447494e-05,
+            "rho": 0.4658,
+            "spearman_p": 4.255767331464614e-05,
+            "topq_n": 18,
+            "topq_hits": 15,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.6945
+          },
+          "aparent2_official_80_110": {
+            "n": 71,
+            "acc": 0.7324,
+            "hits": 52,
+            "binom_p": 5.6134323447494e-05,
+            "rho": 0.5345,
+            "spearman_p": 1.5795335736053761e-06,
+            "topq_n": 18,
+            "topq_hits": 16,
+            "topq_acc": 0.8889,
+            "topq_rho": 0.7214
+          },
+          "aparent2_narrow_77_127": {
+            "n": 71,
+            "acc": 0.7042,
+            "hits": 50,
+            "binom_p": 0.0003833824948706454,
+            "rho": 0.5176,
+            "spearman_p": 3.7924498394831865e-06,
+            "topq_n": 18,
+            "topq_hits": 16,
+            "topq_acc": 0.8889,
+            "topq_rho": 0.6718
+          },
+          "polyastrength_cal_T20": {
+            "n": 71,
+            "acc": 0.7606,
+            "hits": 54,
+            "binom_p": 6.263411982427385e-06,
+            "rho": 0.5567,
+            "spearman_p": 4.610442245641208e-07,
+            "topq_n": 18,
+            "topq_hits": 15,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.6491
+          },
+          "polyastrength_raw_T10": {
+            "n": 71,
+            "acc": 0.7606,
+            "hits": 54,
+            "binom_p": 6.263411982427385e-06,
+            "rho": 0.562,
+            "spearman_p": 3.400428139630992e-07,
+            "topq_n": 18,
+            "topq_hits": 15,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.6285
+          },
+          "borzoi_524kb_official_unclip_false": {
+            "n": 71,
+            "acc": 0.7183,
+            "hits": 51,
+            "binom_p": 0.0001515817067792465,
+            "rho": 0.4576,
+            "spearman_p": 6.0216598118375954e-05,
+            "topq_n": 18,
+            "topq_hits": 12,
+            "topq_acc": 0.6667,
+            "topq_rho": 0.614
+          },
+          "borzoi_524kb_immune_rna": {
+            "n": 71,
+            "acc": 0.6901,
+            "hits": 49,
+            "binom_p": 0.0009102024678056429,
+            "rho": 0.4065,
+            "spearman_p": 0.00043532872193835704,
+            "topq_n": 18,
+            "topq_hits": 12,
+            "topq_acc": 0.6667,
+            "topq_rho": 0.3643
+          },
+          "borzoi_524kb_all_rna": {
+            "n": 71,
+            "acc": 0.7183,
+            "hits": 51,
+            "binom_p": 0.0001515817067792465,
+            "rho": 0.3925,
+            "spearman_p": 0.0007099284393919604,
+            "topq_n": 18,
+            "topq_hits": 13,
+            "topq_acc": 0.7222,
+            "topq_rho": 0.4985
+          },
+          "borzoi_524kb_covr3_immune": {
+            "n": 71,
+            "acc": 0.7042,
+            "hits": 50,
+            "binom_p": 0.0003833824948706454,
+            "rho": 0.4082,
+            "spearman_p": 0.00040895563525153596,
+            "topq_n": 18,
+            "topq_hits": 16,
+            "topq_acc": 0.8889,
+            "topq_rho": 0.581
+          }
+        },
+        "zones": {
+          "phase1_fcis": {
+            "core_n": 56,
+            "core_acc": 0.7679,
+            "far_n": 15,
+            "far_acc": 0.5333
+          },
+          "phase2_full": {
+            "core_n": 56,
+            "core_acc": 0.75,
+            "far_n": 15,
+            "far_acc": 0.8667
+          },
+          "phase3_term12": {
+            "core_n": 56,
+            "core_acc": 0.7857,
+            "far_n": 15,
+            "far_acc": 0.8667
+          },
+          "phase3_full": {
+            "core_n": 56,
+            "core_acc": 0.8036,
+            "far_n": 15,
+            "far_acc": 0.8667
+          },
+          "phase3_ref_h1kb": {
+            "core_n": 56,
+            "core_acc": 0.7321,
+            "far_n": 15,
+            "far_acc": 0.7333
+          },
+          "aparent2_official_80_110": {
+            "core_n": 56,
+            "core_acc": 0.7857,
+            "far_n": 15,
+            "far_acc": 0.5333
+          },
+          "aparent2_narrow_77_127": {
+            "core_n": 56,
+            "core_acc": 0.75,
+            "far_n": 15,
+            "far_acc": 0.5333
+          },
+          "polyastrength_cal_T20": {
+            "core_n": 56,
+            "core_acc": 0.8036,
+            "far_n": 15,
+            "far_acc": 0.6
+          },
+          "polyastrength_raw_T10": {
+            "core_n": 56,
+            "core_acc": 0.8036,
+            "far_n": 15,
+            "far_acc": 0.6
+          },
+          "borzoi_524kb_official_unclip_false": {
+            "core_n": 56,
+            "core_acc": 0.7679,
+            "far_n": 15,
+            "far_acc": 0.5333
+          },
+          "borzoi_524kb_immune_rna": {
+            "core_n": 56,
+            "core_acc": 0.6964,
+            "far_n": 15,
+            "far_acc": 0.6667
+          },
+          "borzoi_524kb_all_rna": {
+            "core_n": 56,
+            "core_acc": 0.75,
+            "far_n": 15,
+            "far_acc": 0.6
+          },
+          "borzoi_524kb_covr3_immune": {
+            "core_n": 56,
+            "core_acc": 0.7143,
+            "far_n": 15,
+            "far_acc": 0.6667
+          }
+        },
+        "mcnemar": {
+          "p3_full_vs_phase1_fcis": {
+            "a_only_wins": 11,
+            "b_only_wins": 4,
+            "n_discordant": 15,
+            "mcnemar_p": 0.11846923828124999
+          },
+          "p3_full_vs_phase2_full": {
+            "a_only_wins": 6,
+            "b_only_wins": 3,
+            "n_discordant": 9,
+            "mcnemar_p": 0.5078125
+          },
+          "p3_full_vs_aparent2_official_80_110": {
+            "a_only_wins": 11,
+            "b_only_wins": 5,
+            "n_discordant": 16,
+            "mcnemar_p": 0.210113525390625
+          },
+          "p3_full_vs_aparent2_narrow_77_127": {
+            "a_only_wins": 13,
+            "b_only_wins": 5,
+            "n_discordant": 18,
+            "mcnemar_p": 0.09625244140625
+          },
+          "p3_full_vs_polyastrength_cal_T20": {
+            "a_only_wins": 11,
+            "b_only_wins": 7,
+            "n_discordant": 18,
+            "mcnemar_p": 0.480682373046875
+          },
+          "p3_full_vs_polyastrength_raw_T10": {
+            "a_only_wins": 11,
+            "b_only_wins": 7,
+            "n_discordant": 18,
+            "mcnemar_p": 0.480682373046875
+          },
+          "p3_full_vs_borzoi_524kb_immune_rna": {
+            "a_only_wins": 16,
+            "b_only_wins": 7,
+            "n_discordant": 23,
+            "mcnemar_p": 0.0931396484375
+          },
+          "p3_full_vs_borzoi_524kb_all_rna": {
+            "a_only_wins": 14,
+            "b_only_wins": 7,
+            "n_discordant": 21,
+            "mcnemar_p": 0.18924713134765625
+          },
+          "p3_full_vs_borzoi_524kb_official_unclip_false": {
+            "a_only_wins": 15,
+            "b_only_wins": 8,
+            "n_discordant": 23,
+            "mcnemar_p": 0.21003961563110352
+          },
+          "p3_refh_vs_borzoi_immune": {
+            "a_only_wins": 15,
+            "b_only_wins": 12,
+            "n_discordant": 27,
+            "mcnemar_p": 0.7011080384254456
+          },
+          "p1_fcis_vs_borzoi_immune": {
+            "a_only_wins": 13,
+            "b_only_wins": 11,
+            "n_discordant": 24,
+            "mcnemar_p": 0.8388197422027588
+          },
+          "p1_fcis_vs_borzoi_official_unclip_false": {
+            "a_only_wins": 11,
+            "b_only_wins": 11,
+            "n_discordant": 22,
+            "mcnemar_p": 1.0
+          }
+        }
+      }
+    },
+    "cd4t_lead": {
+      "n_full": 227,
+      "mode": "wui",
+      "metrics_full": {
+        "phase1_fcis": {
+          "n": 227,
+          "acc": 0.5859,
+          "hits": 133,
+          "binom_p": 0.005749448076152915,
+          "rho": 0.3203,
+          "spearman_p": 8.214726727388393e-07,
+          "topq_n": 57,
+          "topq_hits": 44,
+          "topq_acc": 0.7719,
+          "topq_rho": 0.6036
+        },
+        "phase2_full": {
+          "n": 227,
+          "acc": 0.5463,
+          "hits": 124,
+          "binom_p": 0.09211937628688294,
+          "rho": 0.2323,
+          "spearman_p": 0.00041692559625576385,
+          "topq_n": 57,
+          "topq_hits": 39,
+          "topq_acc": 0.6842,
+          "topq_rho": 0.4962
+        },
+        "phase3_term12": {
+          "n": 227,
+          "acc": 0.5815,
+          "hits": 132,
+          "binom_p": 0.008342657972123968,
+          "rho": 0.258,
+          "spearman_p": 8.394983319777205e-05,
+          "topq_n": 57,
+          "topq_hits": 46,
+          "topq_acc": 0.807,
+          "topq_rho": 0.6466
+        },
+        "phase3_full": {
+          "n": 227,
+          "acc": 0.5991,
+          "hits": 136,
+          "binom_p": 0.0017026644739825863,
+          "rho": 0.2869,
+          "spearman_p": 1.1293658549252055e-05,
+          "topq_n": 57,
+          "topq_hits": 40,
+          "topq_acc": 0.7018,
+          "topq_rho": 0.5627
+        },
+        "phase3_ref_h1kb": {
+          "n": 227,
+          "acc": 0.6079,
+          "hits": 138,
+          "binom_p": 0.0006949324296384073,
+          "rho": 0.3086,
+          "spearman_p": 2.1313219589457e-06,
+          "topq_n": 57,
+          "topq_hits": 41,
+          "topq_acc": 0.7193,
+          "topq_rho": 0.529
+        },
+        "aparent2_official_80_110": {
+          "n": 227,
+          "acc": 0.5991,
+          "hits": 136,
+          "binom_p": 0.0017026644739825863,
+          "rho": 0.2655,
+          "spearman_p": 5.0916885225496846e-05,
+          "topq_n": 57,
+          "topq_hits": 41,
+          "topq_acc": 0.7193,
+          "topq_rho": 0.5337
+        },
+        "aparent2_narrow_77_127": {
+          "n": 227,
+          "acc": 0.6035,
+          "hits": 137,
+          "binom_p": 0.0010971412718985831,
+          "rho": 0.2824,
+          "spearman_p": 1.565020822026896e-05,
+          "topq_n": 57,
+          "topq_hits": 43,
+          "topq_acc": 0.7544,
+          "topq_rho": 0.5809
+        },
+        "polyastrength_cal_T20": {
+          "n": 227,
+          "acc": 0.5727,
+          "hits": 130,
+          "binom_p": 0.01672380541941162,
+          "rho": 0.2117,
+          "spearman_p": 0.0013334284787184824,
+          "topq_n": 57,
+          "topq_hits": 38,
+          "topq_acc": 0.6667,
+          "topq_rho": 0.453
+        },
+        "polyastrength_raw_T10": {
+          "n": 227,
+          "acc": 0.5683,
+          "hits": 129,
+          "binom_p": 0.023111692146376865,
+          "rho": 0.2157,
+          "spearman_p": 0.0010728193602870322,
+          "topq_n": 57,
+          "topq_hits": 39,
+          "topq_acc": 0.6842,
+          "topq_rho": 0.5222
+        }
+      },
+      "training_overlap_full": {
+        "seen_chr1_17_train": {
+          "phase1_fcis": {
+            "n": 193,
+            "hits": 110,
+            "acc": 0.5699
+          },
+          "phase2_full": {
+            "n": 193,
+            "hits": 105,
+            "acc": 0.544
+          },
+          "phase3_term12": {
+            "n": 193,
+            "hits": 116,
+            "acc": 0.601
+          },
+          "phase3_full": {
+            "n": 193,
+            "hits": 119,
+            "acc": 0.6166
+          },
+          "phase3_ref_h1kb": {
+            "n": 193,
+            "hits": 122,
+            "acc": 0.6321
+          },
+          "aparent2_official_80_110": {
+            "n": 193,
+            "hits": 117,
+            "acc": 0.6062
+          },
+          "aparent2_narrow_77_127": {
+            "n": 193,
+            "hits": 118,
+            "acc": 0.6114
+          },
+          "polyastrength_cal_T20": {
+            "n": 193,
+            "hits": 113,
+            "acc": 0.5855
+          },
+          "polyastrength_raw_T10": {
+            "n": 193,
+            "hits": 112,
+            "acc": 0.5803
+          }
+        },
+        "unseen_chr18_22_or_absent": {
+          "phase1_fcis": {
+            "n": 34,
+            "hits": 23,
+            "acc": 0.6765
+          },
+          "phase2_full": {
+            "n": 34,
+            "hits": 19,
+            "acc": 0.5588
+          },
+          "phase3_term12": {
+            "n": 34,
+            "hits": 16,
+            "acc": 0.4706
+          },
+          "phase3_full": {
+            "n": 34,
+            "hits": 17,
+            "acc": 0.5
+          },
+          "phase3_ref_h1kb": {
+            "n": 34,
+            "hits": 16,
+            "acc": 0.4706
+          },
+          "aparent2_official_80_110": {
+            "n": 34,
+            "hits": 19,
+            "acc": 0.5588
+          },
+          "aparent2_narrow_77_127": {
+            "n": 34,
+            "hits": 19,
+            "acc": 0.5588
+          },
+          "polyastrength_cal_T20": {
+            "n": 34,
+            "hits": 17,
+            "acc": 0.5
+          },
+          "polyastrength_raw_T10": {
+            "n": 34,
+            "hits": 17,
+            "acc": 0.5
+          }
+        },
+        "val_chr18_19": {
+          "phase1_fcis": {
+            "n": 16,
+            "hits": 11,
+            "acc": 0.6875
+          },
+          "phase2_full": {
+            "n": 16,
+            "hits": 8,
+            "acc": 0.5
+          },
+          "phase3_term12": {
+            "n": 16,
+            "hits": 7,
+            "acc": 0.4375
+          },
+          "phase3_full": {
+            "n": 16,
+            "hits": 7,
+            "acc": 0.4375
+          },
+          "phase3_ref_h1kb": {
+            "n": 16,
+            "hits": 7,
+            "acc": 0.4375
+          },
+          "aparent2_official_80_110": {
+            "n": 16,
+            "hits": 7,
+            "acc": 0.4375
+          },
+          "aparent2_narrow_77_127": {
+            "n": 16,
+            "hits": 7,
+            "acc": 0.4375
+          },
+          "polyastrength_cal_T20": {
+            "n": 16,
+            "hits": 7,
+            "acc": 0.4375
+          },
+          "polyastrength_raw_T10": {
+            "n": 16,
+            "hits": 7,
+            "acc": 0.4375
+          }
+        },
+        "test_chr20_22": {
+          "phase1_fcis": {
+            "n": 10,
+            "hits": 7,
+            "acc": 0.7
+          },
+          "phase2_full": {
+            "n": 10,
+            "hits": 4,
+            "acc": 0.4
+          },
+          "phase3_term12": {
+            "n": 10,
+            "hits": 4,
+            "acc": 0.4
+          },
+          "phase3_full": {
+            "n": 10,
+            "hits": 4,
+            "acc": 0.4
+          },
+          "phase3_ref_h1kb": {
+            "n": 10,
+            "hits": 5,
+            "acc": 0.5
+          },
+          "aparent2_official_80_110": {
+            "n": 10,
+            "hits": 5,
+            "acc": 0.5
+          },
+          "aparent2_narrow_77_127": {
+            "n": 10,
+            "hits": 5,
+            "acc": 0.5
+          },
+          "polyastrength_cal_T20": {
+            "n": 10,
+            "hits": 6,
+            "acc": 0.6
+          },
+          "polyastrength_raw_T10": {
+            "n": 10,
+            "hits": 6,
+            "acc": 0.6
+          }
+        },
+        "absent_from_pack": {
+          "phase1_fcis": {
+            "n": 8,
+            "hits": 5,
+            "acc": 0.625
+          },
+          "phase2_full": {
+            "n": 8,
+            "hits": 7,
+            "acc": 0.875
+          },
+          "phase3_term12": {
+            "n": 8,
+            "hits": 5,
+            "acc": 0.625
+          },
+          "phase3_full": {
+            "n": 8,
+            "hits": 6,
+            "acc": 0.75
+          },
+          "phase3_ref_h1kb": {
+            "n": 8,
+            "hits": 4,
+            "acc": 0.5
+          },
+          "aparent2_official_80_110": {
+            "n": 8,
+            "hits": 7,
+            "acc": 0.875
+          },
+          "aparent2_narrow_77_127": {
+            "n": 8,
+            "hits": 7,
+            "acc": 0.875
+          },
+          "polyastrength_cal_T20": {
+            "n": 8,
+            "hits": 4,
+            "acc": 0.5
+          },
+          "polyastrength_raw_T10": {
+            "n": 8,
+            "hits": 4,
+            "acc": 0.5
+          }
+        }
+      },
+      "zones_full": {
+        "phase1_fcis": {
+          "core_n": 153,
+          "core_acc": 0.6732,
+          "far_n": 74,
+          "far_acc": 0.4054
+        },
+        "phase2_full": {
+          "core_n": 153,
+          "core_acc": 0.549,
+          "far_n": 74,
+          "far_acc": 0.5405
+        },
+        "phase3_term12": {
+          "core_n": 153,
+          "core_acc": 0.6013,
+          "far_n": 74,
+          "far_acc": 0.5405
+        },
+        "phase3_full": {
+          "core_n": 153,
+          "core_acc": 0.6209,
+          "far_n": 74,
+          "far_acc": 0.5541
+        },
+        "phase3_ref_h1kb": {
+          "core_n": 153,
+          "core_acc": 0.6405,
+          "far_n": 74,
+          "far_acc": 0.5405
+        },
+        "aparent2_official_80_110": {
+          "core_n": 153,
+          "core_acc": 0.6405,
+          "far_n": 74,
+          "far_acc": 0.5135
+        },
+        "aparent2_narrow_77_127": {
+          "core_n": 153,
+          "core_acc": 0.6405,
+          "far_n": 74,
+          "far_acc": 0.527
+        },
+        "polyastrength_cal_T20": {
+          "core_n": 153,
+          "core_acc": 0.6471,
+          "far_n": 74,
+          "far_acc": 0.4189
+        },
+        "polyastrength_raw_T10": {
+          "core_n": 153,
+          "core_acc": 0.634,
+          "far_n": 74,
+          "far_acc": 0.4324
+        }
+      },
+      "mcnemar_full": {
+        "p3_full_vs_phase1_fcis": {
+          "a_only_wins": 43,
+          "b_only_wins": 40,
+          "n_discordant": 83,
+          "mcnemar_p": 0.8264047244491923
+        },
+        "p3_full_vs_phase2_full": {
+          "a_only_wins": 21,
+          "b_only_wins": 9,
+          "n_discordant": 30,
+          "mcnemar_p": 0.042773945257067694
+        },
+        "p3_full_vs_aparent2_official_80_110": {
+          "a_only_wins": 42,
+          "b_only_wins": 42,
+          "n_discordant": 84,
+          "mcnemar_p": 1.0
+        },
+        "p3_full_vs_aparent2_narrow_77_127": {
+          "a_only_wins": 40,
+          "b_only_wins": 41,
+          "n_discordant": 81,
+          "mcnemar_p": 1.0
+        },
+        "p3_full_vs_polyastrength_cal_T20": {
+          "a_only_wins": 49,
+          "b_only_wins": 43,
+          "n_discordant": 92,
+          "mcnemar_p": 0.6024122776961508
+        },
+        "p3_full_vs_polyastrength_raw_T10": {
+          "a_only_wins": 49,
+          "b_only_wins": 42,
+          "n_discordant": 91,
+          "mcnemar_p": 0.5296020954762458
+        },
+        "p3_t12_vs_aparent2": {
+          "a_only_wins": 43,
+          "b_only_wins": 47,
+          "n_discordant": 90,
+          "mcnemar_p": 0.7520332015985953
+        },
+        "p3_t12_vs_polya_T20": {
+          "a_only_wins": 49,
+          "b_only_wins": 47,
+          "n_discordant": 96,
+          "mcnemar_p": 0.9187780353645374
+        },
+        "p3_t12_vs_polya_T10": {
+          "a_only_wins": 48,
+          "b_only_wins": 45,
+          "n_discordant": 93,
+          "mcnemar_p": 0.8358461346314859
+        }
+      },
+      "borzoi_exact_paired_subset": {
+        "n_exact_paired": 188,
+        "training_overlap": {
+          "seen_chr1_17_train": {
+            "phase1_fcis": {
+              "n": 163,
+              "hits": 95,
+              "acc": 0.5828
+            },
+            "phase2_full": {
+              "n": 163,
+              "hits": 88,
+              "acc": 0.5399
+            },
+            "phase3_term12": {
+              "n": 163,
+              "hits": 99,
+              "acc": 0.6074
+            },
+            "phase3_full": {
+              "n": 163,
+              "hits": 102,
+              "acc": 0.6258
+            },
+            "phase3_ref_h1kb": {
+              "n": 163,
+              "hits": 104,
+              "acc": 0.638
+            },
+            "aparent2_official_80_110": {
+              "n": 163,
+              "hits": 99,
+              "acc": 0.6074
+            },
+            "aparent2_narrow_77_127": {
+              "n": 163,
+              "hits": 99,
+              "acc": 0.6074
+            },
+            "polyastrength_cal_T20": {
+              "n": 163,
+              "hits": 94,
+              "acc": 0.5767
+            },
+            "polyastrength_raw_T10": {
+              "n": 163,
+              "hits": 94,
+              "acc": 0.5767
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 163,
+              "hits": 119,
+              "acc": 0.7301
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 163,
+              "hits": 108,
+              "acc": 0.6626
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 163,
+              "hits": 112,
+              "acc": 0.6871
+            }
+          },
+          "unseen_chr18_22_or_absent": {
+            "phase1_fcis": {
+              "n": 25,
+              "hits": 18,
+              "acc": 0.72
+            },
+            "phase2_full": {
+              "n": 25,
+              "hits": 15,
+              "acc": 0.6
+            },
+            "phase3_term12": {
+              "n": 25,
+              "hits": 12,
+              "acc": 0.48
+            },
+            "phase3_full": {
+              "n": 25,
+              "hits": 13,
+              "acc": 0.52
+            },
+            "phase3_ref_h1kb": {
+              "n": 25,
+              "hits": 14,
+              "acc": 0.56
+            },
+            "aparent2_official_80_110": {
+              "n": 25,
+              "hits": 15,
+              "acc": 0.6
+            },
+            "aparent2_narrow_77_127": {
+              "n": 25,
+              "hits": 15,
+              "acc": 0.6
+            },
+            "polyastrength_cal_T20": {
+              "n": 25,
+              "hits": 12,
+              "acc": 0.48
+            },
+            "polyastrength_raw_T10": {
+              "n": 25,
+              "hits": 12,
+              "acc": 0.48
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 25,
+              "hits": 15,
+              "acc": 0.6
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 25,
+              "hits": 14,
+              "acc": 0.56
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 25,
+              "hits": 14,
+              "acc": 0.56
+            }
+          },
+          "val_chr18_19": {
+            "phase1_fcis": {
+              "n": 12,
+              "hits": 9,
+              "acc": 0.75
+            },
+            "phase2_full": {
+              "n": 12,
+              "hits": 7,
+              "acc": 0.5833
+            },
+            "phase3_term12": {
+              "n": 12,
+              "hits": 6,
+              "acc": 0.5
+            },
+            "phase3_full": {
+              "n": 12,
+              "hits": 6,
+              "acc": 0.5
+            },
+            "phase3_ref_h1kb": {
+              "n": 12,
+              "hits": 6,
+              "acc": 0.5
+            },
+            "aparent2_official_80_110": {
+              "n": 12,
+              "hits": 6,
+              "acc": 0.5
+            },
+            "aparent2_narrow_77_127": {
+              "n": 12,
+              "hits": 6,
+              "acc": 0.5
+            },
+            "polyastrength_cal_T20": {
+              "n": 12,
+              "hits": 5,
+              "acc": 0.4167
+            },
+            "polyastrength_raw_T10": {
+              "n": 12,
+              "hits": 5,
+              "acc": 0.4167
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 12,
+              "hits": 8,
+              "acc": 0.6667
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 12,
+              "hits": 7,
+              "acc": 0.5833
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 12,
+              "hits": 7,
+              "acc": 0.5833
+            }
+          },
+          "test_chr20_22": {
+            "phase1_fcis": {
+              "n": 7,
+              "hits": 5,
+              "acc": 0.7143
+            },
+            "phase2_full": {
+              "n": 7,
+              "hits": 2,
+              "acc": 0.2857
+            },
+            "phase3_term12": {
+              "n": 7,
+              "hits": 2,
+              "acc": 0.2857
+            },
+            "phase3_full": {
+              "n": 7,
+              "hits": 2,
+              "acc": 0.2857
+            },
+            "phase3_ref_h1kb": {
+              "n": 7,
+              "hits": 4,
+              "acc": 0.5714
+            },
+            "aparent2_official_80_110": {
+              "n": 7,
+              "hits": 3,
+              "acc": 0.4286
+            },
+            "aparent2_narrow_77_127": {
+              "n": 7,
+              "hits": 3,
+              "acc": 0.4286
+            },
+            "polyastrength_cal_T20": {
+              "n": 7,
+              "hits": 4,
+              "acc": 0.5714
+            },
+            "polyastrength_raw_T10": {
+              "n": 7,
+              "hits": 4,
+              "acc": 0.5714
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 7,
+              "hits": 5,
+              "acc": 0.7143
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 7,
+              "hits": 5,
+              "acc": 0.7143
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 7,
+              "hits": 5,
+              "acc": 0.7143
+            }
+          },
+          "absent_from_pack": {
+            "phase1_fcis": {
+              "n": 6,
+              "hits": 4,
+              "acc": 0.6667
+            },
+            "phase2_full": {
+              "n": 6,
+              "hits": 6,
+              "acc": 1.0
+            },
+            "phase3_term12": {
+              "n": 6,
+              "hits": 4,
+              "acc": 0.6667
+            },
+            "phase3_full": {
+              "n": 6,
+              "hits": 5,
+              "acc": 0.8333
+            },
+            "phase3_ref_h1kb": {
+              "n": 6,
+              "hits": 4,
+              "acc": 0.6667
+            },
+            "aparent2_official_80_110": {
+              "n": 6,
+              "hits": 6,
+              "acc": 1.0
+            },
+            "aparent2_narrow_77_127": {
+              "n": 6,
+              "hits": 6,
+              "acc": 1.0
+            },
+            "polyastrength_cal_T20": {
+              "n": 6,
+              "hits": 3,
+              "acc": 0.5
+            },
+            "polyastrength_raw_T10": {
+              "n": 6,
+              "hits": 3,
+              "acc": 0.5
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 6,
+              "hits": 2,
+              "acc": 0.3333
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 6,
+              "hits": 2,
+              "acc": 0.3333
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 6,
+              "hits": 2,
+              "acc": 0.3333
+            }
+          }
+        },
+        "metrics": {
+          "phase1_fcis": {
+            "n": 188,
+            "acc": 0.6011,
+            "hits": 113,
+            "binom_p": 0.0034037290831331543,
+            "rho": 0.3493,
+            "spearman_p": 8.941555774286707e-07,
+            "topq_n": 47,
+            "topq_hits": 39,
+            "topq_acc": 0.8298,
+            "topq_rho": 0.6192
+          },
+          "phase2_full": {
+            "n": 188,
+            "acc": 0.5479,
+            "hits": 103,
+            "binom_p": 0.10746089829642176,
+            "rho": 0.2284,
+            "spearman_p": 0.001618445370932486,
+            "topq_n": 47,
+            "topq_hits": 33,
+            "topq_acc": 0.7021,
+            "topq_rho": 0.4455
+          },
+          "phase3_term12": {
+            "n": 188,
+            "acc": 0.5904,
+            "hits": 111,
+            "binom_p": 0.007933981078243843,
+            "rho": 0.2679,
+            "spearman_p": 0.00020117901668228994,
+            "topq_n": 47,
+            "topq_hits": 37,
+            "topq_acc": 0.7872,
+            "topq_rho": 0.6169
+          },
+          "phase3_full": {
+            "n": 188,
+            "acc": 0.6117,
+            "hits": 115,
+            "binom_p": 0.0013457385012834375,
+            "rho": 0.293,
+            "spearman_p": 4.491211268907183e-05,
+            "topq_n": 47,
+            "topq_hits": 33,
+            "topq_acc": 0.7021,
+            "topq_rho": 0.5173
+          },
+          "phase3_ref_h1kb": {
+            "n": 188,
+            "acc": 0.6277,
+            "hits": 118,
+            "binom_p": 0.00028601686806166096,
+            "rho": 0.3161,
+            "spearman_p": 9.91809256806203e-06,
+            "topq_n": 47,
+            "topq_hits": 33,
+            "topq_acc": 0.7021,
+            "topq_rho": 0.4977
+          },
+          "aparent2_official_80_110": {
+            "n": 188,
+            "acc": 0.6064,
+            "hits": 114,
+            "binom_p": 0.002162401430588884,
+            "rho": 0.2657,
+            "spearman_p": 0.00022828040975690156,
+            "topq_n": 47,
+            "topq_hits": 35,
+            "topq_acc": 0.7447,
+            "topq_rho": 0.5074
+          },
+          "aparent2_narrow_77_127": {
+            "n": 188,
+            "acc": 0.6064,
+            "hits": 114,
+            "binom_p": 0.002162401430588884,
+            "rho": 0.2749,
+            "spearman_p": 0.00013420411151582502,
+            "topq_n": 47,
+            "topq_hits": 36,
+            "topq_acc": 0.766,
+            "topq_rho": 0.5511
+          },
+          "polyastrength_cal_T20": {
+            "n": 188,
+            "acc": 0.5638,
+            "hits": 106,
+            "binom_p": 0.046595606961212954,
+            "rho": 0.1834,
+            "spearman_p": 0.011781887233058074,
+            "topq_n": 47,
+            "topq_hits": 31,
+            "topq_acc": 0.6596,
+            "topq_rho": 0.4372
+          },
+          "polyastrength_raw_T10": {
+            "n": 188,
+            "acc": 0.5638,
+            "hits": 106,
+            "binom_p": 0.046595606961212954,
+            "rho": 0.1974,
+            "spearman_p": 0.006620815309294996,
+            "topq_n": 47,
+            "topq_hits": 32,
+            "topq_acc": 0.6809,
+            "topq_rho": 0.5284
+          },
+          "borzoi_524kb_official_unclip_false": {
+            "n": 188,
+            "acc": 0.7128,
+            "hits": 134,
+            "binom_p": 2.4627676617815048e-09,
+            "rho": 0.4052,
+            "spearman_p": 7.997115980680996e-09,
+            "topq_n": 47,
+            "topq_hits": 39,
+            "topq_acc": 0.8298,
+            "topq_rho": 0.5486
+          },
+          "borzoi_524kb_immune_rna": {
+            "n": 188,
+            "acc": 0.6489,
+            "hits": 122,
+            "binom_p": 2.68414759310192e-05,
+            "rho": 0.3808,
+            "spearman_p": 6.993322272319631e-08,
+            "topq_n": 47,
+            "topq_hits": 39,
+            "topq_acc": 0.8298,
+            "topq_rho": 0.6155
+          },
+          "borzoi_524kb_all_rna": {
+            "n": 188,
+            "acc": 0.6702,
+            "hits": 126,
+            "binom_p": 1.763481880155141e-06,
+            "rho": 0.3931,
+            "spearman_p": 2.4013281007784016e-08,
+            "topq_n": 47,
+            "topq_hits": 39,
+            "topq_acc": 0.8298,
+            "topq_rho": 0.5859
+          }
+        },
+        "zones": {
+          "phase1_fcis": {
+            "core_n": 129,
+            "core_acc": 0.6899,
+            "far_n": 59,
+            "far_acc": 0.4068
+          },
+          "phase2_full": {
+            "core_n": 129,
+            "core_acc": 0.5581,
+            "far_n": 59,
+            "far_acc": 0.5254
+          },
+          "phase3_term12": {
+            "core_n": 129,
+            "core_acc": 0.6124,
+            "far_n": 59,
+            "far_acc": 0.5424
+          },
+          "phase3_full": {
+            "core_n": 129,
+            "core_acc": 0.6434,
+            "far_n": 59,
+            "far_acc": 0.5424
+          },
+          "phase3_ref_h1kb": {
+            "core_n": 129,
+            "core_acc": 0.6667,
+            "far_n": 59,
+            "far_acc": 0.5424
+          },
+          "aparent2_official_80_110": {
+            "core_n": 129,
+            "core_acc": 0.6512,
+            "far_n": 59,
+            "far_acc": 0.5085
+          },
+          "aparent2_narrow_77_127": {
+            "core_n": 129,
+            "core_acc": 0.6434,
+            "far_n": 59,
+            "far_acc": 0.5254
+          },
+          "polyastrength_cal_T20": {
+            "core_n": 129,
+            "core_acc": 0.6202,
+            "far_n": 59,
+            "far_acc": 0.4407
+          },
+          "polyastrength_raw_T10": {
+            "core_n": 129,
+            "core_acc": 0.6124,
+            "far_n": 59,
+            "far_acc": 0.4576
+          },
+          "borzoi_524kb_official_unclip_false": {
+            "core_n": 129,
+            "core_acc": 0.7519,
+            "far_n": 59,
+            "far_acc": 0.6271
+          },
+          "borzoi_524kb_immune_rna": {
+            "core_n": 129,
+            "core_acc": 0.6977,
+            "far_n": 59,
+            "far_acc": 0.5424
+          },
+          "borzoi_524kb_all_rna": {
+            "core_n": 129,
+            "core_acc": 0.7132,
+            "far_n": 59,
+            "far_acc": 0.5763
+          }
+        },
+        "mcnemar": {
+          "p3_full_vs_phase1_fcis": {
+            "a_only_wins": 34,
+            "b_only_wins": 32,
+            "n_discordant": 66,
+            "mcnemar_p": 0.9021585000966994
+          },
+          "p3_full_vs_phase2_full": {
+            "a_only_wins": 19,
+            "b_only_wins": 7,
+            "n_discordant": 26,
+            "mcnemar_p": 0.028959274291992188
+          },
+          "p3_full_vs_aparent2_official_80_110": {
+            "a_only_wins": 36,
+            "b_only_wins": 35,
+            "n_discordant": 71,
+            "mcnemar_p": 1.0
+          },
+          "p3_full_vs_aparent2_narrow_77_127": {
+            "a_only_wins": 34,
+            "b_only_wins": 33,
+            "n_discordant": 67,
+            "mcnemar_p": 1.0
+          },
+          "p3_full_vs_polyastrength_cal_T20": {
+            "a_only_wins": 40,
+            "b_only_wins": 31,
+            "n_discordant": 71,
+            "mcnemar_p": 0.34247099841986794
+          },
+          "p3_full_vs_polyastrength_raw_T10": {
+            "a_only_wins": 39,
+            "b_only_wins": 30,
+            "n_discordant": 69,
+            "mcnemar_p": 0.3355576182340152
+          },
+          "p3_full_vs_borzoi_524kb_immune_rna": {
+            "a_only_wins": 35,
+            "b_only_wins": 42,
+            "n_discordant": 77,
+            "mcnemar_p": 0.49438227369550003
+          },
+          "p3_full_vs_borzoi_524kb_all_rna": {
+            "a_only_wins": 31,
+            "b_only_wins": 42,
+            "n_discordant": 73,
+            "mcnemar_p": 0.241644723140752
+          },
+          "p3_full_vs_borzoi_524kb_official_unclip_false": {
+            "a_only_wins": 25,
+            "b_only_wins": 44,
+            "n_discordant": 69,
+            "mcnemar_p": 0.029493493531317295
+          },
+          "p3_refh_vs_borzoi_immune": {
+            "a_only_wins": 36,
+            "b_only_wins": 40,
+            "n_discordant": 76,
+            "mcnemar_p": 0.7310088822226056
+          },
+          "p1_fcis_vs_borzoi_immune": {
+            "a_only_wins": 35,
+            "b_only_wins": 44,
+            "n_discordant": 79,
+            "mcnemar_p": 0.3681876338306311
+          },
+          "p1_fcis_vs_borzoi_official_unclip_false": {
+            "a_only_wins": 25,
+            "b_only_wins": 46,
+            "n_discordant": 71,
+            "mcnemar_p": 0.01699465257343638
+          }
+        }
+      }
+    },
+    "naive_b_lead": {
+      "n_full": 58,
+      "mode": "wui",
+      "metrics_full": {
+        "phase1_fcis": {
+          "n": 58,
+          "acc": 0.7241,
+          "hits": 42,
+          "binom_p": 0.00043089112027106327,
+          "rho": 0.5308,
+          "spearman_p": 1.8187367257543415e-05,
+          "topq_n": 15,
+          "topq_hits": 13,
+          "topq_acc": 0.8667,
+          "topq_rho": 0.7429
+        },
+        "phase2_full": {
+          "n": 58,
+          "acc": 0.6379,
+          "hits": 37,
+          "binom_p": 0.023970162035833492,
+          "rho": 0.4466,
+          "spearman_p": 0.00044100791495305135,
+          "topq_n": 15,
+          "topq_hits": 12,
+          "topq_acc": 0.8,
+          "topq_rho": 0.7143
+        },
+        "phase3_term12": {
+          "n": 58,
+          "acc": 0.6897,
+          "hits": 40,
+          "binom_p": 0.002677429825400147,
+          "rho": 0.4894,
+          "spearman_p": 9.661176306024555e-05,
+          "topq_n": 15,
+          "topq_hits": 13,
+          "topq_acc": 0.8667,
+          "topq_rho": 0.7429
+        },
+        "phase3_full": {
+          "n": 58,
+          "acc": 0.6897,
+          "hits": 40,
+          "binom_p": 0.002677429825400147,
+          "rho": 0.5155,
+          "spearman_p": 3.454711916097897e-05,
+          "topq_n": 15,
+          "topq_hits": 13,
+          "topq_acc": 0.8667,
+          "topq_rho": 0.7679
+        },
+        "phase3_ref_h1kb": {
+          "n": 58,
+          "acc": 0.6552,
+          "hits": 38,
+          "binom_p": 0.012373017921220402,
+          "rho": 0.53,
+          "spearman_p": 1.8774300924526285e-05,
+          "topq_n": 15,
+          "topq_hits": 13,
+          "topq_acc": 0.8667,
+          "topq_rho": 0.7857
+        },
+        "aparent2_official_80_110": {
+          "n": 58,
+          "acc": 0.6897,
+          "hits": 40,
+          "binom_p": 0.002677429825400147,
+          "rho": 0.4503,
+          "spearman_p": 0.0003898957900372449,
+          "topq_n": 15,
+          "topq_hits": 12,
+          "topq_acc": 0.8,
+          "topq_rho": 0.6643
+        },
+        "aparent2_narrow_77_127": {
+          "n": 58,
+          "acc": 0.6724,
+          "hits": 39,
+          "binom_p": 0.005964069857881589,
+          "rho": 0.3858,
+          "spearman_p": 0.00278358449121437,
+          "topq_n": 15,
+          "topq_hits": 11,
+          "topq_acc": 0.7333,
+          "topq_rho": 0.6393
+        },
+        "polyastrength_cal_T20": {
+          "n": 58,
+          "acc": 0.6552,
+          "hits": 38,
+          "binom_p": 0.012373017921220402,
+          "rho": 0.3139,
+          "spearman_p": 0.016410781213225388,
+          "topq_n": 15,
+          "topq_hits": 10,
+          "topq_acc": 0.6667,
+          "topq_rho": 0.7107
+        },
+        "polyastrength_raw_T10": {
+          "n": 58,
+          "acc": 0.6207,
+          "hits": 36,
+          "binom_p": 0.04347444986495551,
+          "rho": 0.2935,
+          "spearman_p": 0.02532148577693827,
+          "topq_n": 15,
+          "topq_hits": 9,
+          "topq_acc": 0.6,
+          "topq_rho": 0.5964
+        }
+      },
+      "training_overlap_full": {
+        "seen_chr1_17_train": {
+          "phase1_fcis": {
+            "n": 45,
+            "hits": 31,
+            "acc": 0.6889
+          },
+          "phase2_full": {
+            "n": 45,
+            "hits": 28,
+            "acc": 0.6222
+          },
+          "phase3_term12": {
+            "n": 45,
+            "hits": 32,
+            "acc": 0.7111
+          },
+          "phase3_full": {
+            "n": 45,
+            "hits": 31,
+            "acc": 0.6889
+          },
+          "phase3_ref_h1kb": {
+            "n": 45,
+            "hits": 29,
+            "acc": 0.6444
+          },
+          "aparent2_official_80_110": {
+            "n": 45,
+            "hits": 30,
+            "acc": 0.6667
+          },
+          "aparent2_narrow_77_127": {
+            "n": 45,
+            "hits": 30,
+            "acc": 0.6667
+          },
+          "polyastrength_cal_T20": {
+            "n": 45,
+            "hits": 28,
+            "acc": 0.6222
+          },
+          "polyastrength_raw_T10": {
+            "n": 45,
+            "hits": 26,
+            "acc": 0.5778
+          }
+        },
+        "unseen_chr18_22_or_absent": {
+          "phase1_fcis": {
+            "n": 13,
+            "hits": 11,
+            "acc": 0.8462
+          },
+          "phase2_full": {
+            "n": 13,
+            "hits": 9,
+            "acc": 0.6923
+          },
+          "phase3_term12": {
+            "n": 13,
+            "hits": 8,
+            "acc": 0.6154
+          },
+          "phase3_full": {
+            "n": 13,
+            "hits": 9,
+            "acc": 0.6923
+          },
+          "phase3_ref_h1kb": {
+            "n": 13,
+            "hits": 9,
+            "acc": 0.6923
+          },
+          "aparent2_official_80_110": {
+            "n": 13,
+            "hits": 10,
+            "acc": 0.7692
+          },
+          "aparent2_narrow_77_127": {
+            "n": 13,
+            "hits": 9,
+            "acc": 0.6923
+          },
+          "polyastrength_cal_T20": {
+            "n": 13,
+            "hits": 10,
+            "acc": 0.7692
+          },
+          "polyastrength_raw_T10": {
+            "n": 13,
+            "hits": 10,
+            "acc": 0.7692
+          }
+        },
+        "val_chr18_19": {
+          "phase1_fcis": {
+            "n": 5,
+            "hits": 4,
+            "acc": 0.8
+          },
+          "phase2_full": {
+            "n": 5,
+            "hits": 4,
+            "acc": 0.8
+          },
+          "phase3_term12": {
+            "n": 5,
+            "hits": 4,
+            "acc": 0.8
+          },
+          "phase3_full": {
+            "n": 5,
+            "hits": 4,
+            "acc": 0.8
+          },
+          "phase3_ref_h1kb": {
+            "n": 5,
+            "hits": 4,
+            "acc": 0.8
+          },
+          "aparent2_official_80_110": {
+            "n": 5,
+            "hits": 5,
+            "acc": 1.0
+          },
+          "aparent2_narrow_77_127": {
+            "n": 5,
+            "hits": 4,
+            "acc": 0.8
+          },
+          "polyastrength_cal_T20": {
+            "n": 5,
+            "hits": 5,
+            "acc": 1.0
+          },
+          "polyastrength_raw_T10": {
+            "n": 5,
+            "hits": 5,
+            "acc": 1.0
+          }
+        },
+        "test_chr20_22": {
+          "phase1_fcis": {
+            "n": 6,
+            "hits": 5,
+            "acc": 0.8333
+          },
+          "phase2_full": {
+            "n": 6,
+            "hits": 4,
+            "acc": 0.6667
+          },
+          "phase3_term12": {
+            "n": 6,
+            "hits": 3,
+            "acc": 0.5
+          },
+          "phase3_full": {
+            "n": 6,
+            "hits": 4,
+            "acc": 0.6667
+          },
+          "phase3_ref_h1kb": {
+            "n": 6,
+            "hits": 3,
+            "acc": 0.5
+          },
+          "aparent2_official_80_110": {
+            "n": 6,
+            "hits": 3,
+            "acc": 0.5
+          },
+          "aparent2_narrow_77_127": {
+            "n": 6,
+            "hits": 3,
+            "acc": 0.5
+          },
+          "polyastrength_cal_T20": {
+            "n": 6,
+            "hits": 3,
+            "acc": 0.5
+          },
+          "polyastrength_raw_T10": {
+            "n": 6,
+            "hits": 3,
+            "acc": 0.5
+          }
+        },
+        "absent_from_pack": {
+          "phase1_fcis": {
+            "n": 2,
+            "hits": 2,
+            "acc": 1.0
+          },
+          "phase2_full": {
+            "n": 2,
+            "hits": 1,
+            "acc": 0.5
+          },
+          "phase3_term12": {
+            "n": 2,
+            "hits": 1,
+            "acc": 0.5
+          },
+          "phase3_full": {
+            "n": 2,
+            "hits": 1,
+            "acc": 0.5
+          },
+          "phase3_ref_h1kb": {
+            "n": 2,
+            "hits": 2,
+            "acc": 1.0
+          },
+          "aparent2_official_80_110": {
+            "n": 2,
+            "hits": 2,
+            "acc": 1.0
+          },
+          "aparent2_narrow_77_127": {
+            "n": 2,
+            "hits": 2,
+            "acc": 1.0
+          },
+          "polyastrength_cal_T20": {
+            "n": 2,
+            "hits": 2,
+            "acc": 1.0
+          },
+          "polyastrength_raw_T10": {
+            "n": 2,
+            "hits": 2,
+            "acc": 1.0
+          }
+        }
+      },
+      "zones_full": {
+        "phase1_fcis": {
+          "core_n": 45,
+          "core_acc": 0.8444,
+          "far_n": 13,
+          "far_acc": 0.3077
+        },
+        "phase2_full": {
+          "core_n": 45,
+          "core_acc": 0.6667,
+          "far_n": 13,
+          "far_acc": 0.5385
+        },
+        "phase3_term12": {
+          "core_n": 45,
+          "core_acc": 0.7556,
+          "far_n": 13,
+          "far_acc": 0.4615
+        },
+        "phase3_full": {
+          "core_n": 45,
+          "core_acc": 0.7333,
+          "far_n": 13,
+          "far_acc": 0.5385
+        },
+        "phase3_ref_h1kb": {
+          "core_n": 45,
+          "core_acc": 0.7111,
+          "far_n": 13,
+          "far_acc": 0.4615
+        },
+        "aparent2_official_80_110": {
+          "core_n": 45,
+          "core_acc": 0.6889,
+          "far_n": 13,
+          "far_acc": 0.6923
+        },
+        "aparent2_narrow_77_127": {
+          "core_n": 45,
+          "core_acc": 0.6667,
+          "far_n": 13,
+          "far_acc": 0.6923
+        },
+        "polyastrength_cal_T20": {
+          "core_n": 45,
+          "core_acc": 0.6222,
+          "far_n": 13,
+          "far_acc": 0.7692
+        },
+        "polyastrength_raw_T10": {
+          "core_n": 45,
+          "core_acc": 0.6,
+          "far_n": 13,
+          "far_acc": 0.6923
+        }
+      },
+      "mcnemar_full": {
+        "p3_full_vs_phase1_fcis": {
+          "a_only_wins": 7,
+          "b_only_wins": 9,
+          "n_discordant": 16,
+          "mcnemar_p": 0.803619384765625
+        },
+        "p3_full_vs_phase2_full": {
+          "a_only_wins": 6,
+          "b_only_wins": 3,
+          "n_discordant": 9,
+          "mcnemar_p": 0.5078125
+        },
+        "p3_full_vs_aparent2_official_80_110": {
+          "a_only_wins": 10,
+          "b_only_wins": 10,
+          "n_discordant": 20,
+          "mcnemar_p": 1.0
+        },
+        "p3_full_vs_aparent2_narrow_77_127": {
+          "a_only_wins": 11,
+          "b_only_wins": 10,
+          "n_discordant": 21,
+          "mcnemar_p": 1.0
+        },
+        "p3_full_vs_polyastrength_cal_T20": {
+          "a_only_wins": 12,
+          "b_only_wins": 10,
+          "n_discordant": 22,
+          "mcnemar_p": 0.8318119049072266
+        },
+        "p3_full_vs_polyastrength_raw_T10": {
+          "a_only_wins": 12,
+          "b_only_wins": 8,
+          "n_discordant": 20,
+          "mcnemar_p": 0.5034446716308594
+        },
+        "p3_t12_vs_aparent2": {
+          "a_only_wins": 10,
+          "b_only_wins": 10,
+          "n_discordant": 20,
+          "mcnemar_p": 1.0
+        },
+        "p3_t12_vs_polya_T20": {
+          "a_only_wins": 12,
+          "b_only_wins": 10,
+          "n_discordant": 22,
+          "mcnemar_p": 0.8318119049072266
+        },
+        "p3_t12_vs_polya_T10": {
+          "a_only_wins": 12,
+          "b_only_wins": 8,
+          "n_discordant": 20,
+          "mcnemar_p": 0.5034446716308594
+        }
+      },
+      "borzoi_exact_paired_subset": {
+        "n_exact_paired": 45,
+        "training_overlap": {
+          "seen_chr1_17_train": {
+            "phase1_fcis": {
+              "n": 36,
+              "hits": 25,
+              "acc": 0.6944
+            },
+            "phase2_full": {
+              "n": 36,
+              "hits": 23,
+              "acc": 0.6389
+            },
+            "phase3_term12": {
+              "n": 36,
+              "hits": 27,
+              "acc": 0.75
+            },
+            "phase3_full": {
+              "n": 36,
+              "hits": 27,
+              "acc": 0.75
+            },
+            "phase3_ref_h1kb": {
+              "n": 36,
+              "hits": 24,
+              "acc": 0.6667
+            },
+            "aparent2_official_80_110": {
+              "n": 36,
+              "hits": 24,
+              "acc": 0.6667
+            },
+            "aparent2_narrow_77_127": {
+              "n": 36,
+              "hits": 24,
+              "acc": 0.6667
+            },
+            "polyastrength_cal_T20": {
+              "n": 36,
+              "hits": 21,
+              "acc": 0.5833
+            },
+            "polyastrength_raw_T10": {
+              "n": 36,
+              "hits": 20,
+              "acc": 0.5556
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 36,
+              "hits": 29,
+              "acc": 0.8056
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 36,
+              "hits": 22,
+              "acc": 0.6111
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 36,
+              "hits": 24,
+              "acc": 0.6667
+            }
+          },
+          "unseen_chr18_22_or_absent": {
+            "phase1_fcis": {
+              "n": 9,
+              "hits": 9,
+              "acc": 1.0
+            },
+            "phase2_full": {
+              "n": 9,
+              "hits": 5,
+              "acc": 0.5556
+            },
+            "phase3_term12": {
+              "n": 9,
+              "hits": 5,
+              "acc": 0.5556
+            },
+            "phase3_full": {
+              "n": 9,
+              "hits": 5,
+              "acc": 0.5556
+            },
+            "phase3_ref_h1kb": {
+              "n": 9,
+              "hits": 6,
+              "acc": 0.6667
+            },
+            "aparent2_official_80_110": {
+              "n": 9,
+              "hits": 7,
+              "acc": 0.7778
+            },
+            "aparent2_narrow_77_127": {
+              "n": 9,
+              "hits": 6,
+              "acc": 0.6667
+            },
+            "polyastrength_cal_T20": {
+              "n": 9,
+              "hits": 7,
+              "acc": 0.7778
+            },
+            "polyastrength_raw_T10": {
+              "n": 9,
+              "hits": 7,
+              "acc": 0.7778
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 9,
+              "hits": 5,
+              "acc": 0.5556
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 9,
+              "hits": 5,
+              "acc": 0.5556
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 9,
+              "hits": 5,
+              "acc": 0.5556
+            }
+          },
+          "val_chr18_19": {
+            "phase1_fcis": {
+              "n": 3,
+              "hits": 3,
+              "acc": 1.0
+            },
+            "phase2_full": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "phase3_term12": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "phase3_full": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "phase3_ref_h1kb": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "aparent2_official_80_110": {
+              "n": 3,
+              "hits": 3,
+              "acc": 1.0
+            },
+            "aparent2_narrow_77_127": {
+              "n": 3,
+              "hits": 2,
+              "acc": 0.6667
+            },
+            "polyastrength_cal_T20": {
+              "n": 3,
+              "hits": 3,
+              "acc": 1.0
+            },
+            "polyastrength_raw_T10": {
+              "n": 3,
+              "hits": 3,
+              "acc": 1.0
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 3,
+              "hits": 1,
+              "acc": 0.3333
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 3,
+              "hits": 1,
+              "acc": 0.3333
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 3,
+              "hits": 1,
+              "acc": 0.3333
+            }
+          },
+          "test_chr20_22": {
+            "phase1_fcis": {
+              "n": 4,
+              "hits": 4,
+              "acc": 1.0
+            },
+            "phase2_full": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "phase3_term12": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "phase3_full": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "phase3_ref_h1kb": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "aparent2_official_80_110": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "aparent2_narrow_77_127": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "polyastrength_cal_T20": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "polyastrength_raw_T10": {
+              "n": 4,
+              "hits": 2,
+              "acc": 0.5
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 4,
+              "hits": 4,
+              "acc": 1.0
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 4,
+              "hits": 4,
+              "acc": 1.0
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 4,
+              "hits": 4,
+              "acc": 1.0
+            }
+          },
+          "absent_from_pack": {
+            "phase1_fcis": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0
+            },
+            "phase2_full": {
+              "n": 2,
+              "hits": 1,
+              "acc": 0.5
+            },
+            "phase3_term12": {
+              "n": 2,
+              "hits": 1,
+              "acc": 0.5
+            },
+            "phase3_full": {
+              "n": 2,
+              "hits": 1,
+              "acc": 0.5
+            },
+            "phase3_ref_h1kb": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0
+            },
+            "aparent2_official_80_110": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0
+            },
+            "aparent2_narrow_77_127": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0
+            },
+            "polyastrength_cal_T20": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0
+            },
+            "polyastrength_raw_T10": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0
+            },
+            "borzoi_524kb_official_unclip_false": {
+              "n": 2,
+              "hits": 0,
+              "acc": 0.0
+            },
+            "borzoi_524kb_immune_rna": {
+              "n": 2,
+              "hits": 0,
+              "acc": 0.0
+            },
+            "borzoi_524kb_all_rna": {
+              "n": 2,
+              "hits": 0,
+              "acc": 0.0
+            }
+          }
+        },
+        "metrics": {
+          "phase1_fcis": {
+            "n": 45,
+            "acc": 0.7556,
+            "hits": 34,
+            "binom_p": 0.00041204117979987126,
+            "rho": 0.5672,
+            "spearman_p": 4.8522242895877674e-05,
+            "topq_n": 12,
+            "topq_hits": 10,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.6503
+          },
+          "phase2_full": {
+            "n": 45,
+            "acc": 0.6222,
+            "hits": 28,
+            "binom_p": 0.0675782254228352,
+            "rho": 0.4219,
+            "spearman_p": 0.003896309709258211,
+            "topq_n": 12,
+            "topq_hits": 10,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.7622
+          },
+          "phase3_term12": {
+            "n": 45,
+            "acc": 0.7111,
+            "hits": 32,
+            "binom_p": 0.003304411421140684,
+            "rho": 0.5249,
+            "spearman_p": 0.0002140961601600326,
+            "topq_n": 12,
+            "topq_hits": 10,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.8042
+          },
+          "phase3_full": {
+            "n": 45,
+            "acc": 0.7111,
+            "hits": 32,
+            "binom_p": 0.003304411421140684,
+            "rho": 0.5121,
+            "spearman_p": 0.0003229822901241558,
+            "topq_n": 12,
+            "topq_hits": 10,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.6853
+          },
+          "phase3_ref_h1kb": {
+            "n": 45,
+            "acc": 0.6667,
+            "hits": 30,
+            "binom_p": 0.017848901777597348,
+            "rho": 0.5349,
+            "spearman_p": 0.00015334119394175386,
+            "topq_n": 12,
+            "topq_hits": 10,
+            "topq_acc": 0.8333,
+            "topq_rho": 0.6783
+          },
+          "aparent2_official_80_110": {
+            "n": 45,
+            "acc": 0.6889,
+            "hits": 31,
+            "binom_p": 0.008047180015637421,
+            "rho": 0.4481,
+            "spearman_p": 0.0020235652170828545,
+            "topq_n": 12,
+            "topq_hits": 9,
+            "topq_acc": 0.75,
+            "topq_rho": 0.6923
+          },
+          "aparent2_narrow_77_127": {
+            "n": 45,
+            "acc": 0.6667,
+            "hits": 30,
+            "binom_p": 0.017848901777597348,
+            "rho": 0.373,
+            "spearman_p": 0.01161973831592938,
+            "topq_n": 12,
+            "topq_hits": 9,
+            "topq_acc": 0.75,
+            "topq_rho": 0.5035
+          },
+          "polyastrength_cal_T20": {
+            "n": 45,
+            "acc": 0.6222,
+            "hits": 28,
+            "binom_p": 0.0675782254228352,
+            "rho": 0.2643,
+            "spearman_p": 0.0793620149374624,
+            "topq_n": 12,
+            "topq_hits": 8,
+            "topq_acc": 0.6667,
+            "topq_rho": 0.7063
+          },
+          "polyastrength_raw_T10": {
+            "n": 45,
+            "acc": 0.6,
+            "hits": 27,
+            "binom_p": 0.11634659595415542,
+            "rho": 0.271,
+            "spearman_p": 0.07174568559522489,
+            "topq_n": 12,
+            "topq_hits": 7,
+            "topq_acc": 0.5833,
+            "topq_rho": 0.6434
+          },
+          "borzoi_524kb_official_unclip_false": {
+            "n": 45,
+            "acc": 0.7556,
+            "hits": 34,
+            "binom_p": 0.00041204117979987126,
+            "rho": 0.4851,
+            "spearman_p": 0.0007315996646535724,
+            "topq_n": 12,
+            "topq_hits": 11,
+            "topq_acc": 0.9167,
+            "topq_rho": 0.6084
+          },
+          "borzoi_524kb_immune_rna": {
+            "n": 45,
+            "acc": 0.6,
+            "hits": 27,
+            "binom_p": 0.11634659595415542,
+            "rho": 0.3796,
+            "spearman_p": 0.010120663420721617,
+            "topq_n": 12,
+            "topq_hits": 11,
+            "topq_acc": 0.9167,
+            "topq_rho": 0.6364
+          },
+          "borzoi_524kb_all_rna": {
+            "n": 45,
+            "acc": 0.6444,
+            "hits": 29,
+            "binom_p": 0.03622713008127221,
+            "rho": 0.4142,
+            "spearman_p": 0.0046717512833143356,
+            "topq_n": 12,
+            "topq_hits": 11,
+            "topq_acc": 0.9167,
+            "topq_rho": 0.5874
+          }
+        },
+        "zones": {
+          "phase1_fcis": {
+            "core_n": 38,
+            "core_acc": 0.8684,
+            "far_n": 7,
+            "far_acc": 0.1429
+          },
+          "phase2_full": {
+            "core_n": 38,
+            "core_acc": 0.6579,
+            "far_n": 7,
+            "far_acc": 0.4286
+          },
+          "phase3_term12": {
+            "core_n": 38,
+            "core_acc": 0.7632,
+            "far_n": 7,
+            "far_acc": 0.4286
+          },
+          "phase3_full": {
+            "core_n": 38,
+            "core_acc": 0.7632,
+            "far_n": 7,
+            "far_acc": 0.4286
+          },
+          "phase3_ref_h1kb": {
+            "core_n": 38,
+            "core_acc": 0.7368,
+            "far_n": 7,
+            "far_acc": 0.2857
+          },
+          "aparent2_official_80_110": {
+            "core_n": 38,
+            "core_acc": 0.6842,
+            "far_n": 7,
+            "far_acc": 0.7143
+          },
+          "aparent2_narrow_77_127": {
+            "core_n": 38,
+            "core_acc": 0.6579,
+            "far_n": 7,
+            "far_acc": 0.7143
+          },
+          "polyastrength_cal_T20": {
+            "core_n": 38,
+            "core_acc": 0.5789,
+            "far_n": 7,
+            "far_acc": 0.8571
+          },
+          "polyastrength_raw_T10": {
+            "core_n": 38,
+            "core_acc": 0.5789,
+            "far_n": 7,
+            "far_acc": 0.7143
+          },
+          "borzoi_524kb_official_unclip_false": {
+            "core_n": 38,
+            "core_acc": 0.8158,
+            "far_n": 7,
+            "far_acc": 0.4286
+          },
+          "borzoi_524kb_immune_rna": {
+            "core_n": 38,
+            "core_acc": 0.6842,
+            "far_n": 7,
+            "far_acc": 0.1429
+          },
+          "borzoi_524kb_all_rna": {
+            "core_n": 38,
+            "core_acc": 0.7368,
+            "far_n": 7,
+            "far_acc": 0.1429
+          }
+        },
+        "mcnemar": {
+          "p3_full_vs_phase1_fcis": {
+            "a_only_wins": 4,
+            "b_only_wins": 6,
+            "n_discordant": 10,
+            "mcnemar_p": 0.75390625
+          },
+          "p3_full_vs_phase2_full": {
+            "a_only_wins": 6,
+            "b_only_wins": 2,
+            "n_discordant": 8,
+            "mcnemar_p": 0.2890625
+          },
+          "p3_full_vs_aparent2_official_80_110": {
+            "a_only_wins": 7,
+            "b_only_wins": 6,
+            "n_discordant": 13,
+            "mcnemar_p": 1.0
+          },
+          "p3_full_vs_aparent2_narrow_77_127": {
+            "a_only_wins": 8,
+            "b_only_wins": 6,
+            "n_discordant": 14,
+            "mcnemar_p": 0.79052734375
+          },
+          "p3_full_vs_polyastrength_cal_T20": {
+            "a_only_wins": 9,
+            "b_only_wins": 5,
+            "n_discordant": 14,
+            "mcnemar_p": 0.4239501953125
+          },
+          "p3_full_vs_polyastrength_raw_T10": {
+            "a_only_wins": 9,
+            "b_only_wins": 4,
+            "n_discordant": 13,
+            "mcnemar_p": 0.266845703125
+          },
+          "p3_full_vs_borzoi_524kb_immune_rna": {
+            "a_only_wins": 11,
+            "b_only_wins": 6,
+            "n_discordant": 17,
+            "mcnemar_p": 0.332305908203125
+          },
+          "p3_full_vs_borzoi_524kb_all_rna": {
+            "a_only_wins": 10,
+            "b_only_wins": 7,
+            "n_discordant": 17,
+            "mcnemar_p": 0.629058837890625
+          },
+          "p3_full_vs_borzoi_524kb_official_unclip_false": {
+            "a_only_wins": 6,
+            "b_only_wins": 8,
+            "n_discordant": 14,
+            "mcnemar_p": 0.79052734375
+          },
+          "p3_refh_vs_borzoi_immune": {
+            "a_only_wins": 11,
+            "b_only_wins": 8,
+            "n_discordant": 19,
+            "mcnemar_p": 0.6476058959960938
+          },
+          "p1_fcis_vs_borzoi_immune": {
+            "a_only_wins": 12,
+            "b_only_wins": 5,
+            "n_discordant": 17,
+            "mcnemar_p": 0.143463134765625
+          },
+          "p1_fcis_vs_borzoi_official_unclip_false": {
+            "a_only_wins": 6,
+            "b_only_wins": 6,
+            "n_discordant": 12,
+            "mcnemar_p": 1.0
+          }
+        }
+      }
+    }
+  }
+}

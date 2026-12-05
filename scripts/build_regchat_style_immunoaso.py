@@ -22,7 +22,7 @@ for ImmunoASO modeled directly on the RegChat reference architecture:
 from pathlib import Path
 import math
 
-OUT_DIR = Path(r"e:\Projects\04_项目管理\计算相关内容\immuno_apa_design\runs\v2_production\fig1_regchat_style")
+OUT_DIR = Path(__file__).resolve().parents[1] / "runs" / "v2_production" / "fig1_regchat_style"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 W, H = 504, 516  # Full-width two-column Nature Communications / Genome Biology Figure 1

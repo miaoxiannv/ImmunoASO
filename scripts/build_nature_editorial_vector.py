@@ -21,7 +21,7 @@ Strictly resolves all 10 reviewer-grade biological, geometric, and visual consis
 from pathlib import Path
 import math
 
-OUT_DIR = Path(r"e:\Projects\04_项目管理\计算相关内容\immuno_apa_design\runs\v2_production\fig1_figgenie")
+OUT_DIR = Path(__file__).resolve().parents[1] / "runs" / "v2_production" / "fig1_figgenie"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 W, H = 504, 286  # Double-column Nature print width (7.0 x 3.97 in)
