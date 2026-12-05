@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Step 1 真实公开数据 Baseline 训练与独立染色体 (chr20-22) 评估脚本
-在 A100 上加载 PolyASite 2.0 + ENCODE eCLIP 多任务数据集并评估:
-  - 独立测试集 (chr20-22) 各 RBP eCLIP 结合 AUROC / AUPRC
-  - 独立测试集真实 poly(A) 表达强度 log1p(TPM) Pearson r / Spearman r
-  - 保存最佳权重 + 3 联真实数据基线诊断图
+Step 1 Public-Data Baseline Training and Held-Out Chromosome (chr20-22) Evaluation Script
+Trains on PolyASite 2.0 + ENCODE eCLIP multi-task datasets on A100 and evaluates:
+  - Held-out test set (chr20-22) RBP eCLIP binding AUROC / AUPRC per RBP
+  - Held-out test set poly(A) expression strength log1p(TPM) Pearson r / Spearman r
+  - Saves best checkpoint + 3-panel real-data baseline diagnostic figure
 """
 import os
 import sys
@@ -51,19 +51,19 @@ class PolyADataset(Dataset):
         return x_oh, torch.tensor(self.y_tpm[idx]), torch.from_numpy(self.y_rbp[idx])
 
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0)}) ===")
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0)}) ===")
 ds_tr = PolyADataset(os.path.join(PROC_DIR, "polyasite_eclip_train.npz"))
 ds_va = PolyADataset(os.path.join(PROC_DIR, "polyasite_eclip_val.npz"))
 ds_te = PolyADataset(os.path.join(PROC_DIR, "polyasite_eclip_test.npz"))
 rbps = ds_tr.rbps
-print(f"数据集规模 | Train(chr1-17)={len(ds_tr):,} | Val(chr18-19)={len(ds_va):,} | Test(chr20-22)={len(ds_te):,}")
-print(f"多任务 RBP 列表 ({len(rbps)}): {rbps}")
+print(f"Dataset sizes | Train(chr1-17)={len(ds_tr):,} | Val(chr18-19)={len(ds_va):,} | Test(chr20-22)={len(ds_te):,}")
+print(f"Multi-task RBP list ({len(rbps)}): {rbps}")
 
 tr_loader = DataLoader(ds_tr, batch_size=256, shuffle=True, num_workers=4, pin_memory=True)
 va_loader = DataLoader(ds_va, batch_size=512, shuffle=False, num_workers=4, pin_memory=True)
 te_loader = DataLoader(ds_te, batch_size=512, shuffle=False, num_workers=4, pin_memory=True)
 
-# 为不平衡的 eCLIP 阳性率计算 pos_weight (上限截断在 15 防止梯度爆炸)
+# Compute pos_weight for imbalanced eCLIP positive rates (capped at 15 to prevent gradient explosion)
 pos_rates = ds_tr.y_rbp.mean(axis=0)
 pos_weight = torch.tensor(np.clip((1.0 - pos_rates) / np.maximum(pos_rates, 1e-4), 1.0, 15.0),
                           dtype=torch.float32, device=DEVICE)
@@ -106,7 +106,7 @@ def evaluate(loader):
     }
 
 
-print("\n=== [1] 开始在 A100 上训练真实人类多任务 3'UTR Baseline ===")
+print("\n=== [1] Starting multi-task human 3'UTR baseline training on A100 ===")
 t0 = time.time()
 best_score = -1.0
 best_path = os.path.join(OUT_DIR, "best_step1_oracle.pt")
@@ -143,25 +143,25 @@ for ep in range(1, EPOCHS + 1):
         print(f"  Epoch {ep:2d}/{EPOCHS} | Loss={ep_loss/len(ds_tr):.4f} | "
               f"Val Mean RBP AUROC={va['mean_auroc']:.4f} | Val TPM r={va['pearson']:.4f}")
 
-print(f"训练完成，耗时 {time.time() - t0:.1f}s")
+print(f"Training completed in {time.time() - t0:.1f}s")
 
-# 加载最佳权重，在完全未见过的独立染色体 (chr20-22) 上做严格测试！
+# Load best checkpoint and evaluate strictly on unseen held-out chromosomes (chr20-22)
 ckpt = torch.load(best_path, map_location=DEVICE, weights_only=False)
 model.load_state_dict(ckpt["model"])
 te = evaluate(te_loader)
 
-print("\n=== [2] 独立染色体测试集 (chr20-22, 零数据泄露) 严格基准成绩 ===")
-print(f"  真实 3'UTR poly(A) 表达强度 log1p(TPM) | Pearson r = {te['pearson']:.4f} | Spearman r = {te['spearman']:.4f}")
-print(f"  真实 ENCODE eCLIP 结合平均 AUROC       | Mean AUROC = {te['mean_auroc']:.4f}")
-print("  各 RBP 独立测试集明细:")
+print("\n=== [2] Held-out Chromosome Test Set (chr20-22, Zero Data Leakage) Benchmark ===")
+print(f"  Endogenous 3'UTR poly(A) log1p(TPM)   | Pearson r = {te['pearson']:.4f} | Spearman r = {te['spearman']:.4f}")
+print(f"  ENCODE eCLIP Binding Mean AUROC       | Mean AUROC = {te['mean_auroc']:.4f}")
+print("  Per-RBP held-out test breakdown:")
 for r_name, auc, ap in zip(rbps, te["aurocs"], te["auprcs"]):
     print(f"    {r_name:<8}: AUROC = {auc:.4f} | AUPRC = {ap:.4f}")
 
-# 绘制 Step 1 真实数据基线诊断图
+# Plot Step 1 real-data baseline diagnostic figure
 fig, axes = plt.subplots(1, 3, figsize=(15, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
-# Panel A: 验证集收敛曲线
+# Panel A: Validation convergence curve
 ax = axes[0]
 ep_x = range(1, EPOCHS + 1)
 ax.plot(ep_x, hist_val_auroc, color="#1f77b4", marker="o", lw=2, label="Val Mean RBP AUROC")
@@ -173,7 +173,7 @@ ax.set_ylim(0.2, 1.0)
 ax.legend(fontsize=8.5)
 ax.grid(alpha=0.3)
 
-# Panel B: 独立测试集各 RBP eCLIP AUROC
+# Panel B: Per-RBP eCLIP AUROC on held-out test set
 ax = axes[1]
 y_pos = np.arange(len(rbps))
 vals = [v if not np.isnan(v) else 0.0 for v in te["aurocs"]]
@@ -187,7 +187,7 @@ ax.set_xlabel("Held-out Chr20-22 Test AUROC")
 ax.set_title(f"B. ENCODE eCLIP Binding (Mean AUROC={te['mean_auroc']:.3f})", fontsize=10.5, fontweight="bold")
 ax.grid(axis="x", alpha=0.3)
 
-# Panel C: 真实 poly(A) TPM 预测散点密度图
+# Panel C: Poly(A) TPM predicted vs. observed density scatter plot
 ax = axes[2]
 hb = ax.hexbin(te["t_tpm"], te["p_tpm"], gridsize=35, cmap="inferno", mincnt=1, bins="log")
 lims = [0, max(float(te["t_tpm"].max()), float(te["p_tpm"].max())) * 0.9]
@@ -201,4 +201,4 @@ ax.grid(alpha=0.25)
 plt.tight_layout()
 fig_path = os.path.join(OUT_DIR, "step1_real_baseline.png")
 plt.savefig(fig_path, dpi=180)
-print(f"\n>>> 真实数据 Baseline 报告图已保存: {fig_path}")
+print(f"\n>>> Real-data baseline report figure saved: {fig_path}")

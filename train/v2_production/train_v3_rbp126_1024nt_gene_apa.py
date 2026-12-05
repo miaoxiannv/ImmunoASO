@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-M2-v3: 1,024-nt 长上下文 126-RBP 基因级竞争 APA 预测模型 (全公开标准数据集)
+M2-v3: 1,024-nt Long-Context 126-RBP Gene-Level Competitive APA Model (Public Benchmarks)
 ================================================================================
-将刚训练好的 v3.0 1,024-nt 126-RBP 双视野基础编码器 (chr20-22 Local AUROC=0.8886, 55/126 >= 0.90)
-接入基因级竞争 APA 模型：
-  - 每个 PAS 提取 1,024-nt (±512 nt) 序列，经 v3.0 编码器提取 1,532 维表征
-    (5 区域空间池化 1,280 维 + Local ±128nt 126 维 + Wide ±450nt 126 维)
-  - 融合 1,024-nt 层次化下采样序列 CNN 分支 + 6 维基因内竞争几何特征 + 3 层 Pre-LN 跨位点竞争 Transformer
-  - 严格按染色体零泄露划分 (chr1-17 训练 / chr18-19 验证 / chr20-22 独立测试)
-  - 训练后自动在 3 项 100% 公开权威基准上与 Official APARENT2 / v1.0 / v2.0 正面对决：
+Integrates the pretrained v3.0 1,024-nt 126-RBP dual-field foundation encoder (chr20-22 Local AUROC=0.8886, 55/126 >= 0.90)
+into a gene-level competitive APA model:
+  - Extracts a 1,024-nt (+/-512 nt) sequence around each PAS and encodes a 1,532-dim representation via the v3.0 encoder
+    (5-zone spatial pooling 1,280-dim + Local +/-128nt 126-dim + Wide +/-450nt 126-dim)
+  - Fuses a 1,024-nt hierarchical downsampling sequence CNN branch + 6D intra-gene competition geometry features + 3-layer Pre-LN cross-site competition Transformer
+  - Strict zero-leakage chromosome split (chr1-17 train / chr18-19 val / chr20-22 held-out test)
+  - Automatically benchmarks against Official APARENT2 / v1.0 / v2.0 across 3 100% public benchmarks after training:
       1. Human chr20-22 Held-Out Test (PolyASite 2.0 GRCh38.96)
       2. Mouse mm10 chr1-3 Cross-Species Zero-Shot (PolyASite 2.0 GRCm38.96)
       3. 2026 Nature Genetics (PMC13754597) Single-Cell 3'aQTL Zero-Shot Variant Effect
@@ -83,20 +83,20 @@ def get_split(ch: str):
     return None
 
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}), AMP={AMP_DTYPE} ===", flush=True)
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}), AMP={AMP_DTYPE} ===", flush=True)
 
 
 def ensure_file(dst: str, urls, min_bytes: int = 100000):
     if os.path.exists(dst) and os.path.getsize(dst) >= min_bytes:
-        print(f"  [已就绪] {os.path.basename(dst)} ({os.path.getsize(dst)/1e6:.1f} MB)", flush=True)
+        print(f"  [ready] {os.path.basename(dst)} ({os.path.getsize(dst)/1e6:.1f} MB)", flush=True)
         return
     for u in urls:
-        print(f"  [下载] {os.path.basename(dst)} <- {u}", flush=True)
+        print(f"  [download] {os.path.basename(dst)} <- {u}", flush=True)
         r = subprocess.run(["wget", "-q", "--tries=2", "--timeout=40", "-O", dst, u])
         if r.returncode == 0 and os.path.exists(dst) and os.path.getsize(dst) >= min_bytes:
-            print(f"    完成: {os.path.getsize(dst)/1e6:.1f} MB", flush=True)
+            print(f"    done: {os.path.getsize(dst)/1e6:.1f} MB", flush=True)
             return
-    raise RuntimeError(f"无法下载 {dst}")
+    raise RuntimeError(f"Failed to download {dst}")
 
 
 hg_2bit = os.path.join(DATA_DIR, "hg38.2bit")
@@ -119,7 +119,7 @@ ensure_file(qtl_xlsx, ["https://static-content.springer.com/esm/art%3A10.1038%2F
 
 
 # =============================================================================
-# 1. 模型定义：v3.0 1,024-nt 126-RBP 编码器 & M2-v3 基因级竞争 APA 模型
+# 1. Model Definitions: v3.0 1,024-nt 126-RBP Encoder & M2-v3 Gene-Level Competitive APA Model
 # =============================================================================
 class DilatedResBlock(nn.Module):
     def __init__(self, channels: int, kernel_size: int = 7, dilation: int = 1, dropout: float = 0.10):
@@ -278,7 +278,7 @@ class V3RBP126GeneAPA1024(nn.Module):
 
 
 # =============================================================================
-# 2. 从 PolyASite 2.0 构建严格同口径的人类 (chr1-22) 与小鼠 Zero-Shot (chr1-3) 1,024-nt 数据集
+# 2. Build unified-protocol Human (chr1-22) and Mouse Zero-Shot (chr1-3) 1,024-nt datasets from PolyASite 2.0
 # =============================================================================
 def build_tandem_loci(bed_gz: str, twobit_path: str, allowed_chroms: set, max_loci: int = None):
     by_cs = defaultdict(list)
@@ -365,13 +365,13 @@ def build_tandem_loci(bed_gz: str, twobit_path: str, allowed_chroms: set, max_lo
 
 
 t0 = time.time()
-print("\n=== [1] 构建人类 (chr1-22) & 小鼠 Zero-Shot (mm10 chr1-3) 1,024-nt 串联 APA 位点 ===", flush=True)
+print("\n=== [1] Building Human (chr1-22) & Mouse Zero-Shot (mm10 chr1-3) 1,024-nt tandem APA loci ===", flush=True)
 hu_X, hu_G, hu_Y, hu_lens, hu_chs = build_tandem_loci(hu_bed, hg_2bit, train_chroms | val_chroms | test_chroms)
 mm_X, mm_G, mm_Y, mm_lens, _ = build_tandem_loci(mm_bed, mm_2bit, {"chr1", "chr2", "chr3"})
-print(f"  Human: {len(hu_lens):,} 串联位点 ({len(hu_X):,} PAS) | Mouse ZS: {len(mm_lens):,} 串联位点 ({len(mm_X):,} PAS) ({time.time()-t0:.1f}s)", flush=True)
+print(f"  Human: {len(hu_lens):,} tandem loci ({len(hu_X):,} PAS) | Mouse ZS: {len(mm_lens):,} tandem loci ({len(mm_X):,} PAS) ({time.time()-t0:.1f}s)", flush=True)
 
-# 加载 v3.0 1,024-nt 126-RBP 编码器并一次性预计算 1,532 维长程 RBP 表征
-print("\n=== [2] 用 v3.0 1,024-nt 126-RBP 编码器提取人/鼠全量 1,532 维表征 ===", flush=True)
+# Load v3.0 1,024-nt 126-RBP encoder and precompute 1,532-dim long-range RBP representations
+print("\n=== [2] Extracting 1,532-dim Human/Mouse representations with v3.0 1,024-nt 126-RBP encoder ===", flush=True)
 ckpt_r = torch.load(RBP_V3_CKPT, map_location=DEVICE, weights_only=False)
 rbp_names = ckpt_r["rbps"]
 n_rbps = len(rbp_names)
@@ -396,7 +396,7 @@ def extract_all_rbp(X_u8: np.ndarray, tag: str, bs: int = 256) -> np.ndarray:
 hu_R = extract_all_rbp(hu_X, "Human 1024-nt")
 mm_R = extract_all_rbp(mm_X, "Mouse 1024-nt")
 
-# 按染色体零泄露切分人类串联位点
+# Split Human tandem loci strictly by chromosome (zero-leakage)
 offsets = np.zeros(len(hu_lens) + 1, dtype=np.int64)
 offsets[1:] = np.cumsum(hu_lens)
 split_loci = {"train": [], "val": [], "test": []}
@@ -406,7 +406,7 @@ for i, ch in enumerate(hu_chs):
         split_loci[sp].append((int(offsets[i]), int(offsets[i + 1])))
 for sp in ("train", "val", "test"):
     n_s = sum(b - a for a, b in split_loci[sp])
-    print(f"  Human [{sp:<5}]: {len(split_loci[sp]):>5,} 基因位点 ({n_s:>6,} PAS)", flush=True)
+    print(f"  Human [{sp:<5}]: {len(split_loci[sp]):>5,} loci ({n_s:>6,} PAS)", flush=True)
 
 
 class V3GeneDataset(Dataset):
@@ -482,7 +482,7 @@ def eval_mouse_zs():
     return float(np.corrcoef(ps, mm_Y)[0, 1]), float(spearmanr(ps, mm_Y).statistic), hits / len(mm_lens)
 
 
-print(f"\n=== [3] 训练 M2-v3 1,024-nt 基因级竞争 APA 模型 ({n_p:.1f}M 参数, {EPOCHS} 轮) ===", flush=True)
+print(f"\n=== [3] Training M2-v3 1,024-nt Gene-Level Competitive APA Model ({n_p:.1f}M params, {EPOCHS} epochs) ===", flush=True)
 t_tr = time.time()
 best_r, best_st = -1.0, None
 for ep in range(1, EPOCHS + 1):
@@ -515,14 +515,14 @@ model.load_state_dict(best_st)
 te_r, te_rho, te_top1 = eval_human(te_l)
 mm_r, mm_rho, mm_top1 = eval_mouse_zs()
 
-print(f"\n================ M2-v3 (1,024-nt) 核心公共基准实测结果 ================", flush=True)
+print(f"\n================ M2-v3 (1,024-nt) Core Public Benchmark Results ================", flush=True)
 print(f"  Human chr20-22 Held-Out : r = {te_r:.4f} | ρ = {te_rho:.4f} | Top-1 = {te_top1*100:.1f}% (v2.0: 0.8652 / 0.6631 / 78.5%)", flush=True)
 print(f"  Mouse mm10 chr1-3 ZS    : r = {mm_r:.4f} | ρ = {mm_rho:.4f} | Top-1 = {mm_top1*100:.1f}% (v2.0: 0.8578 / 0.6975 / 76.4%)", flush=True)
 
 # =============================================================================
-# 4. 2026 Nature Genetics 单细胞 3'aQTL 零样本变异基准 (1,024-nt vs 256-nt!)
+# 4. 2026 Nature Genetics single-cell 3'aQTL zero-shot variant benchmark (1,024-nt vs 256-nt)
 # =============================================================================
-print("\n=== [4] 2026 Nature Genetics 单细胞 3'aQTL 零样本基准 (v3.0 ±500 nt 扩窗!) ===", flush=True)
+print("\n=== [4] 2026 Nature Genetics single-cell 3'aQTL zero-shot benchmark (v3.0 +/-500 nt window) ===", flush=True)
 pas_by_cs = defaultdict(list)
 with gzip.open(hu_bed, "rt", encoding="ascii", errors="ignore") as f:
     for line in f:
@@ -558,7 +558,7 @@ for _, row in df11.iterrows():
         if 0 <= cj < len(coords):
             d = abs(coords[cj] - snp_pos)
             if d < best_d: best_d = d; best_j = cj
-    # v3.0 1,024-nt 窗可锚定 ±480 nt 内的顺式 3'aQTL Lead SNP!
+    # v3.0 1,024-nt window anchors cis 3'aQTL lead SNPs within +/-480 nt
     if best_d > 480: continue
     if snp_pos - 1 < 0 or snp_pos > clens.get(ch, 0): continue
     ref_hg = tb.sequence(ch, snp_pos - 1, snp_pos).upper()
@@ -623,10 +623,10 @@ sp_neg = int((np.sign(sub_q["pred_d_distal"]) == -np.sign(sub_q["obs_slope"])).s
 best_s = max(sp_pos, sp_neg)
 s_acc = best_s / max(len(sub_q), 1)
 p_bin = binomtest(best_s, max(len(sub_q), 1), 0.5).pvalue if len(sub_q) > 0 else 1.0
-print(f"  v3.0 (±480 nt) 锚定 3'aQTL Lead SNP 总数: n = {len(df_q)} (有效预测 |ΔPAU|>=0.01: n = {len(sub_q)})", flush=True)
-print(f"  v3.0 有效集 Spearman |ρ| = {abs(rho_q):.4f} (p = {p_q:.2e}) | 方向一致率 = {best_s}/{len(sub_q)} ({s_acc*100:.1f}%, p = {p_bin:.2e})", flush=True)
+print(f"  v3.0 (+/-480 nt) anchored 3'aQTL lead SNPs: n = {len(df_q)} (active predictions |ΔPAU|>=0.01: n = {len(sub_q)})", flush=True)
+print(f"  v3.0 active subset Spearman |ρ| = {abs(rho_q):.4f} (p = {p_q:.2e}) | Direction concordance = {best_s}/{len(sub_q)} ({s_acc*100:.1f}%, p = {p_bin:.2e})", flush=True)
 
-# 绘制三联旗舰对比图 (APARENT2 vs v1.0 vs v2.0 vs v3.0 1,024-nt)
+# Plot 3-panel flagship benchmark figure (APARENT2 vs v1.0 vs v2.0 vs v3.0 1,024-nt)
 fig, axes = plt.subplots(1, 3, figsize=(16.5, 5.2), dpi=180)
 labels = ["Official\nAPARENT2", "v1.0\n(8-RBP, 256nt)", "v2.0\n(126-RBP, 256nt)", "v3.0\n(126-RBP, 1024nt)"]
 cols = ["#999999", "#6baed6", "#2171b5", "#d62728"]
@@ -666,5 +666,5 @@ plt.suptitle("ImmunoASO-Design v3.0 (1,024-nt 126-RBP Gene-Level APA): Public St
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "v3_rbp126_1024nt_apa_report.png")
 plt.savefig(fig_p, bbox_inches="tight")
-print(f">>> v3.0 APA 权重已保存: {APA_V3_CKPT} ({os.path.getsize(APA_V3_CKPT)/1e6:.1f} MB)", flush=True)
-print(f">>> v3.0 三联基准报告图已保存: {fig_p}", flush=True)
+print(f">>> v3.0 APA checkpoint saved: {APA_V3_CKPT} ({os.path.getsize(APA_V3_CKPT)/1e6:.1f} MB)", flush=True)
+print(f">>> v3.0 3-panel benchmark report saved: {fig_p}", flush=True)

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-v2.0 数据与底座大扩容：ENCODE 全量 100+ 人类 RBP eCLIP 多任务基础编码器 (A100)
+v2.0 Data & Backbone Scale-Up: ENCODE Full 100+ Human RBP eCLIP Multi-Task Foundation Encoder (A100)
 ================================================================================
-从 v1.0 的 8 个 RBP 直接扩容至 ENCODE 全部 ~100+ 高置信 GRCh38 eCLIP RBP（涵盖：
-  - APA / 3'端加工族: CPSF6, CSTF2, CSTF2T, PABPC4, NUDT21, LARP4 ...
-  - RNA 解旋酶族 (对标你们组 DHX9): DDX3X, DDX6, DDX24, DDX42, DDX55, DHX30, UPF1 ...
-  - 免疫炎症与稳定性调控族: PTBP1, HNRNPK, HNRNPC, TIA1, TIAL1, IGF2BP1/2/3, RBFOX2, TARDBP ...）
-严格按染色体零泄露划分 (chr1-17 训练 / chr18-19 验证 / chr20-22 独立测试)，
-在 A100 上训练 v2.0 大容量多任务基础模型并输出全量 RBP 独立测试集 AUROC 榜单！
+Scales up from 8 RBPs in v1.0 to all ~100+ high-confidence ENCODE GRCh38 eCLIP RBPs, covering:
+  - APA / 3'-end processing family: CPSF6, CSTF2, CSTF2T, PABPC4, NUDT21, LARP4 ...
+  - RNA helicase family (parallel to DHX9): DDX3X, DDX6, DDX24, DDX42, DDX55, DHX30, UPF1 ...
+  - Immune/inflammatory & RNA stability regulators: PTBP1, HNRNPK, HNRNPC, TIA1, TIAL1, IGF2BP1/2/3, RBFOX2, TARDBP ...
+Uses strict chromosome-level leakage-free splits (chr1-17 train / chr18-19 val / chr20-22 held-out test),
+trains the high-capacity v2.0 multi-task foundation model on A100, and outputs the full held-out per-RBP AUROC leaderboard!
 """
 import concurrent.futures
 import gzip
@@ -65,14 +65,14 @@ def get_split(ch: str):
     if ch in test_chroms:  return "test"
     return None
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0)}) ===", flush=True)
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0)}) ===", flush=True)
 
 # =============================================================================
-# 1. 一键检索并 16 线程并发下载 ENCODE 全部 GRCh38 eCLIP narrowPeak
+# 1. Query ENCODE and download all GRCh38 eCLIP narrowPeak files with 16 threads
 # =============================================================================
 NPZ_TR = os.path.join(PROC_DIR, "rbp100_train.npz")
 if not os.path.exists(NPZ_TR):
-    print("\n=== [1] 从 ENCODE API 批量检索并并发下载全量 GRCh38 eCLIP RBP ===", flush=True)
+    print("\n=== [1] Querying ENCODE API and concurrently downloading all GRCh38 eCLIP RBPs ===", flush=True)
     t0 = time.time()
     q_url = (
         "https://www.encodeproject.org/search/?type=File&file_format=bed&file_format_type=narrowPeak"
@@ -92,12 +92,12 @@ if not os.path.exists(NPZ_TR):
         reps = fobj.get("biological_replicates", [])
         by_rbp[lbl].append((len(reps), fobj["href"]))
 
-    # 每个 RBP 挑合并重复数最多的一套作为代表，最多取 120 个 RBP
+    # Select the file with the most merged biological replicates per RBP
     selected = []
     for lbl in sorted(by_rbp.keys()):
         by_rbp[lbl].sort(key=lambda x: -x[0])
         selected.append((lbl, "https://www.encodeproject.org" + by_rbp[lbl][0][1]))
-    print(f"ENCODE API 检索到 {len(selected)} 个唯一 GRCh38 eCLIP RBP，开始 16 线程并发下载...", flush=True)
+    print(f"ENCODE API returned {len(selected)} unique GRCh38 eCLIP RBPs; starting 16-thread download...", flush=True)
 
     def dl_one(item):
         lbl, url = item
@@ -117,10 +117,10 @@ if not os.path.exists(NPZ_TR):
         for lbl, dst in ex.map(dl_one, selected):
             if dst is not None:
                 dl_files[lbl] = dst
-    print(f"并发下载完成: {len(dl_files)} 个 RBP eCLIP 文件 ({time.time()-t0:.1f}s)", flush=True)
+    print(f"Concurrent download finished: {len(dl_files)} RBP eCLIP files ({time.time()-t0:.1f}s)", flush=True)
 
-    # 解析所有 RBP 峰，保留在 chr1-22 上至少有 300 个高质量峰的 RBP (通常 ~100-120 个)
-    print("\n=== [2] 解析全量 RBP 峰并构建多标签染色体零泄露数据集 ===", flush=True)
+    # Parse all RBP peaks and retain RBPs with >=400 high-quality peaks on chr1-22 (typically ~100-120 RBPs)
+    print("\n=== [2] Parsing all RBP peaks and building multi-label chromosome-split dataset ===", flush=True)
     t1 = time.time()
     raw_peaks = {}
     for lbl, fp in sorted(dl_files.items()):
@@ -142,9 +142,9 @@ if not os.path.exists(NPZ_TR):
     rbps = sorted(raw_peaks.keys())
     R = len(rbps)
     rbp2i = {r: i for i, r in enumerate(rbps)}
-    print(f"筛出高质量 (>=400 峰) RBP 共 {R} 个 (总峰数 {sum(len(v) for v in raw_peaks.values()):,})", flush=True)
+    print(f"Selected {R} high-quality RBPs (>=400 peaks; total peaks: {sum(len(v) for v in raw_peaks.values()):,})", flush=True)
 
-    # 用 128-bp 基因组网格桶化合并：每个 128-bp 桶记录命中了哪些 RBP！极快 O(N) 构建多标签！
+    # Bucket peaks on a 128-bp genomic grid: each bin records all hit RBPs for fast O(N) multi-label construction
     bin_labels = defaultdict(set)  # (ch, strand, bin_id) -> set of rbp_idx
     for lbl, pks in raw_peaks.items():
         ri = rbp2i[lbl]
@@ -153,7 +153,7 @@ if not os.path.exists(NPZ_TR):
             bid = center // 128
             bin_labels[(ch, strand, bid)].add(ri)
 
-    # 抽样控制训练集规模在 ~120,000 窗口（兼顾全量 RBP 覆盖与 3 分钟内高速训练）
+    # Subsample training set to ~120,000 windows (balancing full RBP coverage with <3 min training speed)
     rng = np.random.default_rng(SEED)
     tb = py2bit.open(os.path.join(DATA_DIR, "hg38.2bit"))
     csizes = tb.chroms()
@@ -162,7 +162,7 @@ if not os.path.exists(NPZ_TR):
     for key, rset in bin_labels.items():
         sp_bins[get_split(key[0])].append((key, rset))
 
-    # 训练集上限 110,000 个阳性桶 + 20,000 个背景阴性桶；val/test 全保留（上限 15,000）
+    # Cap positive bins at 100,000 for train (+20% background negatives) and 12,000 for val/test
     max_pos = {"train": 100000, "val": 12000, "test": 12000}
     for sp in ("train", "val", "test"):
         items = sp_bins[sp]
@@ -183,7 +183,7 @@ if not os.path.exists(NPZ_TR):
             for ri in rset: vec[ri] = 1
             Y_l.append(vec)
 
-            # 按 20% 比例追加同链偏移 ±800nt 的背景阴性窗口
+            # Append same-strand ±800 nt offset background negative windows at a 20% rate
             if rng.random() < 0.20:
                 nbid = bid + (6 if rng.random() < 0.5 else -6)
                 if (ch, strand, nbid) not in bin_labels:
@@ -199,13 +199,13 @@ if not os.path.exists(NPZ_TR):
         X_arr = np.stack(X_l).astype(np.uint8)
         Y_arr = np.stack(Y_l).astype(np.uint8)
         np.savez_compressed(os.path.join(PROC_DIR, f"rbp100_{sp}.npz"), X=X_arr, y=Y_arr, rbps=np.array(rbps))
-        print(f"  [{sp:<5}] N={len(X_arr):>7,} | RBP 维数={R} | 平均每窗命中 RBP={Y_arr.sum(1).mean():.2f}", flush=True)
+        print(f"  [{sp:<5}] N={len(X_arr):>7,} | RBP dim={R} | Mean RBPs per window={Y_arr.sum(1).mean():.2f}", flush=True)
     tb.close()
-    print(f"100+ RBP 全量数据集构建耗时 {time.time()-t1:.1f}s", flush=True)
+    print(f"100+ RBP dataset built in {time.time()-t1:.1f}s", flush=True)
 
 
 # =============================================================================
-# 2. 定义 v2.0 大容量 100+ RBP 基础编码器 (256d ResNet-5 + 3-Layer Transformer)
+# 2. Define v2.0 high-capacity 100+ RBP foundation encoder (256d ResNet-5 + 3-Layer Transformer)
 # =============================================================================
 class RBPFoundationEncoder(nn.Module):
     def __init__(self, n_rbps: int, d_model: int = 256, seq_len: int = 256):
@@ -269,7 +269,7 @@ bce = nn.BCEWithLogitsLoss(pos_weight=pw)
 
 model = RBPFoundationEncoder(n_rbps=R, d_model=256, seq_len=256).to(DEVICE)
 n_params = sum(p.numel() for p in model.parameters()) / 1e6
-print(f"\n=== [3] 在 A100 上训练 v2.0 {R}-RBP 基础编码器 ({n_params:.1f}M 参数, BF16, Train={len(ds_tr):,}) ===", flush=True)
+print(f"\n=== [3] Training v2.0 {R}-RBP foundation encoder on A100 ({n_params:.1f}M params, BF16, Train={len(ds_tr):,}) ===", flush=True)
 
 opt = torch.optim.AdamW(model.parameters(), lr=6e-4, weight_decay=2e-4)
 EPOCHS = 14
@@ -326,24 +326,24 @@ torch.save({"model": model.state_dict(), "rbps": rbps, "test_aucs": te_aucs}, ck
 valid_mask = ~np.isnan(te_aucs)
 n_valid = int(valid_mask.sum())
 n_gt90 = int((te_aucs[valid_mask] >= 0.90).sum())
-print(f"\n>>> [v2.0 {R}-RBP 基础编码器完成 ({time.time()-t_tr:.1f}s)]:", flush=True)
-print(f"    独立测试集 chr20-22 ({n_valid} 个可评测 RBP): Mean AUROC = {te_mean:.4f} | Median AUROC = {te_med:.4f}", flush=True)
-print(f"    AUROC >= 0.90 的 RBP 数量: {n_gt90}/{n_valid} ({n_gt90/max(n_valid,1):.1%})", flush=True)
+print(f"\n>>> [v2.0 {R}-RBP foundation encoder complete ({time.time()-t_tr:.1f}s)]:", flush=True)
+print(f"    Held-out test chr20-22 ({n_valid} evaluable RBPs): Mean AUROC = {te_mean:.4f} | Median AUROC = {te_med:.4f}", flush=True)
+print(f"    RBPs with AUROC >= 0.90: {n_gt90}/{n_valid} ({n_gt90/max(n_valid,1):.1%})", flush=True)
 
-# 打印与你们组高度相关的明星 RBP 成绩（APA/免疫/解旋酶）
+# Print results for key APA / immune / RNA helicase RBPs
 key_names = ["PTBP1", "HNRNPK", "HNRNPC", "CSTF2", "CSTF2T", "CPSF6", "PABPC4", "DDX3X", "DDX6", "DHX30", "UPF1", "TIA1", "TARDBP", "RBFOX2", "U2AF2", "IGF2BP1"]
-print("    重点 APA / 免疫 / 解旋酶 RBP 独立测试集 AUROC:", flush=True)
+print("    Key APA / immune / helicase RBP held-out test AUROC:", flush=True)
 for kn in key_names:
     if kn in rbps:
         v = te_aucs[rbps.index(kn)]
         if not np.isnan(v):
             print(f"      {kn:<10}: AUROC = {v:.4f}", flush=True)
 
-# 绘制 100+ RBP 全景报告图
+# Plot comprehensive 100+ RBP benchmark report
 fig, axes = plt.subplots(1, 3, figsize=(15.5, 5.0), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
-# Panel A: 全部 RBP AUROC 分布直方图
+# Panel A: Histogram of AUROC across all evaluable RBPs
 ax = axes[0]
 va_vals = te_aucs[valid_mask]
 ax.hist(va_vals, bins=22, color="#2b8cbe", alpha=0.85, edgecolor="white")
@@ -355,7 +355,7 @@ ax.set_title(f"A. ENCODE {n_valid}-RBP Foundation AUROC Distribution", fontsize=
 ax.legend(fontsize=8.5)
 ax.grid(alpha=0.25)
 
-# Panel B: Top 15 最高精度 RBP 榜单
+# Panel B: Top 15 highest-AUROC RBPs
 ax = axes[1]
 valid_pairs = sorted([(rbps[i], te_aucs[i]) for i in range(R) if not np.isnan(te_aucs[i])], key=lambda x: -x[1])
 top15 = valid_pairs[:15][::-1]
@@ -368,7 +368,7 @@ ax.set_xlabel("Chr20-22 AUROC")
 ax.set_title("B. Top 15 Predicted Human RBPs", fontsize=10.5, fontweight="bold")
 ax.grid(axis="x", alpha=0.25)
 
-# Panel C: 重点 APA / 免疫 / 解旋酶 RBP 表现
+# Panel C: Performance on key APA / immune / helicase RBPs
 ax = axes[2]
 sel_k = [(kn, te_aucs[rbps.index(kn)]) for kn in key_names if kn in rbps and not np.isnan(te_aucs[rbps.index(kn)])]
 sel_k.sort(key=lambda x: x[1])
@@ -384,4 +384,4 @@ ax.grid(axis="x", alpha=0.25)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "v2_rbp100_foundation_report.png")
 plt.savefig(fig_p, dpi=180)
-print(f">>> 100+ RBP 全景报告图已保存: {fig_p}", flush=True)
+print(f">>> 100+ RBP summary report figure saved: {fig_p}", flush=True)

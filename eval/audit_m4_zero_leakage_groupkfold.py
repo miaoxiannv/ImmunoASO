@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-M4 (2026 Nature Immunology TLR7/8 真实湿实验模型) 严格零泄露审计
+M4 (Nature Immunology 2026 Wet-Lab TLR7/8 Model) Strict Zero-Leakage Audit
 ====================================================================
-对比三种交叉验证切分，彻底暴露并量化 3-mer 基序跨化学修饰泄露:
-  1) Random 5-Fold CV (原报告口径)
-  2) Strict GroupKFold (按 3-mer 碱基序列分组: 训练集与测试集 0% 重叠 3-mer!)
-  3) Leave-One-Chemistry-Out (留一化学修饰零样本: 3 种化学训练 -> 第 4 种未见化学测试)
+Compares three cross-validation splits to expose and quantify 3-mer motif leakage across chemical modifications:
+  1) Random 5-Fold CV (original reporting protocol)
+  2) Strict GroupKFold (grouped by 3-mer base sequence: 0% 3-mer overlap between train and test)
+  3) Leave-One-Chemistry-Out (zero-shot chemistry holdout: train on 3 chemistries -> test on unseen 4th)
 """
 from pathlib import Path
 import re
@@ -24,7 +24,7 @@ df = pd.read_csv(CSV_PATH)
 
 
 def oligo_to_base3(oligo: str) -> str:
-    # 例如 dA*dG*dT / mA*mG*mU / +A*+G*+T -> AGT (U->T 统一为 DNA 3-mer 分组键)
+    # e.g., dA*dG*dT / mA*mG*mU / +A*+G*+T -> AGT (normalize U->T as DNA 3-mer grouping key)
     bases = re.findall(r"[ACGTU]", str(oligo).upper())
     return "".join(bases[:3]).replace("U", "T")
 
@@ -32,7 +32,7 @@ def oligo_to_base3(oligo: str) -> str:
 df["base3"] = df["oligo"].map(oligo_to_base3)
 CHEM_MAP = {"DNA": "DNA", "2OMe": "2OMe", "2MOE": "2MOE", "LNA": "LNA"}
 
-# 使用与线上完全一致的 54 维 C++17 特征
+# Use the exact same 54-dim C++17 features as online inference
 X = tlr78_3mer_feat_batch(df["base3"].tolist(), [CHEM_MAP.get(c, "2OMe") for c in df["chem_class"]])
 y7 = df["hTLR7"].values.astype(np.float32)
 y8 = df["hTLR8"].values.astype(np.float32)
@@ -60,15 +60,15 @@ def eval_splits(splitter, name: str):
             "hTLR8_r": r8, "hTLR8_rho": rho8, "hTLR8_haz_auc": auc8_haz}
 
 
-print("=== [M4 2026 Nature Immunology TLR7/8 零泄露审计] ===")
-print(f"  样本数={len(df)} | 独立 3-mer 基序数={df['base3'].nunique()} | 化学修饰={sorted(df['chem_class'].unique())}")
+print("=== [M4 Nature Immunology 2026 TLR7/8 Zero-Leakage Audit] ===")
+print(f"  Samples={len(df)} | Unique 3-mer motifs={df['base3'].nunique()} | Chemistries={sorted(df['chem_class'].unique())}")
 res = []
-res.append(eval_splits(list(KFold(n_splits=5, shuffle=True, random_state=42).split(X)), "1. Random 5-Fold (原口径)"))
+res.append(eval_splits(list(KFold(n_splits=5, shuffle=True, random_state=42).split(X)), "1. Random 5-Fold (Original)"))
 res.append(eval_splits(list(GroupKFold(n_splits=5).split(X, y8, groups)), "2. Strict GroupKFold (by 3-mer)"))
 
 loco_splits = [(np.where(chems != c)[0], np.where(chems == c)[0]) for c in sorted(df["chem_class"].unique())]
-res.append(eval_splits(loco_splits, "3. Leave-One-Chemistry-Out (全集)"))
+res.append(eval_splits(loco_splits, "3. Leave-One-Chemistry-Out (All)"))
 
 out_csv = ROOT / "runs" / "v2_production" / "audit_m4_zero_leakage.csv"
 pd.DataFrame(res).to_csv(out_csv, index=False)
-print(f"  [已保存] {out_csv}")
+print(f"  [Saved] {out_csv}")

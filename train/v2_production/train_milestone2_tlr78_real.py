@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """
-Milestone 2: 基于 2026 Nature Immunology (PMC13043311, Alharbi & Gantier)
-真实湿实验数据训练 TLR7 / TLR8 / 原代人 PBMC 免疫安全预测模型 (Immuno-Stealth v2.0)
+Milestone 2: Train TLR7 / TLR8 / primary human PBMC immune safety prediction model
+(Immuno-Stealth v2.0) on real wet-lab data from Nature Immunology 2026
+(PMC13043311, Alharbi & Gantier).
 ================================================================================
-数据来源 (100% 真实公开湿实验原始数据, Europe PMC 官方 API 下载):
+Data sources (100% real public wet-lab raw data downloaded via the Europe PMC API):
   1. 41590_2026_2429_MOESM4_ESM.xlsx:
-     - Screens 2'OME   : 全套 64 种 2'-OMe 3-mer (Human TLR7, Mouse TLR7, Human TLR8, THP-1)
-     - Screens DNA     : 全套 64 种 DNA 3-mer (Human TLR7, Human TLR8)
-     - Screens Hybrids : 34 种 mG*dN*dN 杂合 3-mer (Human/Mouse TLR7, Human TLR8)
-     - Screens RNA     : 18 种 mG*rN*rN RNA 3-mer (Human TLR7, Human TLR8)
+     - Screens 2'OME   : Full set of 64 2'-OMe 3-mers (Human TLR7, Mouse TLR7, Human TLR8, THP-1)
+     - Screens DNA     : Full set of 64 DNA 3-mers (Human TLR7, Human TLR8)
+     - Screens Hybrids : 34 mG*dN*dN hybrid 3-mers (Human/Mouse TLR7, Human TLR8)
+     - Screens RNA     : 18 mG*rN*rN RNA 3-mers (Human TLR7, Human TLR8)
   2. 41590_2026_2429_MOESM5_ESM.xlsx:
-     - PBMCs           : 37 种 2'-OMe 3-mer 在原代人 PBMC 中对 IFN-α / TNF-α / IFN-γ / IL-12 / TLR9 的实测调控
+     - PBMCs           : Measured regulation of IFN-α / TNF-α / IFN-γ / IL-12 / TLR9 by 37 2'-OMe 3-mers in primary human PBMCs
 
-科学机理 (Nature Immunology 2026):
-  内体核酸酶将全长 18-20 nt ASO 降解为 3-mer 片段并结合 TLR7/TLR8 口袋：
-  - 低 TLR7/TLR8 活性 (<0.4) -> 主动拮抗 TLR7/8、抑制 SLE/RA 关键致病因子 IFN-α 与 TNF-α（自免保护型）
-  - 高 TLR8 活性 (>1.3~4.5x) -> 强激活 TLR8 炎症通路（如 mG*dC*dC = 4.52x，自免高危！）
+Biological mechanism (Nature Immunology 2026):
+  Endosomal nucleases degrade full-length 18-20 nt ASOs into 3-mer fragments that bind TLR7/TLR8 pockets:
+  - Low TLR7/TLR8 activity (<0.4) -> actively antagonizes TLR7/8 and suppresses key SLE/RA pathogenic cytokines IFN-α and TNF-α (autoimmune-protective)
+  - High TLR8 activity (>1.3~4.5x) -> strongly activates the TLR8 inflammatory pathway (e.g., mG*dC*dC = 4.52x, high autoimmune risk!)
 """
 import os
 import pickle
@@ -42,7 +43,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 
 def parse_oligo_3mer(raw: str):
-    """解析类似 'mG*dC*dC', 'mA*mA*mU', 'dA*dG*dT', 'mG*rA*rC' 为 [(chem, base), ...]"""
+    """Parse strings like 'mG*dC*dC', 'mA*mA*mU', 'dA*dG*dT', 'mG*rA*rC' into [(chem, base), ...]."""
     s = str(raw).strip()
     parts = [p.strip() for p in re.split(r"[\*\-\s]+", s) if p.strip()]
     if len(parts) != 3:
@@ -59,27 +60,27 @@ def parse_oligo_3mer(raw: str):
 
 
 def featurize_3mer(parsed):
-    """为任意 3-mer [(chem, base) x 3] 构造 52 维精确化学-碱基特征向量"""
+    """Construct a 52-dim exact chemistry-base feature vector for any 3-mer [(chem, base) x 3]."""
     BASES = ["A", "C", "G", "U"]
     CHEMS = ["m", "d", "r"]
     f = []
-    # 1. 逐位碱基 one-hot (12) + 逐位化学 one-hot (9) + 逐位 (chem x base) 联合 one-hot (36 -> 用压缩交互)
+    # 1. Per-position base one-hot (12) + per-position chemistry one-hot (9) + compressed (chem x base) interactions
     for pos in range(3):
         ch, bs = parsed[pos]
         f.extend([1.0 if bs == b else 0.0 for b in BASES])
         f.extend([1.0 if ch == c else 0.0 for c in CHEMS])
-    # 2. 位置 0-1 和 1-2 二核苷酸特征 (关键: 5' mG 结合口袋 + 2/3 位 C/U/A 识别)
+    # 2. Dinucleotide features at positions 0-1 and 1-2 (key: 5' mG binding pocket + pos 2/3 C/U/A recognition)
     b_str = "".join(b for _, b in parsed)
     c_str = "".join(c for c, _ in parsed)
-    # 组成统计
+    # Composition statistics
     for b in BASES:
         f.append(b_str.count(b) / 3.0)
     for c in CHEMS:
         f.append(c_str.count(c) / 3.0)
-    # 关键机理交互项 (Nature Immunology 2026 & NAR 2020)
-    f.append(1.0 if (parsed[0] == ("m", "G")) else 0.0)             # 5' 2'-OMe-G (经典 TLR7 拮抗锚)
+    # Key mechanistic interaction terms (Nature Immunology 2026 & NAR 2020)
+    f.append(1.0 if (parsed[0] == ("m", "G")) else 0.0)             # 5' 2'-OMe-G (canonical TLR7 antagonist anchor)
     f.append(1.0 if (parsed[0][1] == "G" and parsed[1][1] == "C") else 0.0)
-    f.append(1.0 if (parsed[0] == ("m", "G") and parsed[1][0] == "d" and parsed[1][1] == "C") else 0.0)  # mG*dC*dN TLR8 强激活
+    f.append(1.0 if (parsed[0] == ("m", "G") and parsed[1][0] == "d" and parsed[1][1] == "C") else 0.0)  # mG*dC*dN potent TLR8 activator
     f.append(1.0 if ("GU" in b_str or "UG" in b_str) else 0.0)
     f.append(1.0 if ("GC" in b_str or "CG" in b_str) else 0.0)
     f.append(1.0 if ("UU" in b_str) else 0.0)
@@ -91,7 +92,7 @@ def featurize_3mer(parsed):
     f.append(1.0 if (c_str == "ddd") else 0.0)
     f.append(1.0 if (c_str == "mdd") else 0.0)
     f.append(1.0 if (c_str == "mrr") else 0.0)
-    # 位置 x 碱基 x 2'-OMe 交互 (12)
+    # Position x base x 2'-OMe interactions (12)
     for pos in range(3):
         ch, bs = parsed[pos]
         is_m = 1.0 if ch == "m" else 0.0
@@ -107,7 +108,7 @@ def to_float(v):
         return np.nan
 
 
-print("=== [1] 解析 2026 Nature Immunology (MOESM4 & MOESM5) 真实湿实验数据 ===", flush=True)
+print("=== [1] Parsing real wet-lab data from Nature Immunology 2026 (MOESM4 & MOESM5) ===", flush=True)
 wb4 = openpyxl.load_workbook(os.path.join(DATA_DIR, "MOESM4_ESM.xlsx"), data_only=True)
 records = []
 
@@ -164,16 +165,16 @@ for row in ws.iter_rows(min_row=2, values_only=True):
     })
 
 df = pd.DataFrame(records)
-# 合并重复条目取均值
+# Merge duplicate entries by averaging
 df_clean = df.groupby(["oligo", "chem_class"], as_index=False).agg({
     "hTLR7": "mean", "mTLR7": "mean", "hTLR8": "mean"
 })
 df_clean["parsed"] = df_clean["oligo"].map(parse_oligo_3mer)
 df_clean = df_clean.dropna(subset=["hTLR7", "hTLR8"]).reset_index(drop=True)
-print(f"MOESM4 解析完成: {len(df_clean)} 条唯一化学修饰 3-mer (含 hTLR7 & hTLR8 实测值)", flush=True)
+print(f"MOESM4 parsed: {len(df_clean)} unique chemically modified 3-mers (with measured hTLR7 & hTLR8)", flush=True)
 print(df_clean["chem_class"].value_counts().to_string(), flush=True)
 
-# 解析 MOESM5 (原代人 PBMCs IFN-a / TNF-a / IFN-g / IL-12)
+# Parse MOESM5 (primary human PBMCs IFN-a / TNF-a / IFN-g / IL-12)
 wb5 = openpyxl.load_workbook(os.path.join(DATA_DIR, "MOESM5_ESM.xlsx"), data_only=True)
 ws5 = wb5["PBMCs"]
 pbmc_rows = []
@@ -191,15 +192,15 @@ for row in ws5.iter_rows(min_row=4, values_only=True):
 df_pbmc = pd.DataFrame(pbmc_rows).dropna(subset=["IFNa_92s", "TNF_92s"]).reset_index(drop=True)
 df_pbmc["IFNa_mean"] = 0.5 * (df_pbmc["IFNa_ss40"] + df_pbmc["IFNa_92s"])
 df_pbmc["TNF_mean"] = 0.5 * (df_pbmc["TNF_ss40"] + df_pbmc["TNF_92s"])
-print(f"MOESM5 原代人 PBMC 解析完成: {len(df_pbmc)} 条 2'-OMe 3-mer 细胞因子实测数据", flush=True)
+print(f"MOESM5 primary human PBMCs parsed: {len(df_pbmc)} 2'-OMe 3-mers with measured cytokine profiles", flush=True)
 
 # =============================================================================
-# 2. 严格 5 折交叉验证训练多任务 TLR7 / TLR8 / PBMC 安全预测模型
+# 2. Train multi-task TLR7 / TLR8 / PBMC safety models with strict 5-fold CV
 # =============================================================================
-print("\n=== [2] 严格 5 折交叉验证训练实测 TLR7 / TLR8 / PBMC 预测模型 ===", flush=True)
+print("\n=== [2] Training measured TLR7 / TLR8 / PBMC prediction models with strict 5-fold CV ===", flush=True)
 X_all = np.stack([featurize_3mer(p) for p in df_clean["parsed"]])
 y_t7 = df_clean["hTLR7"].values.astype(np.float32)
-y_t8 = np.log1p(np.maximum(df_clean["hTLR8"].values.astype(np.float32), 0.0))  # log1p 平滑 4.5x 极端激活值
+y_t8 = np.log1p(np.maximum(df_clean["hTLR8"].values.astype(np.float32), 0.0))  # log1p smooths extreme 4.5x hyper-activation values
 
 def cv_train_ensemble(X, y, n_splits=5, seed=42):
     kf = KFold(n_splits=n_splits, shuffle=True, random_state=seed)
@@ -212,7 +213,7 @@ def cv_train_ensemble(X, y, n_splits=5, seed=42):
         m1.fit(X[tr], y[tr]); m2.fit(X[tr], y[tr]); m3.fit(X[tr], y[tr])
         oof[va] = 0.45 * m1.predict(X[va]) + 0.40 * m2.predict(X[va]) + 0.15 * m3.predict(X[va])
         models.append((m1, m2, m3))
-    # 全量重训最终部署模型
+    # Retrain final deployment models on full dataset
     f1 = ExtraTreesRegressor(n_estimators=400, max_features=0.7, min_samples_leaf=2, random_state=seed, n_jobs=-1).fit(X, y)
     f2 = GradientBoostingRegressor(n_estimators=180, max_depth=3, learning_rate=0.05, subsample=0.85, random_state=seed).fit(X, y)
     f3 = Ridge(alpha=3.0).fit(X, y)
@@ -226,23 +227,23 @@ oof_t8 = np.expm1(oof_t8_log)
 raw_t8 = df_clean["hTLR8"].values
 r_t8 = float(np.corrcoef(oof_t8, raw_t8)[0, 1])
 
-# 分类指标：识别 TLR7 强拮抗 (<0.5) 与 TLR8 危险激活 (>1.3x)
+# Classification metrics: identify potent TLR7 antagonists (<0.5) and dangerous TLR8 activators (>1.3x)
 auc_t7_antag = roc_auc_score((y_t7 < 0.5).astype(int), -oof_t7)
 auc_t8_hyper = roc_auc_score((raw_t8 > 1.3).astype(int), oof_t8)
 
-# 原代人 PBMC 模型 (37 样本 5-fold CV)
+# Primary human PBMC models (37 samples, 5-fold CV)
 X_pb = np.stack([featurize_3mer(p) for p in df_pbmc["parsed"]])
 y_ifna = df_pbmc["IFNa_mean"].values.astype(np.float32)
 y_tnf = df_pbmc["TNF_mean"].values.astype(np.float32)
 oof_ifna, mod_ifna, r_ifna, rho_ifna = cv_train_ensemble(X_pb, y_ifna)
 oof_tnf, mod_tnf, r_tnf, rho_tnf = cv_train_ensemble(X_pb, y_tnf)
 
-print(f"  [5-Fold CV] Human TLR7 预测 : Pearson r = {r_t7:.4f} | Spearman ρ = {rho_t7:.4f} | 拮抗识别 AUROC = {auc_t7_antag:.4f}", flush=True)
-print(f"  [5-Fold CV] Human TLR8 预测 : Pearson r = {r_t8:.4f} | Spearman ρ = {rho_t8:.4f} | 强激活(>1.3x)预警 AUROC = {auc_t8_hyper:.4f}", flush=True)
-print(f"  [5-Fold CV] 原代人 PBMC IFN-α: Pearson r = {r_ifna:.4f} | Spearman ρ = {rho_ifna:.4f}", flush=True)
-print(f"  [5-Fold CV] 原代人 PBMC TNF-α: Pearson r = {r_tnf:.4f} | Spearman ρ = {rho_tnf:.4f}", flush=True)
+print(f"  [5-Fold CV] Human TLR7 prediction : Pearson r = {r_t7:.4f} | Spearman ρ = {rho_t7:.4f} | Antagonist AUROC = {auc_t7_antag:.4f}", flush=True)
+print(f"  [5-Fold CV] Human TLR8 prediction : Pearson r = {r_t8:.4f} | Spearman ρ = {rho_t8:.4f} | Hyper-activation (>1.3x) AUROC = {auc_t8_hyper:.4f}", flush=True)
+print(f"  [5-Fold CV] Primary human PBMC IFN-α: Pearson r = {r_ifna:.4f} | Spearman ρ = {rho_ifna:.4f}", flush=True)
+print(f"  [5-Fold CV] Primary human PBMC TNF-α: Pearson r = {r_tnf:.4f} | Spearman ρ = {rho_tnf:.4f}", flush=True)
 
-# 建立精确查表 + ML 泛化混合部署包
+# Build hybrid deployment bundle combining exact lookup tables and ML generalization
 exact_lookup = {}
 for _, row in df_clean.iterrows():
     key = tuple(row["parsed"])
@@ -265,14 +266,14 @@ bundle = {
 pkl_path = os.path.join(OUT_DIR, "tlr78_real_model.pkl")
 with open(pkl_path, "wb") as f:
     pickle.dump(bundle, f)
-print(f"\n>>> 真实 TLR7/8/PBMC 安全模型已保存: {pkl_path}", flush=True)
+print(f"\n>>> Real TLR7/8/PBMC safety model saved: {pkl_path}", flush=True)
 
-# 导出整理后的真实湿实验 CSV 备查
+# Export cleaned wet-lab CSVs for reference
 df_clean.drop(columns=["parsed"]).to_csv(os.path.join(OUT_DIR, "natimmunol2026_tlr78_180_clean.csv"), index=False)
 df_pbmc.drop(columns=["parsed"]).to_csv(os.path.join(OUT_DIR, "natimmunol2026_pbmc_37_clean.csv"), index=False)
 
 # =============================================================================
-# 3. 绘制 Milestone 2 实测验证三联图
+# 3. Plot Milestone 2 three-panel wet-lab validation figure
 # =============================================================================
 fig, axes = plt.subplots(1, 3, figsize=(16.5, 4.9), dpi=180)
 cls_colors = {
@@ -324,4 +325,4 @@ plt.suptitle("Milestone 2: Real Wet-Lab TLR7 / TLR8 / Primary Human PBMC Safety 
 plt.tight_layout()
 fig_path = os.path.join(OUT_DIR, "milestone2_tlr78_real_report.png")
 plt.savefig(fig_path, bbox_inches="tight")
-print(f">>> Milestone 2 报告图已保存: {fig_path}", flush=True)
+print(f">>> Milestone 2 report figure saved: {fig_path}", flush=True)

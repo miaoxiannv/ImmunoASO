@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Benchmark 1: 2025 Nature Neuroscience (PMC12586192) TDP-43 核缺失真实 APA 扰动零样本基准
+Benchmark 1: 2025 Nature Neuroscience (PMC12586192) TDP-43 Nuclear Depletion APA Perturbation Zero-Shot Benchmark
 """
 import argparse
 import os
@@ -63,7 +63,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     t0 = time.time()
-    print("=== [Benchmark 1] 2025 Nature Neuroscience TDP-43 KD 零样本 trans-RBP 归因与 APA 基准 ===", flush=True)
+    print("=== [Benchmark 1] 2025 Nature Neuroscience TDP-43 KD Zero-Shot Trans-RBP Attribution & APA Benchmark ===", flush=True)
     ckpt_r = torch.load(resolve_ckpt(ckpt_dir, "rbp100_foundation_backbone.pt"), map_location=device, weights_only=False)
     rbp_names = ckpt_r["rbps"]
     n_rbps = len(rbp_names)
@@ -102,7 +102,7 @@ def main():
             deltas.append(float(row["Delta_distal_PAS_usage"]))
     tb.close()
     N = len(seqs_up)
-    print(f"成功提取 {N:,} 对 2025 Nat Neurosci TDP-43 KD 真实 APA 偏移位点 ({time.time()-t0:.1f}s)", flush=True)
+    print(f"Extracted {N:,} 2025 Nat Neurosci TDP-43 KD APA shift site pairs ({time.time()-t0:.1f}s)", flush=True)
 
     @torch.no_grad()
     def batch_rbp_probs(seq_list, bs=512):
@@ -137,15 +137,15 @@ def main():
     auc_dir_hi = roc_auc_score(is_longer[hi_mask], tardbp_dist_minus_prox[hi_mask]) if hi_mask.sum() > 20 else auc_dir
     auc_site = roc_auc_score(np.concatenate([np.ones(N), np.zeros(N)]), np.concatenate([p_up[:, tardbp_idx], p_dn[:, tardbp_idx]]))
 
-    print(f"\n================ 2025 Nature Neuroscience TDP-43 KD 零样本盲测结果 ================", flush=True)
-    print(f"  盲测 126-RBP 因果归因排名 : TARDBP (TDP-43) = 第 #{tardbp_rank} / {n_rbps} 名!", flush=True)
+    print(f"\n================ 2025 Nature Neuroscience TDP-43 KD Zero-Shot Blind Results ================", flush=True)
+    print(f"  Blind 126-RBP causal attribution rank : TARDBP (TDP-43) = #{tardbp_rank} / {n_rbps}", flush=True)
     print(f"    TARDBP t-stat = {t_stats[tardbp_idx]:+.2f} (p = {p_vals[tardbp_idx]:.2e}) | mean ΔP(up-dn) = {mean_diff[tardbp_idx]:+.4f}", flush=True)
     for rk in range(5):
         j = abs_order[rk]
         print(f"      #{rk+1} {rbp_names[j]:10s}: t = {t_stats[j]:+7.2f}, ΔP = {mean_diff[j]:+.4f}", flush=True)
-    print(f"  TARDBP 区分 KD 偏移方向 (longer vs shorter): AUROC = {auc_dir:.4f} (|Δ|>=0.25: AUROC = {auc_dir_hi:.4f})", flush=True)
-    print(f"  TARDBP 区分受抑制 PAS vs 对照 PAS          : AUROC = {auc_site:.4f}", flush=True)
-    print(f"  TARDBP (Dist-Prox) vs 真实 ΔDistal PAU     : Spearman ρ = {r_delta:+.4f} (p = {p_delta:.2e})", flush=True)
+    print(f"  TARDBP KD shift direction (longer vs shorter): AUROC = {auc_dir:.4f} (|Δ|>=0.25: AUROC = {auc_dir_hi:.4f})", flush=True)
+    print(f"  TARDBP repressed PAS vs control PAS          : AUROC = {auc_site:.4f}", flush=True)
+    print(f"  TARDBP (Dist-Prox) vs experimental ΔDistal   : Spearman ρ = {r_delta:+.4f} (p = {p_delta:.2e})", flush=True)
 
     fig, axes = plt.subplots(1, 3, figsize=(16.5, 5.2), dpi=180)
     ax = axes[0]
@@ -186,7 +186,7 @@ def main():
     plt.tight_layout()
     fig_path = os.path.join(out_dir, "benchmark_2025_tdp43_trans_kd.png")
     plt.savefig(fig_path, bbox_inches="tight")
-    print(f">>> 2025 Nat Neurosci TDP-43 基准图已保存: {fig_path}", flush=True)
+    print(f">>> Saved 2025 Nat Neurosci TDP-43 benchmark figure: {fig_path}", flush=True)
 
 
 if __name__ == "__main__":

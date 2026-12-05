@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-Upgrade B (M3-GNN): 2D 原子分子图 GNN (GINE) + 链级 Transformer 化学修饰 ASO 编码器
+Upgrade B (M3-GNN): 2D Atomic Molecular Graph GNN (GINE) + Sequence-Level Transformer
+for Chemically Modified ASO Encoding
 ================================================================================
-彻底告别纯字母 ID 手工表格特征：
-  1. 用 RDKit 为每一种真实化学修饰核苷酸 (A/C/G/T x d/2'-OMe/2'-MOE/LNA/cEt/2'-F x PS/PO)
-     构建精确的 2D 原子-化学键分子图 (原子序数/度/电荷/杂化/芳香性/环结构 + 键型/共轭/环内键)；
-  2. 3 层纯 PyTorch GINE 消息传递神经网络直接从 2D 分子图学习原子级化学表征；
-  3. 3 层 Pre-LN 链级 Transformer 沿 5'->3' 建模翼区-间隙-混聚体化学交互；
-  4. 三项严格实测基准：
-     - [Test 1] ASOptimizer 官方 4,027 测试对 AUROC/Acc (纯 GNN vs LightGBM vs GNN+LightGBM 混合集成)
-     - [Test 2] Roche HIF1A (256 条真实 LNA 湿实验) 跨基因零样本 Spearman ρ
-     - [Test 3] Leave-LNA-Out 跨化学修饰零样本 (训练完全剔除 LNA，检验 2D 原子图对未见修饰的泛化力!)
+Moves beyond hand-crafted tabular letter-ID features:
+  1. Uses RDKit to build exact 2D atom-bond molecular graphs (atomic number/degree/charge/
+     hybridization/aromaticity/ring membership + bond type/conjugation/in-ring) for every
+     chemically modified nucleotide monomer (A/C/G/T x d/2'-OMe/2'-MOE/LNA/cEt/2'-F x PS/PO);
+  2. A 3-layer pure-PyTorch GINE message-passing neural network learns atomic-level chemical
+     representations directly from 2D molecular graphs;
+  3. A 3-layer Pre-LN sequence-level Transformer models 5'->3' wing-gap-mixmer chemical interactions;
+  4. Three rigorous empirical benchmarks:
+     - [Test 1] ASOptimizer official 4,027 test pairs AUROC/Acc (Pure GNN vs LightGBM vs GNN+LightGBM hybrid ensemble)
+     - [Test 2] Roche HIF1A (256 real LNA wet-lab ASOs) cross-gene zero-shot Spearman ρ
+     - [Test 3] Leave-LNA-Out cross-chemistry zero-shot (LNA completely excluded from training to evaluate 2D atomic graph generalization to unseen modifications!)
 """
 import os
 import pickle
@@ -56,20 +59,20 @@ for d in (CKPT_DIR, OUT_DIR, ASO_ROOT.parent):
     d.mkdir(parents=True, exist_ok=True)
 
 if not (ASO_ROOT / "dataset" / "experiments_with_smiles.csv").exists():
-    print("[0] 克隆 Spidercores/ASOptimizer ...", flush=True)
+    print("[0] Cloning Spidercores/ASOptimizer ...", flush=True)
     subprocess.run(["git", "clone", "--depth", "1", "https://github.com/Spidercores/ASOptimizer.git", str(ASO_ROOT)], check=True)
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 major_cc = torch.cuda.get_device_capability()[0] if torch.cuda.is_available() else 0
 AMP_DTYPE = torch.bfloat16 if major_cc >= 8 else torch.float16
 scaler = torch.amp.GradScaler("cuda", enabled=(AMP_DTYPE == torch.float16))
-print(f"=== [M3-GNN] 设备: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}), AMP={AMP_DTYPE} ===", flush=True)
+print(f"=== [M3-GNN] Device: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}), AMP={AMP_DTYPE} ===", flush=True)
 
 
 # =============================================================================
-# 1. 构建每种 (碱基 x 糖环化学修饰 x 磷酸骨架) 单体的精确 2D 原子分子图 (RDKit)
+# 1. Build exact 2D atomic molecular graphs for each (base x sugar modification x phosphate backbone) monomer (RDKit)
 # =============================================================================
-# 真实核碱基连接位点 SMILES 片段 (连在核糖 C1' 上)
+# Nucleobase SMILES fragments attached at ribose C1'
 BASE_FRAG = {
     "A": "n1cnc2c(N)ncnc21",                  # Adenine
     "G": "n1cnc2c(=O)[nH]c(N)nc21",           # Guanine
@@ -78,7 +81,7 @@ BASE_FRAG = {
     "U": "n1ccc(=O)[nH]c1=O",                 # Uracil
 }
 
-# 真实糖环 + 磷酸(硫代)骨架 SMILES 模板 ({B} 使用环号 1/2, 糖环统一使用环号 3/4 避免冲突; {P} 为 S 或 O)
+# Sugar ring + phosphorothioate/phosphodiester backbone SMILES templates ({B} uses ring indices 1/2, sugar uses 3/4 to avoid collisions; {P} is S or O)
 SUGAR_TEMPLATE = {
     "d": "{P}=P(O)(O)OC[C@H]3O[C@@H]({B})C[C@@H]3O",                     # 2'-deoxy DNA
     "O": "{P}=P(O)(O)OC[C@H]3O[C@@H]({B})[C@H](OC)[C@@H]3O",             # 2'-O-methyl (2'-OMe)
@@ -106,7 +109,7 @@ def mol_to_graph(smiles: str):
     mol = Chem.MolFromSmiles(smiles)
     assert mol is not None, f"Invalid SMILES: {smiles}"
     n_atoms = mol.GetNumAtoms()
-    # 节点特征 (15 维): 原子序数 one-hot(7) + degree/4 + formal_charge + hyb(4) + aromatic + in_ring
+    # Node features (15-dim): atomic number one-hot (7) + degree/4 + formal_charge + hyb (4) + aromatic + in_ring
     x = np.zeros((n_atoms, 15), dtype=np.float32)
     for i, a in enumerate(mol.GetAtoms()):
         z = a.GetAtomicNum()
@@ -130,7 +133,7 @@ def mol_to_graph(smiles: str):
     return x, np.array(src, dtype=np.int64), np.array(dst, dtype=np.int64), np.stack(eattr).astype(np.float32)
 
 
-# 预构建全部 (base, sugar, ps_flag) 单体的 2D 分子图大批量拼接图，一次性在 GPU 上跑 GINE!
+# Pre-build batched 2D molecular graphs for all (base, sugar, ps_flag) monomers to run GINE in a single GPU pass!
 MONOMER_KEYS = []
 for ps_f in (0, 1):
     for b_k in ("A", "C", "G", "T", "U"):
@@ -157,11 +160,11 @@ G_EDGE_D = torch.from_numpy(np.concatenate(edge_d_l, 0)).to(DEVICE)
 G_EDGE_F = torch.from_numpy(np.concatenate(edge_f_l, 0)).to(DEVICE)
 G_BATCH = torch.from_numpy(np.concatenate(batch_id_l, 0)).to(DEVICE)
 N_MONOMERS = len(MONOMER_KEYS)
-print(f"[1] 2D 原子分子图字典构建完成: {N_MONOMERS} 种真实化学修饰单体, 总原子节点={len(G_NODE_X):,}, 化学键边={len(G_EDGE_S):,}", flush=True)
+print(f"[1] 2D atomic molecular graph dictionary built: {N_MONOMERS} chemically modified monomers, total atom nodes={len(G_NODE_X):,}, bond edges={len(G_EDGE_S):,}", flush=True)
 
 
 # =============================================================================
-# 2. 纯 PyTorch 3 层 GINE 分子图编码器 + 链级 Transformer Pairwise 模型
+# 2. Pure-PyTorch 3-layer GINE molecular graph encoder + sequence-level Transformer pairwise model
 # =============================================================================
 class PureGINELayer(nn.Module):
     def __init__(self, d_model: int, edge_dim: int = 6):
@@ -210,7 +213,7 @@ class MolGraphASORanker(nn.Module):
         h = F.gelu(self.node_in(G_NODE_X))
         for layer in self.gnn_layers:
             h = layer(h, G_EDGE_S, G_EDGE_D, G_EDGE_F)
-        # 按单体做 Mean + Max 图池化
+        # Mean + Max graph pooling per monomer
         d = h.size(-1)
         m_sum = torch.zeros((N_MONOMERS, d), device=h.device, dtype=h.dtype)
         m_cnt = torch.zeros((N_MONOMERS, 1), device=h.device, dtype=h.dtype)
@@ -230,7 +233,7 @@ class MolGraphASORanker(nn.Module):
         mean_p = (h * valid).sum(1) / valid.sum(1).clamp_min(1.0)
         h_masked = h.masked_fill(mask.unsqueeze(-1), -1e4)
         max_p = h_masked.max(1).values
-        # 5' + 3' 端交互表征
+        # 5' + 3' terminus interaction representation
         end_p = 0.5 * (h[:, 0, :] + h[torch.arange(h.size(0), device=h.device), valid.sum(1).squeeze(-1).long().clamp_min(1) - 1, :])
         p_f = self.phys_proj(phys)
         return self.aso_norm(torch.cat([mean_p, max_p, end_p, p_f], dim=-1))
@@ -239,7 +242,7 @@ class MolGraphASORanker(nn.Module):
         tbl = self.compute_monomer_table()
         z1 = self.encode_aso(m1, mk1, p1, tbl)
         z2 = self.encode_aso(m2, mk2, p2, tbl)
-        # 严格反对称打分: logit(1>2) = head([z1-z2, z1+z2]) - head([z2-z1, z1+z2]) + (s1 - s2)
+        # Strictly antisymmetric scoring: logit(1>2) = head([z1-z2, z1+z2]) - head([z2-z1, z1+z2]) + (s1 - s2)
         d12 = self.pair_head(torch.cat([z1 - z2, z1 + z2], dim=-1)).squeeze(-1)
         d21 = self.pair_head(torch.cat([z2 - z1, z1 + z2], dim=-1)).squeeze(-1)
         s1 = self.scalar_head(z1).squeeze(-1)
@@ -254,7 +257,7 @@ class MolGraphASORanker(nn.Module):
 
 
 # =============================================================================
-# 3. 加载 ASOptimizer 36,890 条真实湿实验 ASO 与 Roche HIF1A 零样本集
+# 3. Load 36,890 ASOptimizer wet-lab ASOs and Roche HIF1A zero-shot benchmark
 # =============================================================================
 t0 = time.time()
 ds_dir = ASO_ROOT / "dataset"
@@ -268,7 +271,7 @@ for i, v in enumerate(df_exp["ISIS_int"].values):
     if v not in isis_to_idx:
         isis_to_idx[v] = i
 
-# 计算 ViennaRNA ΔG_self (仅唯一序列, ~2s)
+# Compute ViennaRNA ΔG_self (unique sequences only, ~2s)
 uniq_s = list(set(df_exp["Sequence"].dropna().astype(str).str.strip().str.upper()))
 dg_map = {}
 for sq in uniq_s:
@@ -327,7 +330,7 @@ def parse_pairs(df_p):
 
 fi_tr, bi_tr, y_tr = parse_pairs(df_tr)
 fi_te, bi_te, y_te = parse_pairs(df_te)
-print(f"[2] ASOptimizer 加载完成: Train={len(y_tr):,} 对 | Official Test={len(y_te):,} 对 ({time.time()-t0:.1f}s)", flush=True)
+print(f"[2] ASOptimizer loaded: Train={len(y_tr):,} pairs | Official Test={len(y_te):,} pairs ({time.time()-t0:.1f}s)", flush=True)
 
 
 class PairDS(Dataset):
@@ -383,21 +386,21 @@ def train_gnn(fi_t, bi_t, y_t, fi_v, bi_v, y_v, epochs: int = 12, tag: str = "Fu
 
 
 # =============================================================================
-# 4. 运行三项核心评测：Full Official / Roche HIF1A ZS / Leave-LNA-Out 跨化学零样本
+# 4. Run three core evaluations: Full Official / Roche HIF1A ZS / Leave-LNA-Out cross-chemistry zero-shot
 # =============================================================================
-print("\n=== [Test 1] 训练全量 2D 原子分子图 GNN (M3-GNN) 并评测 ASOptimizer 官方 4,027 测试对 ===", flush=True)
+print("\n=== [Test 1] Training full 2D atomic molecular graph GNN (M3-GNN) and evaluating on 4,027 official ASOptimizer test pairs ===", flush=True)
 net_full, st_full, auc_gnn, p_gnn = train_gnn(fi_tr, bi_tr, y_tr, fi_te, bi_te, y_te, epochs=12, tag="M3-GNN Full")
 acc_gnn = float(accuracy_score(y_te, (p_gnn >= 0.5).astype(int)))
 gnn_ckpt = CKPT_DIR / "m3_molgraph_gnn.pt"
 torch.save({"model": st_full, "monomer_keys": MONOMER_KEYS, "official_test_auroc": auc_gnn, "official_test_acc": acc_gnn}, gnn_ckpt)
 
-# 与固化的 LightGBM 做混合集成 (GNN + LightGBM)
+# Hybrid ensemble with exported LightGBM checkpoint (GNN + LightGBM)
 auc_ens, auc_lgb = auc_gnn, float("nan")
 lgb_pkl = CKPT_DIR / "milestone1_v3_lgbm.pkl"
 if lgb_pkl.exists():
     with open(lgb_pkl, "rb") as f:
         lb = pickle.load(f)
-    # 用同一组官方测试对算 LightGBM 预测并与 GNN 融合
+    # Compute LightGBM predictions on the same official test pairs and blend with GNN
     cv = lb["chem_vocab"]; bv = lb["base_vocab"]; tb_m = lb["tm_bonus"]; ml = int(lb["max_len"])
     def feat_105(idx_arr):
         rows = []
@@ -439,13 +442,13 @@ if lgb_pkl.exists():
     auc_lgb = float(roc_auc_score(y_te, p_lgb))
     p_ens = 0.55 * p_gnn + 0.45 * p_lgb
     auc_ens = float(roc_auc_score(y_te, p_ens))
-    print(f"  [Hybrid 对比] Pure M3-GNN={auc_gnn:.4f} | LightGBM={auc_lgb:.4f} | GNN+LightGBM Ensemble={auc_ens:.4f}!", flush=True)
+    print(f"  [Hybrid Comparison] Pure M3-GNN={auc_gnn:.4f} | LightGBM={auc_lgb:.4f} | GNN+LightGBM Ensemble={auc_ens:.4f}!", flush=True)
 
-# Test 2: Roche HIF1A 256 条真实 LNA 零样本测试
+# Test 2: Roche HIF1A 256 real LNA zero-shot benchmark
 hif_rho, hif_p = float("nan"), float("nan")
 hif_csv = ds_dir / "roche_hif1a.csv"
 if not hif_csv.exists():
-    # 查找 ASOptimizer 目录下包含 hif1a 的 csv
+    # Search for CSV files containing hif1a under the ASOptimizer directory
     cands = list(ASO_ROOT.rglob("*hif1a*.csv")) + list(ASO_ROOT.rglob("*HIF1A*.csv"))
     if cands: hif_csv = cands[0]
 if hif_csv.exists():
@@ -470,20 +473,20 @@ if hif_csv.exists():
                     torch.from_numpy(np.stack(ph_l)).to(DEVICE),
                 ).cpu().numpy()
             hif_rho, hif_p = spearmanr(sc_h, yh_l)
-            print(f"\n=== [Test 2] Roche HIF1A LNA 零样本验证 (n={len(yh_l)}) ===", flush=True)
+            print(f"\n=== [Test 2] Roche HIF1A LNA zero-shot validation (n={len(yh_l)}) ===", flush=True)
             print(f"  M3-GNN Zero-Shot Spearman ρ = {hif_rho:+.4f} (p = {hif_p:.2e})", flush=True)
 
-# Test 3: Leave-LNA-Out 跨化学修饰零样本 (训练完全屏蔽任何含 LNA 的 ASO，测试全部含 LNA 的测试对!)
-print("\n=== [Test 3] Leave-LNA-Out 跨化学修饰零样本实验 (验证 2D 原子图对未见化学修饰的泛化力) ===", flush=True)
+# Test 3: Leave-LNA-Out cross-chemistry zero-shot (exclude all LNA ASOs from training, evaluate on all LNA-containing test pairs!)
+print("\n=== [Test 3] Leave-LNA-Out cross-chemistry zero-shot experiment (evaluating 2D atomic graph generalization to unseen modifications) ===", flush=True)
 tr_nolna = (~has_lna[fi_tr]) & (~has_lna[bi_tr])
 te_lna = has_lna[fi_te] | has_lna[bi_te]
 auc_loco = float("nan")
 if tr_nolna.sum() > 5000 and te_lna.sum() >= 30:
-    print(f"  训练集 (0% LNA): {tr_nolna.sum():,} 对 | 测试集 (100% 含 LNA): {te_lna.sum():,} 对", flush=True)
+    print(f"  Train set (0% LNA): {tr_nolna.sum():,} pairs | Test set (100% LNA-containing): {te_lna.sum():,} pairs", flush=True)
     _, _, auc_loco, _ = train_gnn(fi_tr[tr_nolna], bi_tr[tr_nolna], y_tr[tr_nolna], fi_te[te_lna], bi_te[te_lna], y_te[te_lna], epochs=10, tag="Leave-LNA-Out")
-    print(f"  >>> M3-GNN 零样本泛化至未见化学修饰 LNA: AUROC = {auc_loco:.4f} (随机猜测=0.5000)!", flush=True)
+    print(f"  >>> M3-GNN zero-shot generalization to unseen LNA chemistry: AUROC = {auc_loco:.4f} (random baseline=0.5000)!", flush=True)
 
-# 绘图汇总
+# Summary plot
 fig, axes = plt.subplots(1, 2, figsize=(13.2, 5.0), dpi=180)
 ax = axes[0]
 lbls = ["Prev Neural\n(Seq Only)", "Prev RDKit\nMLP", "M3-GNN\n(2D Atomic GINE)", "LightGBM\n(105-dim)", "Hybrid\n(GNN+LightGBM)"]
@@ -511,5 +514,5 @@ plt.suptitle("Upgrade B (M3-GNN): Pure-PyTorch 2D Atomic Molecular Graph GINE + 
 plt.tight_layout()
 fig_p = OUT_DIR / "v3_molgraph_gnn_report.png"
 plt.savefig(fig_p, bbox_inches="tight")
-print(f"\n>>> M3-GNN 权重已保存: {gnn_ckpt} ({gnn_ckpt.stat().st_size/1e6:.2f} MB)", flush=True)
-print(f">>> M3-GNN 报告图已保存: {fig_p}", flush=True)
+print(f"\n>>> M3-GNN checkpoint saved: {gnn_ckpt} ({gnn_ckpt.stat().st_size/1e6:.2f} MB)", flush=True)
+print(f">>> M3-GNN report figure saved: {fig_p}", flush=True)

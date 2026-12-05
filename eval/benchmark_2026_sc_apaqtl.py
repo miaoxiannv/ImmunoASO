@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Benchmark 2: 2026 Nature Genetics (PMC13754597) 单细胞 3'aQTL 零样本变异效应基准
+Benchmark 2: 2026 Nature Genetics (PMC13754597) Single-Cell 3'aQTL Zero-Shot Variant Effect Benchmark
 """
 import argparse
 import bisect
@@ -54,7 +54,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     t0 = time.time()
-    print("=== [Benchmark 2] 2026 Nature Genetics 单细胞 3'aQTL 零样本变异效应基准 ===", flush=True)
+    print("=== [Benchmark 2] 2026 Nature Genetics Single-Cell 3'aQTL Zero-Shot Variant Effect Benchmark ===", flush=True)
     ckpt_r = torch.load(resolve_ckpt(ckpt_dir, "rbp100_foundation_backbone.pt"), map_location=device, weights_only=False)
     rbp_names = ckpt_r["rbps"]
     n_rbps = len(rbp_names)
@@ -134,7 +134,7 @@ def main():
         is_distal = (hit_idx == len(cluster) - 1)
         matched.append((row["SNP"], row["gene"], row["celltype"], ch, sd, snp_pos, ref_b, alt_b, slope * eff_sign, hit_idx, is_distal, cluster))
 
-    print(f"成功将 {len(matched)} 条 2026 Nat Genet 顺式 3'aQTL Lead SNP 精确锚定至 hg38 串联 PAS 窗口 ({time.time()-t0:.1f}s)", flush=True)
+    print(f"Anchored {len(matched)} 2026 Nat Genet cis 3'aQTL lead SNPs to hg38 tandem PAS windows ({time.time()-t0:.1f}s)", flush=True)
 
     @torch.no_grad()
     def score_locus(seqs, coords_list):
@@ -205,12 +205,12 @@ def main():
     p_binom = binomtest(best_sign, max(len(sub), 1), 0.5).pvalue if len(sub) > 0 else 1.0
     sign_flip = -1.0 if sign_neg > sign_pos else 1.0
 
-    print(f"\n================ 2026 Nature Genetics sc-3'aQTL 零样本结果 ================", flush=True)
-    print(f"  顺式锚定评估变异总数          : n = {len(df_res)} (有效预测变异 |ΔPAU|>=0.01: n = {len(sub)})", flush=True)
-    print(f"  方向一致率 (|ΔPAU|>=0.01)     : {best_sign}/{len(sub)} = {sign_acc*100:.1f}% (Binomial p = {p_binom:.2e})", flush=True)
-    print(f"  全集 Spearman |ρ|             : {abs(rho_all):.4f} (p = {p_all:.2e})", flush=True)
-    print(f"  有效变异集 Spearman |ρ|       : {abs(rho_sub):.4f} (p = {p_sub:.2e})", flush=True)
-    print(f"  Top 被 SNP 破坏的 RBP 分布    : {df_res['top_disrupted_rbp'].value_counts().head(8).to_dict()}", flush=True)
+    print(f"\n================ 2026 Nature Genetics sc-3'aQTL Zero-Shot Results ================", flush=True)
+    print(f"  Cis-anchored evaluated variants : n = {len(df_res)} (active predictions |ΔPAU|>=0.01: n = {len(sub)})", flush=True)
+    print(f"  Sign concordance (|ΔPAU|>=0.01) : {best_sign}/{len(sub)} = {sign_acc*100:.1f}% (Binomial p = {p_binom:.2e})", flush=True)
+    print(f"  Full-set Spearman |ρ|           : {abs(rho_all):.4f} (p = {p_all:.2e})", flush=True)
+    print(f"  Active-set Spearman |ρ|         : {abs(rho_sub):.4f} (p = {p_sub:.2e})", flush=True)
+    print(f"  Top SNP-disrupted RBPs          : {df_res['top_disrupted_rbp'].value_counts().head(8).to_dict()}", flush=True)
 
     fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.0), dpi=180)
     ax = axes[0]
@@ -240,7 +240,7 @@ def main():
     plt.tight_layout()
     fig_path = os.path.join(out_dir, "benchmark_2026_sc_apaqtl.png")
     plt.savefig(fig_path, bbox_inches="tight")
-    print(f">>> 2026 Nat Genet 3'aQTL 基准图已保存: {fig_path}", flush=True)
+    print(f">>> Saved 2026 Nat Genet 3'aQTL benchmark figure: {fig_path}", flush=True)
 
 
 if __name__ == "__main__":

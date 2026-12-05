@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-Milestone 1 (100% 真实湿实验数据 + RDKit 真实 SMILES 分子图特征):
-在 Spidercores/ASOptimizer (NAR 2025 / MTNA 2024) 真实湿实验化学修饰数据集上：
-  1. 首先自动核验 train_set_id.csv 中 labels 与 Inhibition(%) 的精确方向定义（彻底解决符号坑！）
-  2. 用 RDKit 从真实全长 ASO SMILES 分子式提取 1024-bit Morgan (ECFP4) 分子指纹 +
-     关键成药理化描述符 (MW, LogP, TPSA, HBD, HBA, RotBonds, RingCount) — 真实编码 LNA/cEt/MOE/5-mC/PS 原子拓扑！
-  3. 融合【序列+化学修饰 Transformer】+【RDKit 真实分子指纹 MLP】，采用
-     「Pairwise Bradley-Terry 排序损失 + 直接 Inhibition(%) 辅助回归损失」双监督训练！
-  4. 严格评估：
-     - ASOptimizer 官方 Test Set (4,027 真实湿实验配对): Pairwise AUROC & Accuracy
-     - 独立外部基准 Roche HIF1A (256 种真实 LNA 变体): Spearman ρ & Pearson r
+Milestone 1 (100% Real Wet-Lab Data + RDKit SMILES Molecular Graph Features):
+Trained on the Spidercores/ASOptimizer (NAR 2025 / MTNA 2024) wet-lab chemical modification dataset:
+  1. Automatically verify the exact directionality between `labels` in train_set_id.csv and Inhibition(%)
+     to avoid sign-flip pitfalls.
+  2. Extract 1024-bit Morgan (ECFP4) count fingerprints + physicochemical descriptors
+     (MW, LogP, TPSA, HBD, HBA, RingCount) from full-length ASO SMILES via RDKit to encode
+     LNA/cEt/MOE/5-mC/PS atomic topology.
+  3. Fuse a [Sequence + Chemical Modification Transformer] with an [RDKit Molecular Fingerprint MLP],
+     jointly supervised by Pairwise Bradley-Terry ranking loss + auxiliary Inhibition(%) regression loss.
+  4. Strict evaluation:
+     - ASOptimizer Official Test Set (4,027 wet-lab pairs): Pairwise AUROC & Accuracy
+     - External benchmark Roche HIF1A (256 LNA variants): Spearman ρ & Pearson r
 """
 import math
 import multiprocessing as mp
@@ -41,10 +43,10 @@ ASO_DIR = "/content/immuno_apa_design/external/ASOptimizer/dataset"
 OUT_DIR = "/content/immuno_apa_design/runs/milestone1_rdkit_asopt"
 os.makedirs(OUT_DIR, exist_ok=True)
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0)}) | RDKit 就绪 ===", flush=True)
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0)}) | RDKit ready ===", flush=True)
 
 # =============================================================================
-# 1. 加载真实湿实验表并核验 labels 方向定义
+# 1. Load wet-lab experiment tables and verify pairwise label directionality
 # =============================================================================
 df_exp = pd.read_csv(os.path.join(ASO_DIR, "experiments_with_smiles.csv"), low_memory=False)
 df_tr = pd.read_csv(os.path.join(ASO_DIR, "train_set_id.csv"))
@@ -56,7 +58,7 @@ df_hif = df_hif.merge(df_hif_smi[["ISIS", "smiles"]], on="ISIS", how="left")
 isis_to_idx = {int(v): i for i, v in enumerate(pd.to_numeric(df_exp["ISIS"], errors="coerce").fillna(-1).astype(int))}
 inhib_exp = pd.to_numeric(df_exp["Inhibition(%)"], errors="coerce").fillna(np.nan).values
 
-# 自动核验 labels=1 究竟代表 front > back 还是 back > front！
+# Automatically verify whether labels=1 denotes front > back or back > front
 agree_f_gt_b, total_chk = 0, 0
 for f, b, y in zip(df_tr["front_id"].head(500), df_tr["back_id"].head(500), df_tr["labels"].head(500)):
     fi, bi = isis_to_idx.get(int(f), -1), isis_to_idx.get(int(b), -1)
@@ -68,11 +70,11 @@ for f, b, y in zip(df_tr["front_id"].head(500), df_tr["back_id"].head(500), df_t
 
 label_ratio = agree_f_gt_b / max(total_chk, 1)
 FLIP_SIGN = label_ratio < 0.5
-print(f"配对标签方向核验: (labels>0) == (front_inhib > back_inhib) 一致率 = {label_ratio:.1%} "
-      f"-> {'需要翻转符号 (原标签为 back>front)!' if FLIP_SIGN else '正向 (front>back)'}", flush=True)
+print(f"Pairwise label direction check: (labels>0) == (front_inhib > back_inhib) agreement = {label_ratio:.1%} "
+      f"-> {'sign flip required (original labels denote back>front)!' if FLIP_SIGN else 'forward (front>back)'}", flush=True)
 
 # =============================================================================
-# 2. 提取真实 SMILES 的 RDKit Morgan (ECFP4) 分子指纹 + 理化描述符 (带缓存)
+# 2. Extract RDKit Morgan (ECFP4) fingerprints + physicochemical descriptors from SMILES (cached)
 # =============================================================================
 FP_BITS = 1024
 CACHE_FP = os.path.join(OUT_DIR, "asopt_rdkit_fps.npz")
@@ -86,7 +88,7 @@ def smiles_to_vec(smi: str):
     if mol is None:
         return np.zeros(FP_BITS + 6, dtype=np.float32)
     fp = morgan_gen.GetCountFingerprintAsNumPy(mol).astype(np.float32)
-    fp = np.log1p(fp)  # Count Morgan 对多聚寡核苷酸极其关键（能区分 3 个 LNA vs 6 个 LNA！）
+    fp = np.log1p(fp)  # Count Morgan is crucial for polymeric oligos (distinguishes e.g. 3 vs. 6 LNA units)
     desc = np.array([
         Descriptors.MolWt(mol) / 6000.0,
         Descriptors.MolLogP(mol) / 10.0,
@@ -101,24 +103,24 @@ def smiles_to_vec(smi: str):
 if os.path.exists(CACHE_FP):
     c_d = np.load(CACHE_FP)
     FP_exp, FP_hif = c_d["FP_exp"], c_d["FP_hif"]
-    print(f"[缓存] 加载 RDKit Count-Morgan 分子指纹: exp={FP_exp.shape}, hif={FP_hif.shape}", flush=True)
+    print(f"[Cache] Loaded RDKit Count-Morgan fingerprints: exp={FP_exp.shape}, hif={FP_hif.shape}", flush=True)
 else:
     t_rd = time.time()
-    # 对唯一 SMILES 去重解析，提速 5-10 倍！
+    # Deduplicate unique SMILES before parsing for a 5-10x speedup
     uniq_smis = list(set(df_exp["Smiles"].dropna().astype(str)).union(set(df_hif["smiles"].dropna().astype(str))))
-    print(f"正在用 RDKit 解析 {len(uniq_smis):,} 条唯一真实 ASO SMILES (Count-Morgan + 理化描述符)...", flush=True)
+    print(f"Parsing {len(uniq_smis):,} unique ASO SMILES with RDKit (Count-Morgan + physicochemical descriptors)...", flush=True)
     smi_cache = {}
     for k_i, sm in enumerate(uniq_smis):
         smi_cache[sm] = smiles_to_vec(sm)
         if (k_i + 1) % 3000 == 0:
-            print(f"  已解析 {k_i+1:,}/{len(uniq_smis):,} ({time.time()-t_rd:.1f}s)", flush=True)
+            print(f"  Parsed {k_i+1:,}/{len(uniq_smis):,} ({time.time()-t_rd:.1f}s)", flush=True)
     FP_exp = np.stack([smi_cache.get(str(s), np.zeros(FP_BITS + 6, np.float32)) for s in df_exp["Smiles"]]).astype(np.float32)
     FP_hif = np.stack([smi_cache.get(str(s), np.zeros(FP_BITS + 6, np.float32)) for s in df_hif["smiles"]]).astype(np.float32)
     np.savez_compressed(CACHE_FP, FP_exp=FP_exp, FP_hif=FP_hif)
-    print(f"RDKit 分子指纹解析并缓存完成 ({time.time()-t_rd:.1f}s)", flush=True)
+    print(f"RDKit fingerprint extraction and caching completed ({time.time()-t_rd:.1f}s)", flush=True)
 
 
-# 编码序列 + 化学修饰模式
+# Encode sequence + chemical modification pattern
 BASE_VOCAB = {"A": 1, "C": 2, "G": 3, "T": 4, "U": 4}
 all_chem_chars = sorted(set("".join(df_exp["Chemical_Pattern"].dropna().astype(str)) +
                             "".join(df_hif["Chemical_Pattern"].dropna().astype(str))))
@@ -181,7 +183,7 @@ class MultiModalPairDataset(Dataset):
 
 
 # =============================================================================
-# 3. 多模态化学排序器：Sequence+Chem Transformer + RDKit Count-Morgan 分子分支
+# 3. Multimodal chemical ranker: Sequence+Chem Transformer + RDKit Count-Morgan branch
 # =============================================================================
 class MultiModalChemASO(nn.Module):
     def __init__(self, n_chem: int, fp_dim: int = FP_BITS + 6, d_model: int = 128):
@@ -193,7 +195,7 @@ class MultiModalChemASO(nn.Module):
         enc = nn.TransformerEncoderLayer(d_model, 4, d_model * 2, 0.15, activation="gelu", batch_first=True)
         self.transformer = nn.TransformerEncoder(enc, num_layers=3)
 
-        # RDKit 真实 SMILES 分子指纹 + 理化描述符编码分支
+        # RDKit SMILES molecular fingerprint + physicochemical descriptor branch
         self.mol_branch = nn.Sequential(
             nn.LayerNorm(fp_dim),
             nn.Linear(fp_dim, 256),
@@ -202,7 +204,7 @@ class MultiModalChemASO(nn.Module):
             nn.Linear(256, 128),
             nn.GELU(),
         )
-        # 融合头：同时输出排序 logit 与直接抑制率预测
+        # Fusion head: jointly outputs ranking logit and direct inhibition prediction
         fus_dim = d_model * 2 + 128 + 4
         self.fusion = nn.Sequential(nn.LayerNorm(fus_dim), nn.Linear(fus_dim, 128), nn.GELU(), nn.Dropout(0.15))
         self.rank_head = nn.Linear(128, 1)
@@ -260,7 +262,7 @@ def eval_hif1a():
     return float(spearmanr(sc, yt).statistic), float(spearmanr(rg, yt).statistic), sc, rg, yt
 
 
-print("\n=== [1] 训练 RDKit 真实分子图 + 序列多模态 ASO 化学模型 ===", flush=True)
+print("\n=== [1] Training RDKit Molecular Graph + Sequence Multimodal ASO Chemistry Model ===", flush=True)
 t0 = time.time()
 best_auc, best_st = -1.0, None
 h_auc, h_hif = [], []
@@ -274,7 +276,7 @@ for ep in range(1, EPOCHS + 1):
             sf, rf = model.encode_one(bf, cf, mf, gf, fpf)
             sb, rb = model.encode_one(bb, cb, mb, gb, fpb)
             loss_pair = F.binary_cross_entropy_with_logits(sf - sb, y)
-            # 辅助直接抑制率回归监督（拉齐绝对效价尺度，避免跨靶标漂移！）
+            # Auxiliary direct inhibition regression loss (anchors absolute potency scale and prevents cross-target drift)
             loss_reg = ((F.mse_loss(rf, yf, reduction="none") * vf).sum() +
                         (F.mse_loss(rb, yb, reduction="none") * vb).sum()) / (vf.sum() + vb.sum() + 1e-6)
             loss = loss_pair + 2.0 * loss_reg
@@ -291,19 +293,19 @@ for ep in range(1, EPOCHS + 1):
         best_auc = auc
         best_st = {k: v.cpu().clone() for k, v in model.state_dict().items()}
     if ep in (1, 6, 12, EPOCHS):
-        print(f"  Epoch {ep:2d}/{EPOCHS} | 官方 Test(4,027对) AUROC={auc:.4f} Acc={acc:.3f} | "
-              f"独立 HIF1A(256 LNA) Rank ρ={r_rk:+.4f} Reg ρ={r_rg:+.4f}", flush=True)
+        print(f"  Epoch {ep:2d}/{EPOCHS} | Official Test (4,027 pairs) AUROC={auc:.4f} Acc={acc:.3f} | "
+              f"External HIF1A (256 LNA) Rank ρ={r_rk:+.4f} Reg ρ={r_rg:+.4f}", flush=True)
 
 model.load_state_dict({k: v.to(DEVICE) for k, v in best_st.items()})
 te_auc, te_acc = eval_test()
 r_rk, r_rg, sc_hif, rg_hif, yt_hif = eval_hif1a()
 torch.save({"model": model.state_dict(), "chem_vocab": CHEM_VOCAB}, os.path.join(OUT_DIR, "milestone1_rdkit_asopt.pt"))
 
-print(f"\n>>> [Milestone 1 完成 ({time.time()-t0:.1f}s)]:", flush=True)
-print(f"    ASOptimizer 官方 Test (4,027 对): AUROC = {te_auc:.4f} | Acc = {te_acc:.1%} (此前无 RDKit = 0.7557)", flush=True)
-print(f"    独立 Roche HIF1A (256 LNA 变体):  Rank Spearman ρ = {r_rk:+.4f} | Reg Spearman ρ = {r_rg:+.4f}", flush=True)
+print(f"\n>>> [Milestone 1 Completed ({time.time()-t0:.1f}s)]:", flush=True)
+print(f"    ASOptimizer Official Test (4,027 pairs): AUROC = {te_auc:.4f} | Acc = {te_acc:.1%} (prior without RDKit = 0.7557)", flush=True)
+print(f"    External Roche HIF1A (256 LNA variants): Rank Spearman ρ = {r_rk:+.4f} | Reg Spearman ρ = {r_rg:+.4f}", flush=True)
 
-# 绘图
+# Plot report figure
 fig, axes = plt.subplots(1, 2, figsize=(12, 4.7), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
@@ -328,4 +330,4 @@ ax.grid(alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "milestone1_rdkit_report.png")
 plt.savefig(fig_p, dpi=180)
-print(f">>> 报告图已保存: {fig_p}", flush=True)
+print(f">>> Report figure saved: {fig_p}", flush=True)

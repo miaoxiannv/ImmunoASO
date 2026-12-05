@@ -2,13 +2,13 @@
 """
 Upgrade A: v3.5 RNA-FM (100M, native 1,024-nt) + 126-RBP Mechanistic Gene-Level APA
 ===================================================================================
-严格同口径对比 Phase 2 全基因组基准 (100% 公开数据, 零泄露, TPM>=0.5):
-  - Human chr1-22 全基因组 4-Fold 染色体交叉验证 (6,362 串联位点 / 20,147 PAS)
-  - Whole-Mouse mm10 chr1-19 全小鼠常染色体零样本测试 (6,304 串联位点 / 18,909 PAS)
-  - 消融对照:
-      1) RNA-FM (100M) Only (无 126-RBP / 无局部 CNN, Fold 0)
+Apples-to-apples comparison on the Phase 2 whole-genome benchmark (100% public data, zero leakage, TPM>=0.5):
+  - Human chr1-22 whole-genome 4-Fold chromosome cross-validation (6,362 tandem loci / 20,147 PAS)
+  - Whole-Mouse mm10 chr1-19 autosomal zero-shot test (6,304 tandem loci / 18,909 PAS)
+  - Ablation comparisons:
+      1) RNA-FM (100M) Only (no 126-RBP / no local CNN, Fold 0)
       2) v3.5 Full: RNA-FM (100M, 5-Zone Multi-Scale) + 1,024-nt Dilated CNN + 126-RBP (4-Fold OOF + Ensemble)
-  - 与 Phase 2 历史基线 (Seq-Only 256nt / v2.0 256nt+126RBP / v3.0 1024nt+126RBP) 直接同表对比!
+  - Direct comparison against Phase 2 baselines (Seq-Only 256nt / v2.0 256nt+126RBP / v3.0 1024nt+126RBP).
 """
 import gzip
 import json
@@ -85,14 +85,14 @@ print(f"=== [Upgrade A: v3.5 RNA-FM 100M + 126-RBP] GPU={torch.cuda.get_device_n
 
 def ensure_file(dst: Path, urls, min_bytes: int = 100000):
     if dst.exists() and dst.stat().st_size >= min_bytes:
-        print(f"  [已就绪] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
+        print(f"  [ready] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
         return
     for u in urls:
-        print(f"  [下载] {dst.name} <- {u}", flush=True)
+        print(f"  [download] {dst.name} <- {u}", flush=True)
         r = subprocess.run(["wget", "-q", "--tries=2", "--timeout=45", "-O", str(dst), u])
         if r.returncode == 0 and dst.exists() and dst.stat().st_size >= min_bytes:
             return
-    raise RuntimeError(f"无法下载 {dst}")
+    raise RuntimeError(f"Failed to download {dst}")
 
 
 hg_2bit = DATA_DIR / "hg38.2bit"
@@ -191,7 +191,7 @@ def build_tandem_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set):
 
 
 t0 = time.time()
-print("\n=== [1] 构建全人类 (chr1-22) 与全小鼠 (mm10 chr1-19) 统一口径数据集 ===", flush=True)
+print("\n=== [1] Building Human (chr1-22) and Whole-Mouse (mm10 chr1-19) unified-protocol datasets ===", flush=True)
 hu_X, hu_seqs, hu_G, hu_Y, hu_lens, hu_meta = build_tandem_loci(hu_bed, hg_2bit, ALL_HUMAN_CHROMS)
 mm_X, mm_seqs, mm_G, mm_Y, mm_lens, mm_meta = build_tandem_loci(mm_bed, mm_2bit, ALL_MOUSE_CHROMS)
 print(f"  Human chr1-22 : {len(hu_lens):,} loci ({len(hu_X):,} PAS)", flush=True)
@@ -199,13 +199,13 @@ print(f"  Mouse chr1-19 : {len(mm_lens):,} loci ({len(mm_X):,} PAS) ({time.time(
 
 
 # =============================================================================
-# [2] 加载 RNA-FM (100M, native 1,024-nt) 并提取 5-Zone 多尺度结构/进化表征
+# [2] Load RNA-FM (100M, native 1,024-nt) and extract 5-Zone multi-scale structure/evolution features
 # =============================================================================
-print("\n=== [2] 加载预训练 RNA 语言模型 RNA-FM (100M, 12-Layer Transformer) ===", flush=True)
+print("\n=== [2] Loading pretrained RNA language model RNA-FM (100M, 12-Layer Transformer) ===", flush=True)
 
 
 def load_rnafm_backend():
-    # 首选官方 rna-fm 包 (极简 ESM 架构, 零 transformers 版本冲突)
+    # Prefer official rna-fm package (lightweight ESM architecture, avoids transformers version conflicts)
     try:
         import fm
     except ImportError:
@@ -215,7 +215,7 @@ def load_rnafm_backend():
         model, alphabet = fm.pretrained.rna_fm_t12()
         model = model.to(DEVICE).eval()
         bc = alphabet.get_batch_converter()
-        print(f"  [RNA-FM] 已加载官方 fm.pretrained.rna_fm_t12() ({sum(p.numel() for p in model.parameters())/1e6:.1f}M params)", flush=True)
+        print(f"  [RNA-FM] Loaded official fm.pretrained.rna_fm_t12() ({sum(p.numel() for p in model.parameters())/1e6:.1f}M params)", flush=True)
         return "fm", model, bc
     except Exception as e1:
         print(f"  [warn] official rna-fm failed ({e1}), trying multimolecule/rnafm ...", flush=True)
@@ -223,7 +223,7 @@ def load_rnafm_backend():
         from multimolecule import RnaTokenizer, RnaFmModel
         tok = RnaTokenizer.from_pretrained("multimolecule/rnafm")
         model = RnaFmModel.from_pretrained("multimolecule/rnafm").to(DEVICE).eval()
-        print(f"  [RNA-FM] 已加载 multimolecule/rnafm ({sum(p.numel() for p in model.parameters())/1e6:.1f}M params)", flush=True)
+        print(f"  [RNA-FM] Loaded multimolecule/rnafm ({sum(p.numel() for p in model.parameters())/1e6:.1f}M params)", flush=True)
         return "hf", model, tok
 
 
@@ -247,10 +247,10 @@ def extract_rnafm_features(seqs_list, tag: str, cache_path: Path):
     if cache_path.exists():
         arr = np.load(cache_path)
         if len(arr) == len(seqs_list):
-            print(f"  [RNA-FM 缓存命中] {tag}: {arr.shape}", flush=True)
+            print(f"  [RNA-FM cache hit] {tag}: {arr.shape}", flush=True)
             return arr
     t1 = time.time()
-    # RNA-FM 支持 1022 nt + <cls> + <eos> = 1024 tokens (中心裁剪左右各 1 nt, 保持 PAS 绝对居中)
+    # RNA-FM supports 1022 nt + <cls> + <eos> = 1024 tokens (trim 1 nt from each end to keep PAS centered)
     bs = 64 if major_cc >= 8 else 24
     feats = np.empty((len(seqs_list), 3200), dtype=np.float16)
     for st in range(0, len(seqs_list), bs):
@@ -284,12 +284,12 @@ def extract_rnafm_features(seqs_list, tag: str, cache_path: Path):
 hu_FM = extract_rnafm_features(hu_seqs, "Human chr1-22", DATA_DIR / "hu_rnafm_5zone_fp16.npy")
 mm_FM = extract_rnafm_features(mm_seqs, "Mouse chr1-19", DATA_DIR / "mm_rnafm_5zone_fp16.npy")
 
-# 释放 RNA-FM 显存
+# Free RNA-FM GPU memory
 del fm_model
 torch.cuda.empty_cache()
 
-# 提取 v3.0 126-RBP 特征
-print("\n=== [3] 提取 v3.0 (1,024-nt) 126-RBP 机制特征 ===", flush=True)
+# Extract v3.0 126-RBP features
+print("\n=== [3] Extracting v3.0 (1,024-nt) 126-RBP mechanistic features ===", flush=True)
 ckpt_r3 = torch.load(CKPT_DIR / "rbp126_v3_1024nt_backbone.pt", map_location=DEVICE, weights_only=False)
 enc_v3 = RBPFoundationEncoder1024(n_rbps=len(ckpt_r3["rbps"])).to(DEVICE)
 enc_v3.load_state_dict(ckpt_r3["model"]); enc_v3.eval()
@@ -315,10 +315,10 @@ torch.cuda.empty_cache()
 
 
 # =============================================================================
-# [4] 定义 v3.5 模型架构: RNA-FM-Only vs v3.5 Full (RNA-FM + 1024nt CNN + 126-RBP)
+# [4] Define v3.5 architectures: RNA-FM-Only vs v3.5 Full (RNA-FM + 1024nt CNN + 126-RBP)
 # =============================================================================
 class RNAFMOnlyGeneAPA(nn.Module):
-    """消融对照: 仅使用 RNA-FM (100M) 5-Zone 表征 + 基因几何竞争 Transformer"""
+    """Ablation baseline: RNA-FM (100M) 5-Zone representations + gene geometry competition Transformer only."""
     def __init__(self, fm_dim: int = 3200, d_comp: int = 256):
         super().__init__()
         self.fm_proj = nn.Sequential(
@@ -362,10 +362,10 @@ class RNAFMOnlyGeneAPA(nn.Module):
 class V35RNAFMRBP126GeneAPA(nn.Module):
     """
     ImmunoASO v3.5:
-      分支1: 1,024-nt 局部精确基序 Dilated CNN (捕获单碱基级 AAUAAA / DSE / 局部位置效应)
-      分支2: RNA-FM (100M) 5-Zone 多尺度表征 (捕获 2,370 万条 RNA 进化保守性与二级结构)
-      分支3: 126-RBP ENCODE eCLIP 双尺度机制表征 (捕获反式蛋白结合与免疫/APA 调控轴)
-      融合: 门控跨模态融合 + 4 层 Pre-LN 基因级串联竞争 Transformer
+      Branch 1: 1,024-nt local motif Dilated CNN (captures single-nt AAUAAA / DSE / local positional effects)
+      Branch 2: RNA-FM (100M) 5-Zone multi-scale representation (captures evolutionary conservation & secondary structure from 23.7M RNAs)
+      Branch 3: 126-RBP ENCODE eCLIP dual-scale mechanistic representation (captures trans-factor binding & immune/APA regulatory axes)
+      Fusion: Gated cross-modal fusion + 4-layer Pre-LN gene-level tandem competition Transformer
     """
     def __init__(self, rbp_emb_dim: int = 1340, fm_dim: int = 3200, d_site: int = 192, d_comp: int = 256):
         super().__init__()
@@ -457,7 +457,7 @@ class V35RNAFMRBP126GeneAPA(nn.Module):
 
 
 # =============================================================================
-# [5] 统一口径 DataLoader 与 4-Fold 训练 / 评测工具
+# [5] Unified-protocol DataLoader and 4-Fold training / evaluation utilities
 # =============================================================================
 offsets = np.zeros(len(hu_lens) + 1, dtype=np.int64)
 offsets[1:] = np.cumsum(hu_lens)
@@ -569,9 +569,9 @@ mm_dl = DataLoader(GeneDSv35(np.arange(len(mm_lens)), mm_X, mm_R3, mm_FM, mm_G, 
                    batch_size=64, shuffle=False, collate_fn=collate_v35, num_workers=NUM_WORKERS, pin_memory=True)
 
 # =============================================================================
-# [6] 消融 1: RNA-FM (100M) Only (Fold 0)
+# [6] Ablation 1: RNA-FM (100M) Only (Fold 0)
 # =============================================================================
-print("\n=== [4] 消融对照: RNA-FM (100M) Only (Fold 0 + Whole-Mouse Zero-Shot) ===", flush=True)
+print("\n=== [4] Ablation baseline: RNA-FM (100M) Only (Fold 0 + Whole-Mouse Zero-Shot) ===", flush=True)
 tr0 = np.where(locus_fold != 0)[0]
 va0 = np.where(locus_fold == 0)[0]
 m_fmonly = RNAFMOnlyGeneAPA().to(DEVICE)
@@ -586,9 +586,9 @@ print(f"  >> RNA-FM-Only (Fold 0): Human r={res_fmonly_hu['r']:.4f} rho={res_fmo
 del m_fmonly; torch.cuda.empty_cache()
 
 # =============================================================================
-# [7] 主实验: v3.5 Full (RNA-FM 100M + 1,024-nt CNN + 126-RBP) 全基因组 4-Fold CV
+# [7] Main experiment: v3.5 Full (RNA-FM 100M + 1,024-nt CNN + 126-RBP) whole-genome 4-Fold CV
 # =============================================================================
-print("\n=== [5] 主实验: v3.5 (RNA-FM 100M + 1024-nt CNN + 126-RBP) 4-Fold 全人类 CV + 全小鼠零样本 ===", flush=True)
+print("\n=== [5] Main experiment: v3.5 (RNA-FM 100M + 1024-nt CNN + 126-RBP) 4-Fold Human CV + Whole-Mouse Zero-Shot ===", flush=True)
 oof_preds = np.zeros_like(hu_Y)
 mm_fold_preds = []
 fold_metrics = []
@@ -601,7 +601,7 @@ for fold in range(4):
     model = V35RNAFMRBP126GeneAPA(rbp_emb_dim=hu_R3.shape[1], fm_dim=hu_FM.shape[1]).to(DEVICE)
     model, vp = train_one_model(model, tr_idx, va_idx, epochs=16, lr=4e-4, tag=f"v3.5-F{fold}")
 
-    # 填入 OOF
+    # Populate OOF predictions
     cur = 0
     for li in va_idx:
         a, b = int(offsets[li]), int(offsets[li + 1])
@@ -622,10 +622,10 @@ for fold in range(4):
         f0_hu_m, f0_mm_m = hm, mm_m
     del model; torch.cuda.empty_cache()
 
-# 全基因组 OOF 与 4-Fold 小鼠集成
+# Whole-genome OOF and 4-Fold Mouse ensemble
 v35_oof_hu = compute_metrics(oof_preds, hu_Y, list(hu_lens))
 mm_ens_pred = np.mean(mm_fold_preds, axis=0)
-# 重新归一化每个小鼠位点的概率和为 1
+# Renormalize predicted probabilities to sum to 1 per mouse locus
 cur = 0
 for m in mm_lens:
     s = mm_ens_pred[cur:cur + m].sum()
@@ -634,7 +634,7 @@ for m in mm_lens:
 v35_ens_mm = compute_metrics(mm_ens_pred, mm_Y, mm_l_all)
 
 print("\n" + "=" * 86)
-print("  [Upgrade A 最终对比表] 统一口径全基因组基准 (TPM>=0.5, 零泄露)")
+print("  [Upgrade A Final Comparison] Unified Whole-Genome Benchmark (TPM>=0.5, Zero-Leakage)")
 print("=" * 86)
 rows = [
     ("Seq-Only (256-nt, Fold 0)",              0.7255, 0.7090, 66.1, 0.7224, 0.7140, 68.6),
@@ -652,7 +652,7 @@ for name, hr, hrho, ht1, mr, mrho, mt1 in rows:
     print(f"  {name:<42s} | Hu r={hr:.4f} ρ={hrho:.4f} Top1={ht1:5.1f}% | Mm r={mr:.4f} ρ={mrho:.4f} Top1={mt1:5.1f}%")
 print("=" * 86, flush=True)
 
-# 保存主权重 (Fold 0 代表权重 + 全套元信息)
+# Save primary checkpoint (Fold 0 representative weights + full metadata)
 ckpt_path = CKPT_DIR / "best_v35_rnafm_rbp126_1024nt_apa.pt"
 torch.save({
     "model": best_f0_state,
@@ -666,13 +666,13 @@ torch.save({
     "rnafm_only_human": res_fmonly_hu,
     "rnafm_only_mouse": res_fmonly_mm,
 }, ckpt_path)
-print(f"  [保存权重] {ckpt_path} ({ckpt_path.stat().st_size/1e6:.2f} MB)", flush=True)
+print(f"  [saved checkpoint] {ckpt_path} ({ckpt_path.stat().st_size/1e6:.2f} MB)", flush=True)
 
-# 保存汇总 CSV
+# Save summary CSV
 df_cmp = pd.DataFrame(rows, columns=["Model", "Human_r", "Human_rho", "Human_Top1_pct", "Mouse_r", "Mouse_rho", "Mouse_Top1_pct"])
 df_cmp.to_csv(OUT_DIR / "v35_rnafm_comparison_table.csv", index=False)
 
-# 绘制发表级对比图
+# Plot publication-grade comparison figure
 fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=180)
 labels = ["Seq-Only\n256nt", "v2.0\n+126RBP", "v3.0\n1024nt", "v3.0\n4-Fold", "RNA-FM\n100M Only", "v3.5\nFold 0", "v3.5\n4-Fold"]
 hu_rs = [r[1] for r in rows]
@@ -697,4 +697,4 @@ plt.suptitle("ImmunoASO v3.5: Pretrained RNA-FM (100M) + 126-RBP Whole-Genome Be
 plt.tight_layout()
 fig.savefig(OUT_DIR / "v35_rnafm_whole_genome_report.png", dpi=180)
 plt.close(fig)
-print(f"  [完成] 报告图已保存: {OUT_DIR / 'v35_rnafm_whole_genome_report.png'}", flush=True)
+print(f"  [done] Report figure saved: {OUT_DIR / 'v35_rnafm_whole_genome_report.png'}", flush=True)

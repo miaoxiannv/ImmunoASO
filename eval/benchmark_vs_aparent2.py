@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Step 6 (真正顶刊级 SOTA 横向硬刚):
-直接从 johli/aparent-resnet 官方 .h5 读取【官方 APARENT2 ResNet 完整权重】导入 PyTorch (零 TF1 依赖)，
-在同一套零泄露真实基因组评测集上，将【官方 APARENT2】与【我们 Step 3B】同台硬刚：
-  - Benchmark 1: 人类独立测试集 (hg38 chr20-22, 660 个基因 / 4,926 位点)
-  - Benchmark 2: 小鼠跨物种 Zero-Shot (mm10 chr1-3, 2,044 个基因 / 14,474 位点)
-  同时对比指标：Pearson r、Spearman ρ、每基因主 PAS Top-1 命中率！
+Step 6 (Head-to-Head SOTA Benchmark):
+Loads the official APARENT2 ResNet weights directly from the johli/aparent-resnet .h5 checkpoint into PyTorch
+(zero TF1 dependency), and benchmarks Official APARENT2 against Step 3B on the exact same leakage-free genomic test sets:
+  - Benchmark 1: Human held-out test set (hg38 chr20-22, 660 genes / 4,926 sites)
+  - Benchmark 2: Mouse cross-species zero-shot (mm10 chr1-3, 2,044 genes / 14,474 sites)
+  Metrics: Pearson r, Spearman ρ, and per-gene dominant PAS Top-1 accuracy.
 """
 import json
 import os
@@ -35,7 +35,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 
 # =============================================================================
-# 1. 官方 APARENT2 ResNet 无损 PyTorch 移植器（直接从 .h5 读取精确架构与权重）
+# 1. Lossless PyTorch port of Official APARENT2 ResNet (loads exact architecture & weights directly from .h5)
 # =============================================================================
 class OfficialAPARENT2(nn.Module):
     def __init__(self, h5_path: str):
@@ -49,7 +49,7 @@ class OfficialAPARENT2(nn.Module):
 
             def get_w(layer_name):
                 grp = mw[layer_name]
-                # Keras h5 有时嵌套一层同名子 group
+                # Keras .h5 files sometimes nest a same-named subgroup
                 if layer_name in grp:
                     grp = grp[layer_name]
                 return grp
@@ -80,13 +80,13 @@ class OfficialAPARENT2(nn.Module):
                 bn.running_var.data.copy_(torch.from_numpy(var))
                 return bn
 
-            # 按 layer 配置提取 conv_0、所有 resblock (g, b)、以及输出 conv
+            # Extract conv_0, all resblocks (g, b), and final output conv from layer config
             layers_cfg = {l["name"]: l["config"] for l in cfg["config"]["layers"]}
             self.conv0 = load_conv1d("aparent_conv_0", dil=1)
 
             self.blocks = nn.ModuleList()
             self.skips = nn.ModuleList()
-            # 找出所有 resblock 组号和块号
+            # Discover all resblock group and block indices
             block_keys = sorted(
                 set(
                     (int(n.split("_")[2]), int(n.split("_")[3]))
@@ -105,22 +105,22 @@ class OfficialAPARENT2(nn.Module):
                     "c1":  load_conv1d(f"{p}_conv_1", dil=d1),
                 })
                 self.blocks.append(blk)
-                # 每个 resblock 组尾可能有 1x1 skip conv 汇入全局 skip_sum
+                # End of each resblock group may have a 1x1 skip conv summed into global skip_sum
                 sk_name = f"aparent_skip_conv_{g_i}"
                 if b_i == max(bk[1] for bk in block_keys if bk[0] == g_i) and sk_name in mw:
                     self.skips.append(load_conv1d(sk_name, dil=1))
                 else:
                     self.skips.append(None)
 
-            # 找出最终输出卷积层名 (通常为 aparent_conv_final / aparent_cut_conv / conv2d)
+            # Locate final output convolution layer name (typically aparent_conv_final / aparent_cut_conv / conv2d)
             out_conv_name = None
             for l in reversed(cfg["config"]["layers"]):
                 if l["class_name"] == "Conv2D" and l["name"] in mw:
                     out_conv_name = l["name"]
                     break
-            assert out_conv_name is not None, "未找到 APARENT2 输出 Conv2D"
+            assert out_conv_name is not None, "APARENT2 output Conv2D layer not found"
             self.out_conv = load_conv1d(out_conv_name, dil=1)
-            print(f"[APARENT2] 成功无损加载官方权重: {len(self.blocks)} 个残差块, 输出层={out_conv_name}", flush=True)
+            print(f"[APARENT2] Loaded official weights losslessly: {len(self.blocks)} residual blocks, output layer={out_conv_name}", flush=True)
 
     def forward_strength(self, x_205_oh):
         # x_205_oh: (B, 205, 4) -> (B, 4, 205)
@@ -133,15 +133,15 @@ class OfficialAPARENT2(nn.Module):
             if sk is not None:
                 skip_sum = skip_sum + sk(h)
         out_in = skip_sum if skip_sum.abs().sum() > 0 else h
-        # 205 nt 单碱基切割 logits -> 中心切割窗口 [75:125] logsumexp 作为该 PAS 的内在切割强度 logit！
+        # 205-nt per-base cleavage logits -> logsumexp over central window [75:125] as intrinsic PAS strength logit
         cut_logits = self.out_conv(F.relu(out_in)).squeeze(1)  # (B, 205)
         return torch.logsumexp(cut_logits[:, 75:125], dim=-1)
 
 
-print("=== [1] 加载官方 APARENT2 权重并做 AAUAAA vs AAGAAA 生物学完整性校验 ===", flush=True)
+print("=== [1] Loading official APARENT2 weights & running AAUAAA vs AAGAAA biological sanity check ===", flush=True)
 ap2 = OfficialAPARENT2(H5_PATH).to(DEVICE).eval()
 
-# 完整性校验：构造 205nt 序列，在 APARENT2 标准 CSE 位置 [70:76] 放 AATAAA vs AAGAAA
+# Sanity check: construct 205-nt sequences placing AATAAA vs AAGAAA at APARENT2 canonical CSE position [70:76]
 rng = np.random.default_rng(0)
 base_arr = rng.integers(0, 4, size=(32, 205))
 oh_wt = F.one_hot(torch.from_numpy(base_arr), 4).float().to(DEVICE)
@@ -154,17 +154,17 @@ for idx_c, b in enumerate([0, 0, 2, 0, 0, 0]):
 with torch.no_grad():
     s_wt = ap2.forward_strength(oh_wt).mean().item()
     s_mut = ap2.forward_strength(oh_mut).mean().item()
-print(f"  APARENT2 校验 | AATAAA 均值 logit = {s_wt:+.3f} vs 突变 AAGAAA = {s_mut:+.3f} (Δ = {s_wt - s_mut:+.3f})", flush=True)
+print(f"  APARENT2 check | AATAAA mean logit = {s_wt:+.3f} vs mutant AAGAAA = {s_mut:+.3f} (Δ = {s_wt - s_mut:+.3f})", flush=True)
 
 
 # =============================================================================
-# 2. 在人类 chr20-22 (660 基因) 和 小鼠 chr1-3 (2,044 基因) 上与 Step 3B 同台硬刚！
+# 2. Head-to-head comparison against Step 3B on human chr20-22 (660 genes) and mouse chr1-3 (2,044 genes)
 # =============================================================================
 def score_aparent2_on_genes(X_256: np.ndarray, Y_pau: np.ndarray, lens: np.ndarray, tag: str):
     """
-    将 256nt (切割位点在 index 128) 精确对齐到 APARENT2 205nt 坐标系：
-    切割位点放在 index 92 (从而上游 20nt 处的 AATAAA 恰好落在 APARENT2 的标准位置 70-75!)
-    -> 切片 [128 - 92 : 128 + 113] = [36 : 241] (长度 205)
+    Align 256-nt windows (cleavage site at index 128) to the APARENT2 205-nt coordinate frame:
+    place the cleavage site at index 92 so the upstream -20 nt AATAAA aligns with APARENT2 canonical positions 70-75
+    -> slice [128 - 92 : 128 + 113] = [36 : 241] (length 205).
     """
     t0 = time.time()
     X_205 = X_256[:, 36:241]
@@ -175,7 +175,7 @@ def score_aparent2_on_genes(X_256: np.ndarray, Y_pau: np.ndarray, lens: np.ndarr
             logits_all.append(ap2.forward_strength(xb).cpu().numpy())
     raw_logits = np.concatenate(logits_all)
 
-    # 在同一基因座内对 APARENT2 输出的竞争位点 logits 做 Softmax（与 Step 3B 绝对公平！）
+    # Apply intra-locus softmax over competing APARENT2 site logits (matching Step 3B evaluation protocol)
     probs = np.zeros_like(raw_logits)
     top1_hits = 0
     cur = 0
@@ -191,11 +191,11 @@ def score_aparent2_on_genes(X_256: np.ndarray, Y_pau: np.ndarray, lens: np.ndarr
     rho = float(spearmanr(probs, Y_pau).statistic)
     acc = top1_hits / len(lens)
     print(f"  [Official APARENT2 | {tag:<16}] Pearson r = {r_p:.4f} | Spearman ρ = {rho:.4f} | "
-          f"Top-1 主位点命中 = {acc:.1%} ({time.time()-t0:.1f}s)", flush=True)
+          f"Top-1 dominant PAS = {acc:.1%} ({time.time()-t0:.1f}s)", flush=True)
     return r_p, rho, acc
 
 
-# 重建人类 chr20-22 测试集的基因座长度数组（与 Step 3B 完全一致）
+# Reconstruct locus-length array for the human chr20-22 test set (identical to Step 3B)
 import gzip, py2bit
 from collections import defaultdict
 DATA_DIR = "/content/immuno_apa_design/data_raw"
@@ -236,19 +236,19 @@ hu_lens = np.array(hu_lens, dtype=np.int32)
 d_hu = np.load(os.path.join(PROC_DIR, "pau_relative_test.npz"))
 d_mm = np.load(MM_NPZ)
 
-print("\n=== [2] 官方 APARENT2 vs 我们 Step 3B 同台硬刚结果 ===", flush=True)
+print("\n=== [2] Head-to-Head Results: Official APARENT2 vs Step 3B ===", flush=True)
 ap_hu_r, ap_hu_rho, ap_hu_acc = score_aparent2_on_genes(d_hu["X"], d_hu["pau"], hu_lens, "Human chr20-22")
 ap_mm_r, ap_mm_rho, ap_mm_acc = score_aparent2_on_genes(d_mm["X"], d_mm["pau"], d_mm["lens"], "Mouse chr1-3")
 
-# 顺手算一下我们 Step 3B 在 Human chr20-22 上的 Top-1 命中率（此前已测 r=0.8553, ρ=0.6484）
+# Reference Step 3B metrics on Human chr20-22 (previously measured r=0.8553, ρ=0.6484) and Mouse chr1-3
 ours_hu_r, ours_hu_rho = 0.8553, 0.6484
 ours_mm_r, ours_mm_rho, ours_mm_acc = 0.8345, 0.6749, 0.7206
 
-# 绘制 SOTA 横向硬刚对比图
+# Plot head-to-head SOTA comparison figure
 fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
-# Panel A: Pearson r 对比 (Human + Mouse)
+# Panel A: Pearson r comparison (Human + Mouse)
 ax = axes[0]
 x = np.arange(2)
 w = 0.34
@@ -264,7 +264,7 @@ ax.set_title("A. Head-to-Head vs Official APARENT2 (Pearson r)", fontsize=10.5, 
 ax.legend(fontsize=8.2, loc="lower right")
 ax.grid(axis="y", alpha=0.3)
 
-# Panel B: Spearman ρ 与 Mouse Top-1 主位点命中率对比
+# Panel B: Spearman ρ and Mouse Top-1 dominant PAS accuracy comparison
 ax = axes[1]
 x2 = np.arange(3)
 ap_v = [ap_hu_rho, ap_mm_rho, ap_mm_acc]
@@ -284,4 +284,4 @@ ax.grid(axis="y", alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "step6_sota_vs_aparent2.png")
 plt.savefig(fig_p, dpi=180)
-print(f"\n>>> SOTA 对比图已保存: {fig_p}", flush=True)
+print(f"\n>>> Saved SOTA comparison figure: {fig_p}", flush=True)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Step 2B: 自动识别 PolyASite 2.0 基因列构建相对 PAU 数据集 + 复用已训练的 0.9126 AUROC
-RBP 预训练主干进行迁移学习消融实验 (Scratch vs RBP-Pretrained -> Relative PAU)
+Step 2B: Build relative PAU dataset by grouping tandem PolyASite 2.0 sites + run transfer-learning
+ablation using the pretrained 0.9126 AUROC RBP backbone (Scratch vs. RBP-Pretrained -> Relative PAU)
 """
 import gzip
 import os
@@ -34,7 +34,7 @@ PROC_DIR = "/content/immuno_apa_design/data_proc_v2"
 OUT_DIR = "/content/immuno_apa_design/runs/step2_upgrade"
 
 RBPS = ["PTBP1", "CSTF2", "CSTF2T", "CPSF6", "PABPC4", "HNRNPK", "HNRNPC", "U2AF2"]
-# Stage 2A 已在独立测试集 chr20-22 上实测的 8-RBP AUROC
+# Measured Stage 2A 8-RBP AUROCs on held-out test chromosomes chr20-22
 STAGE2A_AUCS = [0.9549, 0.8541, 0.9268, 0.8686, 0.8275, 0.9435, 0.9813, 0.9440]
 
 SEQ_LEN = 256
@@ -71,7 +71,7 @@ def fetch_seq_arr(ch: str, center: int, strand: str):
         s = s.translate(COMP)[::-1]
     return BASE_LUT[np.frombuffer(s.encode("ascii"), dtype=np.uint8)]
 
-# 按 (chr, strand) 收集所有 TE 位点，将同链间距 <= 5000 bp 的串联 3'UTR 位点聚为同一个 APA 基因座
+# Collect all TE sites per (chr, strand) and cluster same-strand tandem 3'UTR sites within <= 5000 bp into an APA locus
 t0 = time.time()
 strand_sites = defaultdict(list)
 with gzip.open(bed_gz, "rt", encoding="ascii", errors="ignore") as f:
@@ -97,7 +97,7 @@ pau_splits = {sp: {"X": [], "pau": [], "is_distal": []} for sp in ("train", "val
 n_loci_used = 0
 for (ch, strand), items in strand_sites.items():
     items.sort(key=lambda x: x[0])
-    # 单链串联聚类：相邻 TE 位点距离 <= 5000 bp 归入同一 3'UTR APA 基因座
+    # Same-strand tandem clustering: adjacent TE sites within <= 5000 bp belong to the same 3'UTR APA locus
     loci = []
     cur = [items[0]]
     for rep, tpm in items[1:]:
@@ -115,7 +115,7 @@ for (ch, strand), items in strand_sites.items():
         tot_tpm = sum(x[1] for x in locus)
         if tot_tpm < 5.0:
             continue
-        # 按转录方向排序 (+ 从小到大, - 从大到小)
+        # Sort along transcription direction (ascending on '+', descending on '-')
         locus.sort(key=lambda x: x[0], reverse=(strand == "-"))
         n_loci_used += 1
         n_sites = len(locus)
@@ -128,13 +128,13 @@ for (ch, strand), items in strand_sites.items():
             pau_splits[sp]["is_distal"].append(1.0 if rank_i == n_sites - 1 else 0.0)
 
 tb.close()
-print(f"构建完成: 保留 {n_loci_used:,} 个多 PAS 串联 3'UTR 基因座 ({time.time()-t0:.1f}s)")
+print(f"Build complete: retained {n_loci_used:,} multi-PAS tandem 3'UTR loci ({time.time()-t0:.1f}s)")
 for sp in ("train", "val", "test"):
     X = np.stack(pau_splits[sp]["X"]).astype(np.uint8)
     pau = np.array(pau_splits[sp]["pau"], dtype=np.float32)
     distal = np.array(pau_splits[sp]["is_distal"], dtype=np.float32)
     np.savez_compressed(os.path.join(PROC_DIR, f"pau_relative_{sp}.npz"), X=X, pau=pau, is_distal=distal)
-    print(f"  [PAU {sp:<5}] N={len(X):>6,} | 均值={pau.mean():.3f} | 标准差={pau.std():.3f}")
+    print(f"  [PAU {sp:<5}] N={len(X):>6,} | mean={pau.mean():.3f} | std={pau.std():.3f}")
 
 
 class PAUDataset(Dataset):
@@ -199,18 +199,18 @@ def train_pau(init_ckpt=None, tag="Scratch"):
             best_st = {k: v.cpu().clone() for k, v in net.state_dict().items()}
     net.load_state_dict({k: v.to(DEVICE) for k, v in best_st.items()})
     tr_p, tr_s, preds, trues = eval_pau(net, pte_l)
-    print(f"  [{tag:<16}] Chr20-22 独立测试集 PAU | Pearson r = {tr_p:.4f} | Spearman ρ = {tr_s:.4f}")
+    print(f"  [{tag:<16}] Held-out Chr20-22 Test PAU | Pearson r = {tr_p:.4f} | Spearman ρ = {tr_s:.4f}")
     if init_ckpt is not None:
         torch.save(net.state_dict(), os.path.join(OUT_DIR, "best_pau_finetuned.pt"))
     return tr_p, tr_s, preds, trues
 
 
-print("\n=== [Stage 2B] 基因内相对 PAU 消融实验 (Chr20-22 零泄露测试) ===")
+print("\n=== [Stage 2B] Intra-gene relative PAU ablation (Zero-leakage Chr20-22 Test) ===")
 ckpt_2a = os.path.join(OUT_DIR, "rbp_pretrained_backbone.pt")
 r_scr, s_scr, _, _ = train_pau(None, "PAU (Scratch)")
 r_pre, s_pre, p_pre, t_pre = train_pau(ckpt_2a, "PAU (RBP-Pretr)")
 
-# 绘图
+# Plot report figure
 fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
@@ -251,4 +251,4 @@ ax.grid(alpha=0.25)
 plt.tight_layout()
 fig_path = os.path.join(OUT_DIR, "step2_upgrade_report.png")
 plt.savefig(fig_path, dpi=180)
-print(f"\n>>> Step 2 升级报告图已保存: {fig_path}")
+print(f"\n>>> Step 2 upgrade report figure saved: {fig_path}")

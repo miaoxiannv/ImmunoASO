@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pillar C: 自身免疫病 RBP–APA 可成药调控图谱 & 全转录组 TLR7/8 炎症风险审计
+Pillar C: Autoimmune Disease RBP-APA Druggable Regulatory Atlas & Transcriptome-Wide TLR7/8 Inflammatory Risk Audit
 """
 import argparse
 import csv
@@ -117,7 +117,7 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    print(f"=== [Pillar C] 自身免疫病 RBP-APA 可成药图谱 & TLR7/8 风险审计 (n={len(AUTOIMMUNE_GENES)} 基因) ===", flush=True)
+    print(f"=== [Pillar C] Autoimmune RBP-APA Druggable Atlas & TLR7/8 Risk Audit (n={len(AUTOIMMUNE_GENES)} genes) ===", flush=True)
     ckpt_r = torch.load(resolve_ckpt(ckpt_dir, "rbp100_foundation_backbone.pt"), map_location=device, weights_only=False)
     rbp_names = ckpt_r["rbps"]
     n_rbps = len(rbp_names)
@@ -172,7 +172,7 @@ def main():
             chrom = "chr" + str(info["seq_region_name"]).replace("chr", "")
             strand = "+" if int(info["strand"]) == 1 else "-"
             gene_coords[g] = (chrom, int(info["start"]), int(info["end"]), strand, info["id"])
-    print(f"[1] 成功定位 {len(gene_coords)}/{len(AUTOIMMUNE_GENES)} 个自免基因", flush=True)
+    print(f"[1] Mapped {len(gene_coords)}/{len(AUTOIMMUNE_GENES)} autoimmune genes", flush=True)
 
     gene_sites = {g: [] for g in gene_coords}
     by_chr = {}
@@ -323,14 +323,14 @@ def main():
     mean_st_2ome = float(np.mean([r["naive_2ome_stealth"] for r in records]))
     mean_st_v2 = float(np.mean([r["v2_stealth"] for r in records]))
 
-    print(f"\n================ 自身免疫病全靶点审计结果 ({time.time()-t_scan:.1f}s) ================", flush=True)
-    print(f"  可成药串联 APA 自免靶基因总数 : {n_tot} 个 (从 {len(AUTOIMMUNE_GENES)} 个候选基因中筛出)", flush=True)
-    print(f"  常规最高效设计 (传统 PS-DNA) 踩中 TLR8 高危 (>=1.3x): {haz_legacy}/{n_tot} ({haz_legacy/max(n_tot,1)*100:.1f}%)", flush=True)
-    print(f"  常规最高效设计 (全 2'-OMe)   踩中 TLR8 高危 (>=1.3x): {haz_2ome}/{n_tot} ({haz_2ome/max(n_tot,1)*100:.1f}%)", flush=True)
-    print(f"  ImmunoASO-Design v2.0 优化后 仍存在 TLR8 高危      : {haz_v2}/{n_tot} ({haz_v2/max(n_tot,1)*100:.1f}%)", flush=True)
-    print(f"  高危靶点成功挽救率 (Rescued) : {rescued}/{max(haz_2ome,1)} ({rescued/max(haz_2ome,1)*100:.1f}%)", flush=True)
-    print(f"  平均 APA 翻转效价保留 : Naive {mean_dpau_naive:.3f} -> v2.0 {mean_dpau_v2:.3f} ({mean_dpau_v2/max(mean_dpau_naive,1e-6)*100:.1f}% 效价保留)", flush=True)
-    print(f"  平均免疫静默分提升    : Naive {mean_st_2ome:.1f} -> v2.0 {mean_st_v2:.1f} (+{mean_st_v2-mean_st_2ome:.1f} 分)", flush=True)
+    print(f"\n================ Autoimmune Target-Wide Audit Results ({time.time()-t_scan:.1f}s) ================", flush=True)
+    print(f"  Druggable tandem-APA autoimmune genes     : {n_tot} (screened from {len(AUTOIMMUNE_GENES)} candidates)", flush=True)
+    print(f"  Naive top-efficacy (legacy PS-DNA) TLR8 hazard (>=1.3x)  : {haz_legacy}/{n_tot} ({haz_legacy/max(n_tot,1)*100:.1f}%)", flush=True)
+    print(f"  Naive top-efficacy (uniform 2'-OMe) TLR8 hazard (>=1.3x) : {haz_2ome}/{n_tot} ({haz_2ome/max(n_tot,1)*100:.1f}%)", flush=True)
+    print(f"  ImmunoASO-Design v2.0 remaining TLR8 hazard              : {haz_v2}/{n_tot} ({haz_v2/max(n_tot,1)*100:.1f}%)", flush=True)
+    print(f"  High-risk target rescue rate (Rescued)    : {rescued}/{max(haz_2ome,1)} ({rescued/max(haz_2ome,1)*100:.1f}%)", flush=True)
+    print(f"  Mean APA switching potency retained       : Naive {mean_dpau_naive:.3f} -> v2.0 {mean_dpau_v2:.3f} ({mean_dpau_v2/max(mean_dpau_naive,1e-6)*100:.1f}% retained)", flush=True)
+    print(f"  Mean immuno-stealth score gain            : Naive {mean_st_2ome:.1f} -> v2.0 {mean_st_v2:.1f} (+{mean_st_v2-mean_st_2ome:.1f} pts)", flush=True)
 
     records.sort(key=lambda x: (x["v2_dpau"] * x["v2_stealth"]), reverse=True)
     csv_path = os.path.join(out_dir, "autoimmune_apa_druggable_atlas.csv")
@@ -382,8 +382,8 @@ def main():
     plt.tight_layout()
     fig_path = os.path.join(out_dir, "autoimmune_apa_atlas_audit.png")
     plt.savefig(fig_path, bbox_inches="tight")
-    print(f">>> 图谱 CSV 已保存: {csv_path}", flush=True)
-    print(f">>> 审计报告图已保存: {fig_path}", flush=True)
+    print(f">>> Atlas CSV saved: {csv_path}", flush=True)
+    print(f">>> Audit report figure saved: {fig_path}", flush=True)
 
 
 if __name__ == "__main__":

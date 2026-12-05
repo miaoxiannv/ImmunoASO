@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-100% 盲测外部湿实验试金石：Vickers et al. (NAR 2001, PMC29745) 人源 SELE (E-selectin) 真实 2'-MOE 位阻 ASO
+100% Blind External Wet-Lab Benchmark: Vickers et al. (NAR 2001, PMC29745) Human SELE (E-selectin) 2'-MOE Steric-Blocking ASOs
 ================================================================================
-零调参、零泄露，直接从 Ensembl GRCh38 拉取人类 SELE 完整 3'UTR 基因组序列，
-用本地已固化的 ImmunoASO-Design v3.0 (M1-v3 1,024-nt + M2-v3 基因级竞争 APA + M4 2026 Nat Immunol TLR7/8)
-对文献中经湿实验验证的 4 条 2'-MOE 位阻型 ASO 执行盲测检验：
-  - ISIS 106344 (CATAAGCACATTTATTGTCA)      : 湿实验最强阻断 Type III 远端 PAS (覆盖 AAUAAA)
-  - ISIS 106345 (AGAAAGAGACTTAACACAGA)      : 湿实验次强阻断 Type III 远端切割位点
-  - ISIS 135568 (GCTTTTATTAGTTCAAAACGTTTGG) : 湿实验阻断 Type II 中间 PAS
-  - ISIS 135570 (CAGAACTTTATTCTGGTTAACATCATG): 湿实验阻断 Type I 近端 PAS
+Zero tuning, zero leakage: fetches the full human SELE 3'UTR genomic sequence directly from Ensembl GRCh38,
+and evaluates the 4 wet-lab-validated 2'-MOE steric-blocking ASOs from the paper using frozen
+ImmunoASO-Design v3.0 (M1-v3 1,024-nt + M2-v3 gene-level competitive APA + M4 2026 Nat Immunol TLR7/8):
+  - ISIS 106344 (CATAAGCACATTTATTGTCA)      : strongest wet-lab blocker of Type III distal PAS (covers AAUAAA)
+  - ISIS 106345 (AGAAAGAGACTTAACACAGA)      : second strongest wet-lab blocker of Type III distal cleavage site
+  - ISIS 135568 (GCTTTTATTAGTTCAAAACGTTTGG) : wet-lab blocker of Type II middle PAS
+  - ISIS 135570 (CAGAACTTTATTCTGGTTAACATCATG): wet-lab blocker of Type I proximal PAS
 """
 import json
 import math
@@ -52,14 +52,14 @@ def seq_to_oh(seq: str) -> torch.Tensor:
 
 
 def fetch_sele_region():
-    """从 Ensembl REST 获取人类 SELE 基因 3'UTR 及下游 1.5 kb 的真实 GRCh38 链特异性序列"""
+    """Fetch strand-specific GRCh38 sequence of human SELE 3'UTR and 1.5 kb downstream via Ensembl REST."""
     req = urllib.request.Request(
         "https://rest.ensembl.org/lookup/symbol/homo_sapiens/SELE?expand=0",
         headers={"Accept": "application/json", "User-Agent": "immuno-aso/3.0"},
     )
     info = json.loads(urllib.request.urlopen(req, timeout=20).read().decode("utf-8"))
     chrom, start, end, strand = info["seq_region_name"], int(info["start"]), int(info["end"]), int(info["strand"])
-    # SELE 在 chr1 负链上，3'UTR 位于基因组小坐标端 (start 附近)
+    # SELE is on the chr1 minus strand, so the 3'UTR lies near the lower genomic coordinate (start)
     if strand == -1:
         reg_s, reg_e = start - 1500, start + 3500
     else:
@@ -71,33 +71,33 @@ def fetch_sele_region():
 
 def main():
     paths = get_paths()
-    print("=== [盲测] Vickers et al. (NAR 2001) 人类 SELE 真实 2'-MOE 位阻 ASO ===", flush=True)
+    print("=== [Blind Test] Vickers et al. (NAR 2001) Human SELE Empirical 2'-MOE Steric-Blocking ASOs ===", flush=True)
     chrom, reg_s, reg_e, strand, region_seq = fetch_sele_region()
-    print(f"已从 Ensembl GRCh38 拉取人类 SELE 3'UTR 区域: chr{chrom}:{reg_s}-{reg_e} (strand={strand}, len={len(region_seq)} nt)", flush=True)
+    print(f"Fetched human SELE 3'UTR region from Ensembl GRCh38: chr{chrom}:{reg_s}-{reg_e} (strand={strand}, len={len(region_seq)} nt)", flush=True)
 
-    # 1. 精确比对 4 条湿实验 ASO 在人类 SELE 3'UTR 里的真实靶位点坐标
+    # 1. Map the 4 wet-lab ASOs to their exact target coordinates in the human SELE 3'UTR
     hits = {}
     for name, aso in VICKERS_ASOS.items():
         tgt = rc(aso)
         pos = region_seq.find(tgt)
-        assert pos >= 0, f"未在 SELE 3'UTR 中找到 {name} ({tgt})"
+        assert pos >= 0, f"Target for {name} ({tgt}) not found in SELE 3'UTR"
         hits[name] = (pos, pos + len(tgt), tgt)
-        print(f"  [精准命中] {name:<24s}: 3'UTR 相对位置 [{pos}..{pos+len(tgt)}] (len={len(tgt)} nt) | 靶序列={tgt}", flush=True)
+        print(f"  [Exact Hit] {name:<24s}: 3'UTR rel pos [{pos}..{pos+len(tgt)}] (len={len(tgt)} nt) | target={tgt}", flush=True)
 
-    # 3 个串联 PAS 的切割位点定义 (AAUAAA 六聚体下游 ~20 nt 为标准切割位点):
-    # Type I: ISIS_135570 覆盖 Type I PAS -> 切割点在其中心下游 ~20 nt
-    # Type II: ISIS_135568 覆盖 Type II PAS -> 切割点在其中心下游 ~20 nt
-    # Type III: ISIS_106345 正好覆盖 Type III 切割位点 (Cleavage Site)!
+    # Cleavage-site definitions for the 3 tandem PASs (canonical cleavage lies ~20 nt downstream of the AAUAAA hexamer):
+    # Type I: ISIS_135570 covers Type I PAS -> cleavage site ~20 nt downstream of its center
+    # Type II: ISIS_135568 covers Type II PAS -> cleavage site ~20 nt downstream of its center
+    # Type III: ISIS_106345 directly covers the Type III cleavage site (CS)
     pas_centers = [
         ("Type_I_Proximal", hits["ISIS_135570_TypeI"][0] + 28),
         ("Type_II_Middle", hits["ISIS_135568_TypeII"][0] + 28),
         ("Type_III_Distal", (hits["ISIS_106345_TypeIII_CS"][0] + hits["ISIS_106345_TypeIII_CS"][1]) // 2),
     ]
-    print("\n  3 个串联 PAS 中心定位 (5'->3'):", flush=True)
+    print("\n  Tandem PAS center coordinates (5'->3'):", flush=True)
     for nm, c in pas_centers:
-        print(f"    {nm:<16s}: idx={c} | 上游 -30..0 = {region_seq[c-30:c]}", flush=True)
+        print(f"    {nm:<16s}: idx={c} | upstream -30..0 = {region_seq[c-30:c]}", flush=True)
 
-    # 2. 加载本地固化的 v3.0 1,024-nt 模型 (M1-v3 + M2-v3) & M4 TLR7/8 安全模型
+    # 2. Load frozen local v3.0 1,024-nt models (M1-v3 + M2-v3) & M4 TLR7/8 safety scorer
     ckpt_r = torch.load(paths.rbp_v3_ckpt, map_location="cpu", weights_only=False)
     rbp_names = ckpt_r["rbps"]
     enc = RBPFoundationEncoder1024(n_rbps=len(rbp_names))
@@ -123,18 +123,18 @@ def main():
         R_wt, pl_wt, pw_wt = enc.extract_embedding(X_wt)
         pau_wt = apa.predict_gene(X_wt, R_wt, geom).numpy()
 
-    print("\n=== [试金石 1] 野生型 (WT) SELE 3 个串联 PAS 预测使用比例 ===", flush=True)
+    print("\n=== [Check 1] Predicted Wild-Type (WT) SELE Tandem PAS Usage ===", flush=True)
     for (nm, _), p in zip(pas_centers, pau_wt):
-        print(f"  {nm:<16s}: WT 预测 PAU = {p*100:5.1f}%", flush=True)
-    print(f"  -> 文献湿实验真值: Type III 远端为主导 PAS (~75-85%); 模型预测主位点 = {pas_centers[int(np.argmax(pau_wt))][0]}!", flush=True)
+        print(f"  {nm:<16s}: WT predicted PAU = {p*100:5.1f}%", flush=True)
+    print(f"  -> Wet-lab ground truth: Type III distal is dominant PAS (~75-85%); predicted dominant = {pas_centers[int(np.argmax(pau_wt))][0]}", flush=True)
 
-    # 3. 盲测 4 条湿实验 ASO 的预测 APA 重定向效应
-    print("\n=== [试金石 2 & 3] 4 条 Ionis 真实湿实验 ASO 的零样本预测效应 ===", flush=True)
+    # 3. Blind prediction of APA redirection effects for the 4 wet-lab ASOs
+    print("\n=== [Checks 2 & 3] Zero-Shot Predicted Effects of 4 Empirical Ionis ASOs ===", flush=True)
     scorer = TLR78SafetyScorer(paths.tlr78_ckpt)
     aso_results = {}
     for name, aso in VICKERS_ASOS.items():
         s0, e0, _ = hits[name]
-        # 在受影响的 PAS 窗中遮挡对应靶区间
+        # Mask the targeted interval within any overlapping PAS window
         X_mut = X_wt.clone()
         for j, (_, c) in enumerate(pas_centers):
             rel_s = s0 - (c - HALF)
@@ -154,7 +154,7 @@ def main():
             flush=True,
         )
 
-    # 4. 在 Type III 远端 PAS 周围 [-100..+80 nt] 做全 20-nt 滑窗扫描，看 ISIS 106344 和 106345 排第几！
+    # 4. Perform a 20-nt sliding-window scan across [-100..+80 nt] around Type III distal PAS to rank ISIS 106344 and 106345
     c3 = pas_centers[2][1]
     win_offs = list(range(-100, 81, 2))
     dpau3_scan = []
@@ -173,12 +173,12 @@ def main():
     pct_106344 = float(np.mean(dpau3_scan <= d_106344) * 100.0)
     pct_106345 = float(np.mean(dpau3_scan <= d_106345) * 100.0)
 
-    print("\n=== [试金石 4] Type III 全长 20-nt 滑窗盲测百分位排名 ===", flush=True)
-    print(f"  ISIS 106344 (湿实验最强, 覆 AAUAAA) : 预测抑制 ΔPAU = {d_106344:+.4f} | 超越全窗 {pct_106344:.1f}% 候选位点!", flush=True)
-    print(f"  ISIS 106345 (湿实验次强, 覆切割点)  : 预测抑制 ΔPAU = {d_106345:+.4f} | 超越全窗 {pct_106345:.1f}% 候选位点!", flush=True)
-    print(f"  强弱排序校验 (ISIS 106344 > 106345) : {'PASS (完全吻合湿实验!)' if d_106344 > d_106345 else 'FAIL'}", flush=True)
+    print("\n=== [Check 4] Type III Full 20-nt Sliding-Window Blind Percentile Ranking ===", flush=True)
+    print(f"  ISIS 106344 (strongest wet-lab, covers AAUAAA) : pred suppression ΔPAU = {d_106344:+.4f} | beats {pct_106344:.1f}% of candidate windows", flush=True)
+    print(f"  ISIS 106345 (2nd wet-lab, covers cleavage site): pred suppression ΔPAU = {d_106345:+.4f} | beats {pct_106345:.1f}% of candidate windows", flush=True)
+    print(f"  Potency order check (ISIS 106344 > 106345)     : {'PASS (matches wet-lab order)' if d_106344 > d_106345 else 'FAIL'}", flush=True)
 
-    # 绘制盲测验证图
+    # Plot blind validation figure
     fig, axes = plt.subplots(1, 2, figsize=(13.5, 5.0), dpi=180)
     ax = axes[0]
     ax.plot(win_offs, dpau3_scan, color="#1f77b4", lw=2.0, label="v3.0 1,024-nt Predicted Type III Suppression (ΔPAU)")
@@ -216,7 +216,7 @@ def main():
     plt.tight_layout()
     out_png = paths.runs_dir / "blind_validation_vickers2001_sele.png"
     plt.savefig(out_png, bbox_inches="tight")
-    print(f"\n>>> 盲测验证图已保存: {out_png}", flush=True)
+    print(f"\n>>> Saved blind validation figure: {out_png}", flush=True)
 
 
 if __name__ == "__main__":

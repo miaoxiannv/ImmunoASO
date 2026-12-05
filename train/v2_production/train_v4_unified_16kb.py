@@ -2,13 +2,13 @@
 """
 ImmunoASO-v4: Unified 16,384-nt End-to-End Sequence-to-Profile U-Net + RoPE Transformer
 =======================================================================================
-顶刊级统一架构 (41.08M 参数) + 铁血零泄露协议:
-  1. 单一连续 16,384 nt (16 kb) 基因座输入 — 彻底废除碎片裁切与 6 维手工几何特征;
-  2. Borzoi / AlphaGenome 风格 Multinomial-Poisson 联合损失预测整条 16 kb 的 8-bp 切割密度轨道;
-  3. Parnet / RBPNet 风格端到端联合预测 126-RBP ENCODE eCLIP 8-bp 空间结合轨道;
-  4. 零跨阶段泄露: 126-RBP 与 PolyASite 2.0 共享同一套严格染色体切分 (train chr1-17, val chr18-19,
-     test chr20-22 对所有任务 100% 不可见) + 15-mer 旁系同源去重过滤 (Homology-Filtered Test);
-  5. 全小鼠 mm10 chr1-19 (6,304 基因) 16 kb 整基因座零样本 + Vickers 2001 SELE 湿实验原位碱基屏蔽盲测!
+Unified publication-grade architecture (41.08M parameters) with strict zero-leakage protocol:
+  1. Single continuous 16,384-nt (16 kb) genomic locus input -- completely replaces window slicing and 6D handcrafted geometric features;
+  2. Borzoi / AlphaGenome-style Multinomial-Poisson joint loss predicting 8-bp cleavage density tracks across the full 16 kb locus;
+  3. Parnet / RBPNet-style end-to-end joint prediction of 126-RBP ENCODE eCLIP 8-bp spatial binding tracks;
+  4. Zero cross-stage leakage: 126-RBP and PolyASite 2.0 share the same strict chromosome split (train chr1-17, val chr18-19,
+     test chr20-22 100% unseen across all tasks) + 15-mer paralog homology deduplication (Homology-Filtered Test);
+  5. Whole-mouse mm10 chr1-19 (6,304 genes) 16 kb full-locus zero-shot evaluation + Vickers 2001 SELE wet-lab in-silico base masking blind test.
 """
 import bisect
 import concurrent.futures
@@ -90,14 +90,14 @@ print(f"=== [ImmunoASO-v4 16kb Unified U-Net + RoPE] GPU={torch.cuda.get_device_
 
 def ensure_file(dst: Path, urls, min_bytes: int = 100000):
     if dst.exists() and dst.stat().st_size >= min_bytes:
-        print(f"  [已就绪] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
+        print(f"  [ready] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
         return
     for u in urls:
-        print(f"  [下载] {dst.name} <- {u}", flush=True)
+        print(f"  [download] {dst.name} <- {u}", flush=True)
         r = subprocess.run(["wget", "-q", "--tries=2", "--timeout=45", "-O", str(dst), u])
         if r.returncode == 0 and dst.exists() and dst.stat().st_size >= min_bytes:
             return
-    raise RuntimeError(f"无法下载 {dst}")
+    raise RuntimeError(f"Failed to download {dst}")
 
 
 hg_2bit = DATA_DIR / "hg38.2bit"
@@ -112,10 +112,10 @@ ensure_file(mm_bed, ["https://polyasite.unibas.ch/download/atlas/2.0/GRCm38.96/a
 
 
 # =============================================================================
-# [1] 并发拉取 ENCODE GRCh38 126-RBP eCLIP 峰 (严格与 APA 共享零泄露切分!)
+# [1] Concurrently fetch ENCODE GRCh38 126-RBP eCLIP peaks (strict zero-leakage split shared with APA)
 # =============================================================================
 t0 = time.time()
-print("\n=== [1] 拉取 ENCODE GRCh38 eCLIP RBP 峰文件 ===", flush=True)
+print("\n=== [1] Fetching ENCODE GRCh38 eCLIP RBP peak files ===", flush=True)
 q_url = (
     "https://www.encodeproject.org/search/?type=File&file_format=bed&file_format_type=narrowPeak"
     "&assembly=GRCh38&status=released&assay_title=eCLIP&output_type=peaks"
@@ -159,7 +159,7 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
         if dst is not None:
             dl_files[lbl] = dst
 
-# 解析全部 RBP 峰并按 (chrom, strand) 排序建二分索引
+# Parse all RBP peaks and build binary-search index sorted by (chrom, strand)
 raw_peaks = {}
 for lbl, fp in sorted(dl_files.items()):
     pks = []
@@ -179,9 +179,9 @@ for lbl, fp in sorted(dl_files.items()):
 
 RBP_NAMES = sorted(raw_peaks.keys())
 N_RBPS = len(RBP_NAMES)
-print(f"  ENCODE eCLIP 就绪: {N_RBPS} RBPs ({time.time()-t0:.1f}s)", flush=True)
+print(f"  ENCODE eCLIP ready: {N_RBPS} RBPs ({time.time()-t0:.1f}s)", flush=True)
 
-# 为每个 (chrom, strand) 建立按 start 排序的峰索引: [(start, end, rbp_idx), ...]
+# Build start-sorted peak index per (chrom, strand): [(start, end, rbp_idx), ...]
 eclip_idx = defaultdict(list)
 for ri, lbl in enumerate(RBP_NAMES):
     for ch, s, e, sd in raw_peaks[lbl]:
@@ -193,7 +193,7 @@ for key in list(eclip_idx.keys()):
 
 
 # =============================================================================
-# [2] 构建连续 16,384-nt (16 kb) 全基因组基因座数据集 (Human + Whole-Mouse)
+# [2] Build continuous 16,384-nt (16 kb) genome-wide locus dataset (Human + Whole-Mouse)
 # =============================================================================
 def build_16kb_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set, with_eclip: bool = False):
     by_cs = defaultdict(list)
@@ -212,7 +212,7 @@ def build_16kb_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set, with_e
     tb = py2bit.open(str(twobit_path))
     clens = tb.chroms()
     loci_records = []
-    # 预留左右 ±512 bp 以便训练时做随机位移增强而不越界
+    # Reserve +/-512 bp flanking padding for random shift augmentation during training without boundary overflow
     PAD_EXTRA = MAX_SHIFT_BINS * BIN_SIZE  # 512 bp
     FULL_LEN = SEQ_LEN + 2 * PAD_EXTRA     # 17,408 bp
 
@@ -238,7 +238,7 @@ def build_16kb_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set, with_e
             if tot_tpm < 5.0: continue
 
             c_min, c_max = min(x[0] for x in loc), max(x[0] for x in loc)
-            if c_max - c_min > SEQ_LEN - 2048:  # 保证两端至少留 1 kb 侧翼
+            if c_max - c_min > SEQ_LEN - 2048:  # Ensure at least 1 kb flank on both sides
                 continue
             mid = (c_min + c_max) // 2
             s0 = mid - HALF - PAD_EXTRA
@@ -254,7 +254,7 @@ def build_16kb_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set, with_e
                 raw = raw.translate(COMP)[::-1]
             seq_u8 = BASE_LUT[np.frombuffer(raw.encode("ascii"), dtype=np.uint8)]
 
-            # 将 PAS 坐标映射到 5'->3' 相对中心 16,384 nt 窗口的坐标 (0..16383)
+            # Map PAS coordinates to 5'->3' positions relative to the centered 16,384-nt window (0..16383)
             loc_sorted = sorted(loc, key=lambda x: x[0], reverse=(sd == "-"))
             rel_bins = []
             paus = []
@@ -264,10 +264,10 @@ def build_16kb_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set, with_e
                 rel_bins.append(b_idx)
                 paus.append(tpm / tot_tpm)
 
-            # 稀疏提取该 17,408 bp 窗口内的 126-RBP eCLIP 命中 (rbp_idx, bin_start, bin_end in FULL bins)
+            # Sparsely extract 126-RBP eCLIP hits within the 17,408 bp window (rbp_idx, bin_start, bin_end in FULL bins)
             rbp_spans = []
             if with_eclip and pk_list:
-                # 稍微往前搜 2000 bp 防止长峰起点在 s0 之前
+                # Search 2000 bp upstream to catch long peaks starting before s0
                 lo = bisect.bisect_left(pk_st, s0 - 2000)
                 hi = bisect.bisect_right(pk_st, e0)
                 n_full_bins = FULL_LEN // BIN_SIZE
@@ -297,7 +297,7 @@ def build_16kb_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set, with_e
 
 
 t1 = time.time()
-print("\n=== [2] 构建连续 16,384-nt 全基因组基因座数据集 (Human + Whole-Mouse) ===", flush=True)
+print("\n=== [2] Building continuous 16,384-nt genome-wide locus dataset (Human + Whole-Mouse) ===", flush=True)
 hu_loci = build_16kb_loci(hu_bed, hg_2bit, ALL_HUMAN_CHROMS, with_eclip=True)
 mm_loci = build_16kb_loci(mm_bed, mm_2bit, ALL_MOUSE_CHROMS, with_eclip=False)
 
@@ -309,14 +309,14 @@ print(f"  Mouse 16kb Loci: chr1-19 Zero-Shot={len(mm_loci):,} ({time.time()-t1:.
 
 
 # =============================================================================
-# [3] 旁系同源序列去重审计 (15-mer Jaccard 过滤 chr20-22 测试集中的同源基因)
+# [3] Paralog sequence homology deduplication audit (15-mer Jaccard filtering for chr20-22 test set)
 # =============================================================================
-print("\n=== [3] 严格旁系同源序列去重审计 (Homology Filtering) ===", flush=True)
+print("\n=== [3] Strict paralog homology deduplication audit (Homology Filtering) ===", flush=True)
 t_hom = time.time()
 
 
 def extract_15mer_sig(seq_u8: np.ndarray, step: int = 16) -> set:
-    # 取中心 8,192 nt (主要 3'UTR 区) 每 16 bp 采样 15-mer 打包为 int32
+    # Sample 15-mers every 16 bp across the central 8,192 nt (primary 3'UTR region), packed as int32
     sub = seq_u8[4096 + 512 : 12288 + 512]
     s = set()
     L = len(sub)
@@ -331,7 +331,7 @@ def extract_15mer_sig(seq_u8: np.ndarray, step: int = 16) -> set:
     return s
 
 
-# 建立倒排索引: 15-mer -> train/val locus ids (过滤掉高频重复序列 k-mer > 50 次)
+# Build inverted index: 15-mer -> train/val locus ids (filtering high-frequency repetitive k-mers)
 kmer_postings = defaultdict(list)
 tv_loci = tr_loci + va_loci
 tv_sizes = np.zeros(len(tv_loci), dtype=np.int32)
@@ -341,7 +341,7 @@ for idx, rec in enumerate(tv_loci):
     for km in sig:
         kmer_postings[km].append(idx)
 
-# 仅保留非高频重复 k-mer
+# Keep only non-repetitive k-mers
 kmer_postings = {k: v for k, v in kmer_postings.items() if len(v) <= 40}
 
 te_hom_max_jaccard = np.zeros(len(te_loci), dtype=np.float32)
@@ -364,17 +364,17 @@ for ti, rec in enumerate(te_loci):
                 best_j = j
         te_hom_max_jaccard[ti] = best_j
 
-# Jaccard >= 0.10 (在 step=16 采样 15-mer 下约对应 >=75-80% 局部同源段) 视为潜在旁系同源
+# Jaccard >= 0.10 (with step=16 sampled 15-mers, ~75-80% local sequence homology) is flagged as a potential paralog
 te_strict_mask = te_hom_max_jaccard < 0.10
 n_hom_removed = int((~te_strict_mask).sum())
-print(f"  chr20-22 测试集总计 {len(te_loci)} 基因座 | 检出潜在旁系同源: {n_hom_removed} ({n_hom_removed/max(len(te_loci),1)*100:.1f}%) | "
-      f"严格去同源测试集: {int(te_strict_mask.sum())} ({time.time()-t_hom:.1f}s)", flush=True)
+print(f"  chr20-22 test set total: {len(te_loci)} loci | Potential paralogs detected: {n_hom_removed} ({n_hom_removed/max(len(te_loci),1)*100:.1f}%) | "
+      f"Strict homology-filtered test set: {int(te_strict_mask.sum())} ({time.time()-t_hom:.1f}s)", flush=True)
 
 
 # =============================================================================
-# [4] 16 kb 多任务 Dataset 与 Borzoi Multinomial-Poisson + Parnet eCLIP 损失
+# [4] 16 kb multi-task Dataset and Borzoi Multinomial-Poisson + Parnet eCLIP loss
 # =============================================================================
-# 预计算 8-bp bin 高斯核 (±3 bins, sigma=1.0)
+# Precompute 8-bp bin Gaussian kernel (+/-3 bins, sigma=1.0)
 G_OFF = np.arange(-3, 4, dtype=np.int32)
 G_KER = np.exp(-0.5 * (G_OFF / 1.0) ** 2).astype(np.float32)
 G_KER /= G_KER.sum()
@@ -391,7 +391,7 @@ class Locus16kbDS(Dataset):
     def __getitem__(self, i):
         rec = self.records[i]
         shift_bins = int(np.random.randint(-MAX_SHIFT_BINS, MAX_SHIFT_BINS + 1)) if self.augment else 0
-        # 在 17,408 bp 中切出 16,384 bp (中心偏移 shift_bins * 8)
+        # Slice 16,384 bp from the 17,408 bp window (center shifted by shift_bins * 8)
         start_bp = (MAX_SHIFT_BINS + shift_bins) * BIN_SIZE
         seq = rec["seq_u8"][start_bp : start_bp + SEQ_LEN]
         # One-hot [4, 16384], N(4) -> all zeros
@@ -399,7 +399,7 @@ class Locus16kbDS(Dataset):
         for b in range(4):
             x[b] = (seq == b)
 
-        # 构建 2,048-bin 连续切割密度目标 (同步平移 -shift_bins)
+        # Build 2,048-bin continuous cleavage density target (shifted by -shift_bins)
         y_prof = np.zeros(N_BINS, dtype=np.float32)
         for b_idx, pau in zip(rec["pas_bins"], rec["paus"]):
             nb = int(b_idx) - shift_bins
@@ -443,7 +443,7 @@ def evaluate_loci(model, records, eval_rbp: bool = False, tag: str = "", subset_
             out = model(x)
         apa_prob = F.softmax(out["apa_logits"].float(), dim=-1).cpu().numpy()  # [B, 2048]
         if eval_rbp:
-            # 降采样至 64-bp (32 bins 池化) 统计全基因组 RBP AUROC 节省内存
+            # Downsample via 16-bin max pooling (128-bp bins) to compute genome-wide RBP AUROC efficiently
             rp = torch.sigmoid(out["rbp_logits"].float())
             rp_pool = F.max_pool1d(rp, kernel_size=16, stride=16).cpu().numpy()  # [B, 126, 128]
             yt_pool = F.max_pool1d(batch[3], kernel_size=16, stride=16).numpy()
@@ -457,10 +457,10 @@ def evaluate_loci(model, records, eval_rbp: bool = False, tag: str = "", subset_
             idx_cur += 1
             if not use_this:
                 continue
-            # 整条 16 kb 2,048-bin 连续轨道 Pearson r
+            # Full 16 kb 2,048-bin continuous profile Pearson r
             if np.std(apa_prob[b]) > 1e-8 and np.std(y_prof[b]) > 1e-8:
                 prof_rs.append(float(np.corrcoef(apa_prob[b], y_prof[b])[0, 1]))
-            # 在已知 PAS 位置 ±3 bins (±24 bp) 积分预测概率并归一化得到 PAU (模型输入中从未见过这些坐标!)
+            # Integrate predicted probability within +/-3 bins (+/-24 bp) of known PAS positions and normalize to PAU (coordinates never shown to model)
             masses = []
             for b_idx in rec["pas_bins"]:
                 lo = max(0, int(b_idx) - 3)
@@ -496,12 +496,12 @@ def evaluate_loci(model, records, eval_rbp: bool = False, tag: str = "", subset_
 
 
 # =============================================================================
-# [5] 端到端联合训练 ImmunoASO-v4 (41.08M 参数, A100 BF16 + FlashAttention)
+# [5] End-to-end joint training of ImmunoASO-v4 (41.08M params, A100 BF16 + FlashAttention)
 # =============================================================================
-print("\n=== [4] 端到端联合训练 ImmunoASO-v4 (41.08M, 16 kb U-Net + RoPE Transformer) ===", flush=True)
+print("\n=== [4] End-to-end joint training of ImmunoASO-v4 (41.08M, 16 kb U-Net + RoPE Transformer) ===", flush=True)
 model = ImmunoASOv4(n_rbps=N_RBPS, d_model=512, n_layers=8, nhead=8, dim_ff=1536, dropout=0.10).to(DEVICE)
 n_params = sum(p.numel() for p in model.parameters())
-print(f"  模型总参数量: {n_params/1e6:.2f}M", flush=True)
+print(f"  Total model parameters: {n_params/1e6:.2f}M", flush=True)
 
 tr_dl = DataLoader(Locus16kbDS(tr_loci, augment=True, with_rbp=True),
                    batch_size=16, shuffle=True, num_workers=NUM_WORKERS, pin_memory=True, drop_last=True)
@@ -540,13 +540,13 @@ for ep in range(1, EPOCHS + 1):
         opt.zero_grad(set_to_none=True)
         with torch.amp.autocast("cuda", dtype=AMP_DTYPE):
             out = model(x)
-            # Borzoi Multinomial-Poisson 联合损失
+            # Borzoi Multinomial-Poisson joint loss
             logp = F.log_softmax(out["apa_logits"], dim=-1)
             loss_mult = -(y_prof * logp).sum(dim=-1).mean()
             loss_tot = F.smooth_l1_loss(out["apa_log_tot"], y_ltot)
             loss_apa = loss_mult + 0.15 * loss_tot
 
-            # Parnet / RBPNet 126-RBP 8-bp 空间轨道 BCE 损失
+            # Parnet / RBPNet 126-RBP 8-bp spatial track BCE loss
             loss_rbp = F.binary_cross_entropy_with_logits(
                 out["rbp_logits"], y_rbp, pos_weight=rbp_pos_weight
             )
@@ -578,21 +578,21 @@ for ep in range(1, EPOCHS + 1):
 model.load_state_dict(best_state)
 
 # =============================================================================
-# [6] 全套铁血零泄露评测: chr20-22 (全集 + 去同源严格集) + 全小鼠 + Vickers SELE 盲测
+# [6] Full strict zero-leakage evaluation: chr20-22 (full + homology-filtered) + Whole-Mouse + Vickers SELE blind test
 # =============================================================================
-print("\n=== [5] 铁血零泄露评测 (100% Unseen Chromosomes + Homology-Filtered + Whole-Mouse) ===", flush=True)
+print("\n=== [5] Strict zero-leakage evaluation (100% Unseen Chromosomes + Homology-Filtered + Whole-Mouse) ===", flush=True)
 te_full = evaluate_loci(model, te_loci, eval_rbp=True, tag="test_full")
 te_strict = evaluate_loci(model, te_loci, eval_rbp=False, tag="test_strict", subset_mask=te_strict_mask)
 mm_zs = evaluate_loci(model, mm_loci, eval_rbp=False, tag="mouse_zs")
 
 print(f"  [Human chr20-22 Full   (n={te_full['n_loci']:4d})] PAU r={te_full['r']:.4f} | ρ={te_full['rho']:.4f} | Top1={te_full['top1']*100:.1f}% | 16kb Prof_r={te_full['prof_r']:.4f} | 126-RBP AUROC={te_full.get('rbp_mean_auroc',0):.4f} ({te_full.get('rbp_ge90',0)}/{te_full.get('rbp_n_eval',0)} >=0.90)", flush=True)
-print(f"  [Human chr20-22 Strict (n={te_strict['n_loci']:4d})] PAU r={te_strict['r']:.4f} | ρ={te_strict['rho']:.4f} | Top1={te_strict['top1']*100:.1f}% | 16kb Prof_r={te_strict['prof_r']:.4f} (零同源泄露)", flush=True)
-print(f"  [Whole-Mouse chr1-19   (n={mm_zs['n_loci']:4d})] PAU r={mm_zs['r']:.4f} | ρ={mm_zs['rho']:.4f} | Top1={mm_zs['top1']*100:.1f}% | 16kb Prof_r={mm_zs['prof_r']:.4f} (零PAS坐标/零几何特征!)", flush=True)
+print(f"  [Human chr20-22 Strict (n={te_strict['n_loci']:4d})] PAU r={te_strict['r']:.4f} | ρ={te_strict['rho']:.4f} | Top1={te_strict['top1']*100:.1f}% | 16kb Prof_r={te_strict['prof_r']:.4f} (zero homology leakage)", flush=True)
+print(f"  [Whole-Mouse chr1-19   (n={mm_zs['n_loci']:4d})] PAU r={mm_zs['r']:.4f} | ρ={mm_zs['rho']:.4f} | Top1={mm_zs['top1']*100:.1f}% | 16kb Prof_r={mm_zs['prof_r']:.4f} (no PAS coords / no geom features)", flush=True)
 
 # =============================================================================
-# [7] Vickers et al. (NAR 2001) Human SELE 16 kb 原位碱基屏蔽 (In-Silico Footprinting) 盲测
+# [7] Vickers et al. (NAR 2001) Human SELE 16 kb in-silico base masking (footprinting) blind test
 # =============================================================================
-print("\n=== [6] Vickers 2001 Human SELE (E-selectin) 16 kb 原位碱基屏蔽盲测 ===", flush=True)
+print("\n=== [6] Vickers 2001 Human SELE (E-selectin) 16 kb in-silico footprinting blind test ===", flush=True)
 tb_hg = py2bit.open(str(hg_2bit))
 # Human SELE 3'UTR (chr1, '-' strand): Type I=169723640, Type II=169723428, Type III=169722645 (GRCh38)
 SELE_CH = "chr1"
@@ -603,7 +603,7 @@ tb_hg.close()
 sele_u8 = BASE_LUT[np.frombuffer(sele_raw.encode("ascii"), dtype=np.uint8)]
 sele_bins = [int(np.clip(((sele_mid + HALF - 1) - p) // BIN_SIZE, 0, N_BINS - 1)) for p in SELE_PAS]
 
-# 4 条 Ionis 2001 真实 2'-MOE 位阻 ASO 的 5'->3' 序列 (转为其靶向的 mRNA 互补区)
+# 5'->3' sequences of 4 Ionis 2001 2'-MOE steric-blocking ASOs (converted to their complementary mRNA target regions)
 IONIS_ASOS = {
     "ISIS 106344 (Active Type III)": "CCTTACTGGTAAATGGTCAT",
     "ISIS 106345 (Active Type III)": "TTTATTCCCTTACTGGTAAA",
@@ -632,18 +632,18 @@ for name, aso in IONIS_ASOS.items():
     target_site = aso.translate(COMP)[::-1]
     pos = sele_raw.find(target_site)
     if pos == -1:
-        # 容错: 直接在对应 PAS 核心 (-25..0) 处做原位屏蔽
+        # Fallback: mask directly at the corresponding PAS core (-25..0)
         if "Type III" in name: pos = sele_bins[2] * BIN_SIZE - 22
         elif "Type II" in name: pos = sele_bins[1] * BIN_SIZE - 22
         else: pos = sele_bins[0] * BIN_SIZE - 22
     mut = sele_u8.copy()
-    mut[max(0, pos) : min(SEQ_LEN, pos + len(aso))] = 4  # 原位 0-vector 屏蔽 (In-silico Footprinting)
+    mut[max(0, pos) : min(SEQ_LEN, pos + len(aso))] = 4  # In-silico 0-vector masking (footprinting)
     mpau, _ = score_sele_seq(mut)
     dp = (mpau - wt_pau) * 100.0
     sele_results[name] = {"pos": int(pos), "pau": mpau.tolist(), "delta_pct": dp.tolist()}
     print(f"  {name:<30s} (pos={pos:5d}): ΔI={dp[0]:+5.1f}% | ΔII={dp[1]:+5.1f}% | ΔIII={dp[2]:+5.1f}%", flush=True)
 
-# 保存权重与完整指标 JSON
+# Save checkpoint and full metrics JSON
 ckpt_path = CKPT_DIR / "immunoaso_v4_16kb.pt"
 summary = {
     "model": "ImmunoASO-v4 (16,384-nt Unified U-Net + 8L RoPE Transformer)",
@@ -659,9 +659,9 @@ summary = {
 torch.save({"model": best_state, "config": {"n_rbps": N_RBPS, "d_model": 512, "n_layers": 8, "nhead": 8, "dim_ff": 1536}, "summary": summary}, ckpt_path)
 with open(OUT_DIR / "v4_metrics_summary.json", "w", encoding="utf-8") as f:
     json.dump(summary, f, indent=2)
-print(f"\n  [保存主权重] {ckpt_path} ({ckpt_path.stat().st_size/1e6:.2f} MB)", flush=True)
+print(f"\n  [saved checkpoint] {ckpt_path} ({ckpt_path.stat().st_size/1e6:.2f} MB)", flush=True)
 
-# 绘制发表级四联报告图
+# Plot publication-grade 4-panel report figure
 fig, axes = plt.subplots(2, 2, figsize=(13.5, 9.5), dpi=180)
 ep_l = [h[0] for h in history]
 axes[0, 0].plot(ep_l, [h[3] for h in history], "o-", color="#2563eb", lw=2, label="Val PAU Pearson r")
@@ -671,7 +671,7 @@ axes[0, 0].set_title("A. ImmunoASO-v4 (41.1M) Joint Training Dynamics", fontweig
 axes[0, 0].set_xlabel("Epoch"); axes[0, 0].set_ylabel("Correlation")
 axes[0, 0].legend(frameon=False); axes[0, 0].grid(alpha=0.3)
 
-# B. 零泄露与跨物种评测对比 (含 v3.0 与 RNA-FM 对照)
+# B. Zero-leakage and cross-species benchmark comparison (including v3.0 and RNA-FM baselines)
 bars_lbl = ["RNA-FM\n100M Only", "v3.0\n1024nt F0", "v4.0 16kb\nchr20-22", "v4.0 16kb\nNo-Homol", "v4.0 16kb\nMouse ZS"]
 bars_val = [0.5959, 0.7227, te_full["r"], te_strict["r"], mm_zs["r"]]
 bars_col = ["#94a3b8", "#3b82f6", "#059669", "#047857", "#7c3aed"]
@@ -682,7 +682,7 @@ axes[0, 1].set_ylabel("PAU Pearson r"); axes[0, 1].grid(axis="y", alpha=0.3)
 for b, v in zip(bs, bars_val):
     axes[0, 1].text(b.get_x() + b.get_width()/2, v + 0.008, f"{v:.4f}", ha="center", va="bottom", fontsize=8.5, fontweight="bold")
 
-# C. 16 kb Human SELE WT 连续切割密度轨道可视化
+# C. 16 kb Human SELE WT continuous cleavage density profile visualization
 x_kb = np.arange(N_BINS) * BIN_SIZE / 1000.0
 axes[1, 0].fill_between(x_kb, wt_prof, color="#2563eb", alpha=0.35)
 axes[1, 0].plot(x_kb, wt_prof, color="#1d4ed8", lw=1.2)
@@ -692,7 +692,7 @@ axes[1, 0].set_title("C. Human SELE 16 kb Continuous Cleavage Profile (WT)", fon
 axes[1, 0].set_xlabel("Position along 16.4 kb Locus (kb)"); axes[1, 0].set_ylabel("Predicted Cleavage Prob")
 axes[1, 0].legend(frameon=False, fontsize=8.5); axes[1, 0].grid(alpha=0.3)
 
-# D. 同源相似度分布 (chr20-22 vs chr1-19)
+# D. Paralog homology similarity distribution (chr20-22 vs chr1-19)
 axes[1, 1].hist(te_hom_max_jaccard, bins=30, color="#6366f1", edgecolor="white", alpha=0.85)
 axes[1, 1].axvline(0.10, color="#ef4444", ls="--", lw=1.8, label=f"Cutoff=0.10 (Removed {n_hom_removed}/{len(te_loci)})")
 axes[1, 1].set_title("D. Paralog Homology Audit (chr20-22 vs chr1-19)", fontweight="bold")
@@ -703,4 +703,4 @@ plt.suptitle("ImmunoASO-v4: Unified 41.1M 16-kb U-Net + RoPE Transformer (Zero-L
 plt.tight_layout()
 fig.savefig(OUT_DIR / "v4_unified_16kb_report.png", dpi=180)
 plt.close(fig)
-print(f"  [完成] 报告图已保存: {OUT_DIR / 'v4_unified_16kb_report.png'}", flush=True)
+print(f"  [done] Report figure saved: {OUT_DIR / 'v4_unified_16kb_report.png'}", flush=True)

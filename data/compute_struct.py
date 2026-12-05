@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""独立纯 CPU 进程计算 RNAplfold 局部二级结构特征（不导入 torch，彻底避免 CUDA fork 死锁）"""
+"""Standalone CPU-only worker for computing RNAplfold local secondary structure features (avoids importing torch to prevent CUDA fork deadlocks)."""
 import multiprocessing as mp
 import os
 import time
@@ -15,7 +15,7 @@ def _fold_batch(X_chunk: np.ndarray) -> np.ndarray:
     out = np.zeros((M, L, 2), dtype=np.float16)
     for i in range(M):
         seq = "".join(BASES[X_chunk[i]])
-        # W=80, L=60 对 256nt 局部发夹足够精确，且比 W=150 快 4 倍！
+        # W=80, L=60 is accurate for local hairpins in 256-nt windows and 4x faster than W=150!
         up = RNA.pfl_fold_up(seq, 4, 80, 60)
         for j in range(1, L + 1):
             out[i, j - 1, 0] = up[j][1]
@@ -27,7 +27,7 @@ def process_split(split: str):
     cache_p = os.path.join(PROC_DIR, f"pau_struct_{split}.npy")
     if os.path.exists(cache_p):
         arr = np.load(cache_p)
-        print(f"  [缓存结构] {split:<5}: {arr.shape}", flush=True)
+        print(f"  [Cached struct] {split:<5}: {arr.shape}", flush=True)
         return
     X = np.load(os.path.join(PROC_DIR, f"pau_relative_{split}.npz"))["X"]
     t0 = time.time()
@@ -43,7 +43,7 @@ def process_split(split: str):
                 print(f"    {split}: {done:,}/{len(X):,} ({time.time()-t0:.1f}s)", flush=True)
     arr = np.concatenate(out_parts, axis=0)
     np.save(cache_p, arr)
-    print(f"  [完成] {split:<5}: {arr.shape} (总耗时 {time.time()-t0:.1f}s)", flush=True)
+    print(f"  [Done] {split:<5}: {arr.shape} (total {time.time()-t0:.1f}s)", flush=True)
 
 
 if __name__ == "__main__":

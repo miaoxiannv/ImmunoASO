@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Phase 2 全基因组级正式评测与公开资源产出 (100% 公开标准数据集, 零泄露, 统一口径)
+Phase 2 Whole-Genome Evaluation & Public Resource Generation (100% Public Benchmarks, Zero Leakage, Unified Protocol)
 ================================================================================
-顺序执行三项顶刊级全基因组里程碑：
-  [Milestone 1] 全人类基因组 4 折染色体交叉验证 (chr1-22 全部 ~6,362 串联 APA 基因)
-                + 严格同口径消融对比 (Seq-Only 256nt vs v2.0 256nt+126RBP vs v3.0 1024nt+126RBP)
-  [Milestone 2] 全小鼠基因组 mm10 chr1-19 (全部 19 条常染色体, ~7,000+ 基因) 零样本评测
-  [Milestone 3] 全人类基因组串联 APA x 126-RBP x 2026 Nat Immunol 真实 TLR7/8 可成药图谱数据库
-                (启用 C++17 + OpenMP 内核加速全转录组 3-mer 免疫原性扫描)
+Sequentially executes three genome-wide milestones:
+  [Milestone 1] Whole-human-genome 4-fold chromosome cross-validation (chr1-22, all ~6,362 tandem APA genes)
+                + unified-protocol ablation (Seq-Only 256-nt vs v2.0 256-nt+126RBP vs v3.0 1024-nt+126RBP)
+  [Milestone 2] Whole-mouse-genome mm10 chr1-19 (all 19 autosomes, ~7,000+ genes) zero-shot evaluation
+  [Milestone 3] Whole-human-genome tandem APA x 126-RBP x 2026 Nat Immunol empirical TLR7/8 druggable atlas
+                (with C++17 + OpenMP kernel accelerating transcriptome-wide 3-mer immunogenicity scanning)
 """
 import csv
 import gzip
@@ -42,7 +42,7 @@ ROOT = Path("/content/immuno_apa_design")
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-# 编译并启用 Linux Colab 上的 C++17 + OpenMP 加速内核
+# Build and enable the C++17 + OpenMP acceleration kernel on Linux Colab
 if (ROOT / "build_cpp.py").exists():
     try:
         subprocess.run([sys.executable, str(ROOT / "build_cpp.py")], check=True)
@@ -79,7 +79,7 @@ BASE_LUT[ord("C")] = 1; BASE_LUT[ord("c")] = 1
 BASE_LUT[ord("G")] = 2; BASE_LUT[ord("g")] = 2
 BASE_LUT[ord("T")] = 3; BASE_LUT[ord("t")] = 3
 
-# 效仿 Borzoi / AlphaGenome：将全人类 22 条常染色体划分为 4 个均衡折 (100% 覆盖全基因组)
+# Following Borzoi / AlphaGenome: partition all 22 human autosomes into 4 balanced folds (100% genome coverage)
 HUMAN_FOLDS = {
     0: {"chr1", "chr5", "chr9", "chr13", "chr17", "chr21"},
     1: {"chr2", "chr6", "chr10", "chr14", "chr18", "chr22"},
@@ -89,19 +89,19 @@ HUMAN_FOLDS = {
 ALL_HUMAN_CHROMS = set().union(*HUMAN_FOLDS.values())
 ALL_MOUSE_CHROMS = {f"chr{i}" for i in range(1, 20)}
 
-print(f"=== [Phase 2] 设备: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) | AMP={AMP_DTYPE} | C++17={has_cpp_accel()} ===", flush=True)
+print(f"=== [Phase 2] Device: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) | AMP={AMP_DTYPE} | C++17={has_cpp_accel()} ===", flush=True)
 
 
 def ensure_file(dst: Path, urls, min_bytes: int = 100000):
     if dst.exists() and dst.stat().st_size >= min_bytes:
-        print(f"  [已就绪] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
+        print(f"  [Ready] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
         return
     for u in urls:
-        print(f"  [下载] {dst.name} <- {u}", flush=True)
+        print(f"  [Download] {dst.name} <- {u}", flush=True)
         r = subprocess.run(["wget", "-q", "--tries=2", "--timeout=45", "-O", str(dst), u])
         if r.returncode == 0 and dst.exists() and dst.stat().st_size >= min_bytes:
             return
-    raise RuntimeError(f"无法下载 {dst}")
+    raise RuntimeError(f"Failed to download {dst}")
 
 
 hg_2bit = DATA_DIR / "hg38.2bit"
@@ -122,7 +122,7 @@ ensure_file(mm_bed, ["https://polyasite.unibas.ch/download/atlas/2.0/GRCm38.96/a
 
 
 def build_tandem_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set):
-    """统一口径提取全基因组活跃串联 3'UTR APA 位点 (TPM>=0.5, M>=2, tot_tpm>=5.0)"""
+    """Extract active genome-wide tandem 3'UTR APA loci under a unified protocol (TPM>=0.5, M>=2, tot_tpm>=5.0)."""
     by_cs = defaultdict(list)
     with gzip.open(bed_gz, "rt", encoding="ascii", errors="ignore") as f:
         for line in f:
@@ -199,13 +199,13 @@ def build_tandem_loci(bed_gz: Path, twobit_path: Path, allowed_chroms: set):
 
 
 t0 = time.time()
-print("\n=== [0] 构建全人类 (chr1-22) 与全小鼠 (mm10 chr1-19) 统一口径数据集 ===", flush=True)
+print("\n=== [0] Building unified-protocol whole-human (chr1-22) and whole-mouse (mm10 chr1-19) datasets ===", flush=True)
 hu_X, hu_G, hu_Y, hu_lens, hu_meta = build_tandem_loci(hu_bed, hg_2bit, ALL_HUMAN_CHROMS)
 mm_X, mm_G, mm_Y, mm_lens, mm_meta = build_tandem_loci(mm_bed, mm_2bit, ALL_MOUSE_CHROMS)
-print(f"  Human chr1-22 : {len(hu_lens):,} 串联位点 ({len(hu_X):,} PAS)", flush=True)
-print(f"  Mouse chr1-19 : {len(mm_lens):,} 串联位点 ({len(mm_X):,} PAS) ({time.time()-t0:.1f}s)", flush=True)
+print(f"  Human chr1-22 : {len(hu_lens):,} tandem loci ({len(hu_X):,} PAS)", flush=True)
+print(f"  Mouse chr1-19 : {len(mm_lens):,} tandem loci ({len(mm_X):,} PAS) ({time.time()-t0:.1f}s)", flush=True)
 
-# 加载 v2.0 (256-nt) 与 v3.0 (1,024-nt) 126-RBP 编码器并预计算表征
+# Load v2.0 (256-nt) and v3.0 (1,024-nt) 126-RBP encoders and precompute embeddings
 ckpt_r3 = torch.load(CKPT_DIR / "rbp126_v3_1024nt_backbone.pt", map_location=DEVICE, weights_only=False)
 rbp_names = ckpt_r3["rbps"]
 n_rbps = len(rbp_names)
@@ -228,14 +228,14 @@ def extract_v3_rbp(X_u8: np.ndarray, tag: str, bs: int = 256):
         embs.append(emb.float().cpu().numpy().astype(np.float16))
         plocs.append(pl.float().cpu().numpy().astype(np.float16))
         pwids.append(pw.float().cpu().numpy().astype(np.float16))
-    print(f"  [v3.0 1024-nt RBP 特征] {tag}: {len(X_u8):,} PAS ({time.time()-t1:.1f}s)", flush=True)
+    print(f"  [v3.0 1024-nt RBP feat] {tag}: {len(X_u8):,} PAS ({time.time()-t1:.1f}s)", flush=True)
     return np.concatenate(embs, 0), np.concatenate(plocs, 0), np.concatenate(pwids, 0)
 
 
 @torch.no_grad()
 def extract_v2_rbp(X_1024_u8: np.ndarray, tag: str, bs: int = 512):
     t1 = time.time()
-    # 截取中心 256-nt [384:640]
+    # Crop central 256-nt [384:640]
     X_256 = X_1024_u8[:, 384:640]
     embs = []
     for st in range(0, len(X_256), bs):
@@ -243,7 +243,7 @@ def extract_v2_rbp(X_1024_u8: np.ndarray, tag: str, bs: int = 512):
         with torch.amp.autocast("cuda", dtype=AMP_DTYPE):
             emb, _ = enc_v2.extract_embedding(xb)
         embs.append(emb.float().cpu().numpy().astype(np.float16))
-    print(f"  [v2.0 256-nt RBP 特征]  {tag}: {len(X_256):,} PAS ({time.time()-t1:.1f}s)", flush=True)
+    print(f"  [v2.0 256-nt RBP feat]  {tag}: {len(X_256):,} PAS ({time.time()-t1:.1f}s)", flush=True)
     return np.concatenate(embs, 0)
 
 
@@ -254,7 +254,7 @@ mm_R2 = extract_v2_rbp(mm_X, "Mouse chr1-19")
 
 
 # =============================================================================
-# 辅助 256-nt 消融模型 (用于同口径 Table 1 对比: Seq-Only 256nt vs v2 256nt+126RBP)
+# Auxiliary 256-nt ablation model (for unified-protocol Table 1 comparison: Seq-Only 256-nt vs v2 256-nt+126RBP)
 # =============================================================================
 class AblationGeneAPA256(nn.Module):
     def __init__(self, rbp_emb_dim: int = 0, d_site: int = 160, d_comp: int = 192):
@@ -304,7 +304,7 @@ class AblationGeneAPA256(nn.Module):
         return torch.cat([logp[b, :m] for b, m in enumerate(lens)], dim=0)
 
 
-# 为 V3RBP126GeneAPA1024 补充带 batch lens 的训练 forward
+# Extend V3RBP126GeneAPA1024 with a batched forward pass accepting locus lengths
 class TrainableV3APA(V3RBP126GeneAPA1024):
     def forward(self, x_oh, x_r, geom, lens):
         h = self.stem(x_oh.transpose(1, 2))
@@ -438,9 +438,9 @@ def calc_metrics(ps, ys, lens_arr):
 
 
 # =============================================================================
-# MILESTONE 1: 全人类基因组 4 折交叉验证 (chr1-22) + 严格同口径消融表
+# MILESTONE 1: Whole-human-genome 4-fold cross-validation (chr1-22) + unified-protocol ablation table
 # =============================================================================
-print("\n=== [Milestone 1] 全人类基因组 4 折交叉验证 (chr1-22) & 统一口径消融 ===", flush=True)
+print("\n=== [Milestone 1] Whole-Human-Genome 4-Fold CV (chr1-22) & Unified-Protocol Ablation ===", flush=True)
 t_m1 = time.time()
 oof_preds_v3 = np.zeros(len(hu_Y), dtype=np.float32)
 fold_models_v3 = []
@@ -461,16 +461,16 @@ for f in range(4):
     mm_preds_folds.append(mm_p_f)
     fold_models_v3.append(st_f)
     fold_rows.append({"fold": f, "chroms": ",".join(sorted(HUMAN_FOLDS[f])), "n_loci": len(va_idx), "r": r_f, "rho": rho_f, "top1": top1_f})
-    print(f"  [v3.0 1024-nt Fold {f}] n={len(va_idx):,} 基因 | r={r_f:.4f} | ρ={rho_f:.4f} | Top-1={top1_f*100:.1f}% ({time.time()-t_m1:.1f}s)", flush=True)
+    print(f"  [v3.0 1024-nt Fold {f}] n={len(va_idx):,} loci | r={r_f:.4f} | ρ={rho_f:.4f} | Top-1={top1_f*100:.1f}% ({time.time()-t_m1:.1f}s)", flush=True)
 
 wg_r, wg_rho, wg_top1 = calc_metrics(oof_preds_v3, hu_Y, hu_lens)
-print(f"\n>>> 全人类基因组 4 折 Out-of-Fold 总成绩 (chr1-22, {len(hu_lens):,} 基因, {len(hu_Y):,} PAS):", flush=True)
+print(f"\n>>> Whole-Human-Genome 4-Fold Out-of-Fold Summary (chr1-22, {len(hu_lens):,} loci, {len(hu_Y):,} PAS):", flush=True)
 print(f"    Pearson r = {wg_r:.4f} | Spearman ρ = {wg_rho:.4f} | Dominant PAS Top-1 = {wg_top1*100:.1f}%", flush=True)
 
-# 统一口径消融对比 (在完全相同的 Fold 0 留出染色体上同台训练评测 3 个架构)
+# Unified-protocol ablation comparison (train & evaluate all 3 architectures on the exact same Fold 0 held-out chromosomes)
 va0 = np.where(locus_fold == 0)[0]
 tr0 = np.where(locus_fold != 0)[0]
-print("\n  [统一口径消融 Table 1 (Fold 0, n={:,} 人类基因 + 全鼠 chr1-19 {:,} 基因)]".format(len(va0), len(mm_lens)), flush=True)
+print("\n  [Unified-Protocol Ablation Table 1 (Fold 0, n={:,} human loci + whole-mouse chr1-19 {:,} loci)]".format(len(va0), len(mm_lens)), flush=True)
 
 m_seq256 = AblationGeneAPA256(rbp_emb_dim=0).to(DEVICE)
 _, _, r_s256, rho_s256, t1_s256 = train_and_eval_model(m_seq256, tr0, va0, hu_X, hu_R2, crop_256=True, epochs=10)
@@ -480,23 +480,23 @@ m_v2_256 = AblationGeneAPA256(rbp_emb_dim=hu_R2.shape[1]).to(DEVICE)
 _, _, r_v2, rho_v2, t1_v2 = train_and_eval_model(m_v2_256, tr0, va0, hu_X, hu_R2, crop_256=True, epochs=10)
 mr_v2, mrho_v2, mt1_v2 = calc_metrics(predict_mouse_all(m_v2_256, mm_R2, crop_256=True), mm_Y, mm_lens)
 
-# v3.0 Fold 0 单独与 4-Fold 集成成绩
+# v3.0 single Fold 0 and 4-fold ensemble metrics
 m_v3_f0 = TrainableV3APA(rbp_emb_dim=hu_R3.shape[1]).to(DEVICE)
 m_v3_f0.load_state_dict(fold_models_v3[0])
 mr_v3_f0, mrho_v3_f0, mt1_v3_f0 = calc_metrics(mm_preds_folds[0], mm_Y, mm_lens)
 
 # =============================================================================
-# MILESTONE 2: 全小鼠基因组 mm10 chr1-19 (4-Fold Ensemble Zero-Shot)
+# MILESTONE 2: Whole-mouse-genome mm10 chr1-19 (4-Fold Ensemble Zero-Shot)
 # =============================================================================
 mm_ens = np.mean(mm_preds_folds, axis=0)
 mm_r_ens, mm_rho_ens, mm_t1_ens = calc_metrics(mm_ens, mm_Y, mm_lens)
-print(f"\n=== [Milestone 2] 全小鼠基因组 mm10 chr1-19 零样本结果 ({len(mm_lens):,} 基因, {len(mm_Y):,} PAS) ===", flush=True)
+print(f"\n=== [Milestone 2] Whole-Mouse-Genome mm10 chr1-19 Zero-Shot Results ({len(mm_lens):,} loci, {len(mm_Y):,} PAS) ===", flush=True)
 print(f"  Seq-Only 256-nt (Fold 0)        : r={mr_s256:.4f} | ρ={mrho_s256:.4f} | Top-1={mt1_s256*100:.1f}%", flush=True)
 print(f"  v2.0 256-nt + 126-RBP (Fold 0)  : r={mr_v2:.4f} | ρ={mrho_v2:.4f} | Top-1={mt1_v2*100:.1f}%", flush=True)
 print(f"  v3.0 1024-nt + 126-RBP (Fold 0) : r={mr_v3_f0:.4f} | ρ={mrho_v3_f0:.4f} | Top-1={mt1_v3_f0*100:.1f}%", flush=True)
 print(f"  v3.0 1024-nt 4-Fold Ensemble    : r={mm_r_ens:.4f} | ρ={mm_rho_ens:.4f} | Top-1={mm_t1_ens*100:.1f}%", flush=True)
 
-# 按小鼠染色体分项统计
+# Per-chromosome breakdown for mouse
 mm_offsets = np.zeros(len(mm_lens) + 1, dtype=np.int64); mm_offsets[1:] = np.cumsum(mm_lens)
 mm_chr_rows = []
 for ch in [f"chr{i}" for i in range(1, 20)]:
@@ -509,7 +509,7 @@ for ch in [f"chr{i}" for i in range(1, 20)]:
     mm_chr_rows.append({"chrom": ch, "n_loci": len(idxs), "n_pas": len(ys_c), "r": round(rc, 4), "rho": round(rhoc, 4), "top1": round(t1c, 4)})
 pd.DataFrame(mm_chr_rows).to_csv(OUT_DIR / "whole_mouse_chr1_19_zeroshot.csv", index=False)
 
-# 保存统一口径 Table 1 消融表
+# Save unified-protocol Table 1 ablation results
 ablation_df = pd.DataFrame([
     {"Model": "Seq-Only (256-nt, No RBP)", "Human_Fold0_r": round(r_s256, 4), "Human_Fold0_rho": round(rho_s256, 4), "Human_Fold0_Top1": round(t1_s256, 4),
      "Mouse_chr1_19_r": round(mr_s256, 4), "Mouse_chr1_19_rho": round(mrho_s256, 4), "Mouse_chr1_19_Top1": round(mt1_s256, 4)},
@@ -523,9 +523,9 @@ ablation_df = pd.DataFrame([
 ablation_df.to_csv(OUT_DIR / "table1_unified_ablation.csv", index=False)
 
 # =============================================================================
-# MILESTONE 3: 全人类基因组 ~6,362 串联 APA 基因 x 126-RBP x 真实 TLR7/8 可成药资源库
+# MILESTONE 3: Whole-human-genome ~6,362 tandem APA loci x 126-RBP x empirical TLR7/8 druggable atlas
 # =============================================================================
-print(f"\n=== [Milestone 3] 构建全人类基因组 ({len(hu_lens):,} 串联 APA 位点) RBP-APA x TLR7/8 可成药图谱 (C++17 加速) ===", flush=True)
+print(f"\n=== [Milestone 3] Building whole-human-genome ({len(hu_lens):,} tandem APA loci) RBP-APA x TLR7/8 druggable atlas (C++17 accelerated) ===", flush=True)
 t_m3 = time.time()
 with open(CKPT_DIR / "tlr78_real_model.pkl", "rb") as f:
     tlr_b = pickle.load(f)
@@ -535,7 +535,7 @@ def ens_pred(models, x2d):
     return 0.45 * models[0].predict(x2d) + 0.40 * models[1].predict(x2d) + 0.15 * models[2].predict(x2d)
 
 
-# 预计算全部 64 种 2'-OMe ('m') 3-mer 的真实 2026 Nat Immunol (hTLR7, hTLR8, PBMC IFN-a) 查表，实现 O(1) 纳秒级全基因组扫描!
+# Precompute lookup table for all 64 2'-OMe ('m') 3-mers using empirical 2026 Nat Immunol (hTLR7, hTLR8, PBMC IFN-a) data for O(1) genome-wide scanning
 BASES_RNA = "ACGU"
 all_64_b3 = [a + b + c for a in BASES_RNA for b in BASES_RNA for c in BASES_RNA]
 all_64_c3 = ["mmm"] * 64
@@ -570,10 +570,10 @@ def fast_score_aso(aso_dna: str, use_5mc: bool = True):
     return stealth, m_t7, max_t8, m_ifn
 
 
-# 对全人类基因组全部 6,362 个串联 APA 位点：
-# 1. 取 Out-of-Fold 预测主近端 PAS (WT OOF PAU >= 0.15)
-# 2. 在核心 PAS 调控区 [-45 .. +25 nt] 扫描全部 18-nt 位阻窗 (核心 PAS 元件 AAUAAA / UGUA / DSE 所在黄金靶区)
-# 3. 比较“经典 PAS 核心定位 (-26 nt, 紧贴 AAUAAA)” vs “ImmunoASO 安全最优窗”的全基因组 TLR8 高危率与挽救率！
+# Across all ~6,362 human tandem APA loci:
+# 1. Select the dominant out-of-fold proximal PAS (WT OOF PAU >= 0.15)
+# 2. Scan all 18-nt steric-blocking windows in the core PAS regulatory region [-45 .. +25 nt] (covering AAUAAA / UGUA / DSE)
+# 3. Compare naive core-PAS targeting (-26 nt, directly on AAUAAA) vs ImmunoASO safety-guided selection for genome-wide TLR8 hazard and rescue rates
 atlas_rows = []
 rbp_gw_counts = np.zeros(n_rbps, dtype=np.int32)
 n_haz_naive = 0
@@ -590,7 +590,7 @@ for li, (ch, sd, coords, tot_tpm, seqs_str) in enumerate(hu_meta):
     if float(oof_p[prox_j]) < 0.15:
         continue
     p_seq = seqs_str[prox_j]  # 1,024 nt, PAS cleavage site at index 512
-    # 核心 RBP 归因 (Local ±128 nt)
+    # Core RBP attribution (Local +/-128 nt)
     rp = hu_ploc3[a + prox_j].astype(np.float32)
     top3 = np.argsort(rp)[::-1][:3]
     for ri in top3:
@@ -598,13 +598,13 @@ for li, (ch, sd, coords, tot_tpm, seqs_str) in enumerate(hu_meta):
             rbp_gw_counts[ri] += 1
     top3_str = ",".join(f"{rbp_names[ri]}({rp[ri]:.2f})" for ri in top3)
 
-    # 常规经典位阻窗: 正对上游 PAS 六聚体 (-26 nt -> index 512-26=486)
+    # Naive steric-blocking window: directly over upstream PAS hexamer (-26 nt -> index 512-26=486)
     naive_sub = p_seq[486:504]
     if "N" in naive_sub: continue
     naive_aso = naive_sub.translate(COMP)[::-1]
     st_n, _, t8_n, _ = fast_score_aso(naive_aso, use_5mc=False)
 
-    # ImmunoASO 安全窗口寻优：在核心位阻区 [-45..+25] (index 467..537) 扫全部 53 个 18-nt 窗选最高静默分
+    # ImmunoASO safety-guided window search: scan all 18-nt windows in [-45..+25] (index 467..537) for highest stealth score
     best_v3 = None
     for off_rel in range(-45, 25):
         s_i = HALF + off_rel
@@ -612,7 +612,7 @@ for li, (ch, sd, coords, tot_tpm, seqs_str) in enumerate(hu_meta):
         if "N" in sub or len(sub) != 18: continue
         aso_d = sub.translate(COMP)[::-1]
         st_v, t7_v, t8_v, ifn_v = fast_score_aso(aso_d, use_5mc=True)
-        # 略微偏好靠近核心 (-26..+10) 保证强位阻
+        # Slight preference for core proximity (-26..+10) to preserve strong steric blocking
         prox_bonus = -abs(off_rel + 12) * 0.05
         sc = st_v + prox_bonus
         if best_v3 is None or sc > best_v3[0]:
@@ -641,14 +641,14 @@ n_gw = len(atlas_rows)
 atlas_gz = OUT_DIR / "human_genome_wide_apa_tlr78_atlas.csv.gz"
 pd.DataFrame(atlas_rows).to_csv(atlas_gz, index=False, compression="gzip")
 
-print(f"\n================ 全人类基因组可成药 APA x TLR7/8 资源库审计 ({time.time()-t_m3:.2f}s) ================", flush=True)
-print(f"  全人类基因组活跃可成药串联 APA 位点总数 : {n_gw:,} 个 (覆盖全部 chr1-22)", flush=True)
-print(f"  常规核心位阻设计 (-26nt) TLR8 高危率    : {n_haz_naive:,}/{n_gw:,} ({n_haz_naive/n_gw*100:.1f}%)", flush=True)
-print(f"  ImmunoASO v3.0 安全寻优后 TLR8 高危率   : {n_haz_v3:,}/{n_gw:,} ({n_haz_v3/n_gw*100:.1f}%)", flush=True)
-print(f"  全基因组高危靶点成功挽救率 (Rescued)    : {n_rescued:,}/{max(n_haz_naive,1):,} ({n_rescued/max(n_haz_naive,1)*100:.1f}%)", flush=True)
-print(f"  全基因组平均免疫静默分提升              : {np.mean(st_naive_l):.1f} -> {np.mean(st_v3_l):.1f} (+{np.mean(st_v3_l)-np.mean(st_naive_l):.1f} 分)", flush=True)
+print(f"\n================ Whole-Human-Genome Druggable APA x TLR7/8 Atlas Audit ({time.time()-t_m3:.2f}s) ================", flush=True)
+print(f"  Active druggable human tandem APA loci  : {n_gw:,} (covering all chr1-22)", flush=True)
+print(f"  Naive core-PAS (-26nt) TLR8 hazard rate : {n_haz_naive:,}/{n_gw:,} ({n_haz_naive/n_gw*100:.1f}%)", flush=True)
+print(f"  ImmunoASO v3.0 post-opt TLR8 hazard rate: {n_haz_v3:,}/{n_gw:,} ({n_haz_v3/n_gw*100:.1f}%)", flush=True)
+print(f"  Genome-wide high-risk loci rescued      : {n_rescued:,}/{max(n_haz_naive,1):,} ({n_rescued/max(n_haz_naive,1)*100:.1f}%)", flush=True)
+print(f"  Genome-wide mean stealth score gain     : {np.mean(st_naive_l):.1f} -> {np.mean(st_v3_l):.1f} (+{np.mean(st_v3_l)-np.mean(st_naive_l):.1f} pts)", flush=True)
 
-# 绘制 Phase 2 全基因组四联旗舰报告图
+# Plot Phase 2 whole-genome 4-panel summary report
 fig, axes = plt.subplots(2, 2, figsize=(15.5, 10.5), dpi=180)
 
 # Panel A: Unified-Protocol Ablation (Human Fold 0 + Whole Mouse chr1-19)
@@ -705,5 +705,5 @@ plt.suptitle("ImmunoASO-Design v3.0 Phase 2: Whole-Genome 4-Fold CV, Whole-Mouse
 plt.tight_layout()
 fig_p = OUT_DIR / "phase2_whole_genome_report.png"
 plt.savefig(fig_p, bbox_inches="tight")
-print(f"\n>>> Phase 2 全基因组报告图已保存: {fig_p}", flush=True)
-print(f">>> 全人类可成药图谱已保存: {atlas_gz} ({atlas_gz.stat().st_size/1024:.1f} KB)", flush=True)
+print(f"\n>>> Saved Phase 2 whole-genome report figure: {fig_p}", flush=True)
+print(f">>> Saved whole-human druggable atlas: {atlas_gz} ({atlas_gz.stat().st_size/1024:.1f} KB)", flush=True)

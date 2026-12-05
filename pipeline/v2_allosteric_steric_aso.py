@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """
-ImmunoASO-Design v2.0 架构跃迁：
-从 v1.0 的“粗暴置零遮蔽”升级为【热力学占据率软遮蔽 + ViennaRNA 约束重折叠变构模拟 (Allosteric Refolding)】！
+ImmunoASO-Design v2.0 Architectural Upgrade:
+From v1.0 "naive zero-masking" to [Thermodynamic Occupancy Soft-Masking + ViennaRNA Constrained Allosteric Refolding].
 ================================================================================
-物理原理（高度契合你们组 PARN 重塑 3'UTR 二级结构的机制）：
-  当一条 18-mer 化学修饰位阻 ASO 贴在靶 3'UTR 的 [i, i+18) 区间上时，发生两件物理事件：
-    1. 结合占据率 θ_occ ∈ (0, 1) 由真实热力学驱动力决定:
-         θ_occ = 1 / (1 + exp((ΔG_total + μ_conc) / RT))
-       （2'-MOE / LNA Mixmer 占据率接近 1.0，而弱亲和力序列占据率低）
-    2. 变构重折叠 (Allosteric Remodeling):
-       靶 mRNA 的 [i, i+18) 被 ASO 占住后，无法再与靶标其他区段配对！
-       我们调用 ViennaRNA 硬约束分区函数 `fc.hc_add_up(i+1, 18)` 重新计算剩余 238 nt 的
-       新玻尔兹曼配对概率矩阵，并将【重折叠后的真实结构通道 S_refolded】喂入 Step 3B (r=0.855) 模型！
-  结果对比：
-    - 直观对比 v1.0 (Naive Zero-Mask) vs v2.0 (Thermodynamic + Allosteric Refolding)
-    - 量化每条 ASO 的“直接位阻效应”与“变构结构重塑幅度 (ΔUnpaired on PAS/RBP)”！
+Physical principles (aligned with PARN-mediated 3'UTR secondary-structure remodeling):
+  When an 18-mer chemically modified steric-blocking ASO hybridizes to [i, i+18) of a target 3'UTR, two events occur:
+    1. Binding occupancy theta_occ in (0, 1) is governed by thermodynamic driving force:
+         theta_occ = 1 / (1 + exp((dG_total + mu_conc) / RT))
+       (2'-MOE / LNA Mixmer approaches 1.0 occupancy, whereas weak-affinity chemistries remain poorly occupied.)
+    2. Allosteric Remodeling:
+       Once [i, i+18) of the target mRNA is bound by the ASO, it can no longer base-pair intramolecularly.
+       We apply ViennaRNA hard constraints `fc.hc_add_up(i+1, 18)` to recompute the Boltzmann base-pair probability
+       matrix over the remaining 238 nt and feed the refolded structure channel S_refolded into the Step 3B (r=0.855) model.
+  Outputs:
+    - Direct comparison of v1.0 (Naive Zero-Mask) vs. v2.0 (Thermodynamic + Allosteric Refolding)
+    - Quantification of each ASO's direct steric effect and allosteric structural remodeling (Delta-Unpaired on PAS/RBP).
 """
 import gzip
 import json
@@ -88,10 +88,11 @@ class GeneCompetitiveAPA(nn.Module):
 
 def compute_constrained_structure(seq_rna: str, block_start: int | None = None, block_len: int = 18) -> np.ndarray:
     """
-    计算 256nt RNA 的 2 通道未配对概率 (1nt 与 4nt 滑窗均值)：
-      - 若 block_start is None: 野生型无约束玻尔兹曼系综配对概率
-      - 若提供 block_start: 施加硬约束 `hc_add_up(block_start+1, block_len)` 强制该 18nt 被 ASO 占据、
-        不能与靶标其他区域配对，重新计算剩余 238nt 发生的【变构重折叠】新结构！
+    Compute 2-channel unpaired probabilities (1-nt and 4-nt sliding-window mean) for a 256-nt RNA:
+      - If block_start is None: wild-type unconstrained Boltzmann ensemble pairing probabilities.
+      - If block_start is provided: enforce hard constraint `hc_add_up(block_start+1, block_len)` so the
+        ASO-bound 18-nt window cannot pair intramolecularly, computing the allosterically refolded structure
+        over the remaining 238 nt.
     """
     L = len(seq_rna)
     fc = RNA.fold_compound(seq_rna)
@@ -105,16 +106,16 @@ def compute_constrained_structure(seq_rna: str, block_start: int | None = None, 
     bpp = np.array(fc.bpp())[1:L + 1, 1:L + 1]
     p_paired = np.clip((bpp + bpp.T).sum(axis=1), 0.0, 1.0)
     p_u1 = np.clip(1.0 - p_paired, 0.0, 1.0).astype(np.float32)
-    # 4nt 局部未配对概率近似
+    # 4-nt local unpaired probability approximation
     p_u4 = np.convolve(p_u1, np.ones(4, dtype=np.float32) / 4.0, mode="same")
     st = np.stack([p_u1, p_u4], axis=-1)
     if block_start is not None:
-        # 被 ASO 杂交形成双链的 18nt 对内源 RBP 呈完全双链不可及状态 (0.0)
+        # The 18-nt ASO-hybridized duplex is completely inaccessible to endogenous RBPs (0.0)
         st[block_start:block_start + block_len, :] = 0.0
     return st
 
 
-print("=== [1] 加载人类 FOXP1 全部竞争 PAS 与 Step 3B (r=0.855) 模型 ===", flush=True)
+print("=== [1] Loading all competing human FOXP1 PAS sites and Step 3B (r=0.855) model ===", flush=True)
 req = urllib.request.Request("https://rest.ensembl.org/lookup/symbol/homo_sapiens/FOXP1?expand=0",
                              headers={"Accept": "application/json", "User-Agent": "immuno-aso/2.0"})
 with urllib.request.urlopen(req, timeout=30) as r:
@@ -181,12 +182,12 @@ st_wt_np = S_l[prox_idx].numpy()  # (256, 2)
 up18 = RNA.pfl_fold_up(target_rna, ASO_LEN, 80, 60)
 
 # =============================================================================
-# 2. 对比扫描：v1.0 (粗暴置零) vs v2.0 (热力学占据率软遮蔽 + 约束重折叠变构模拟)
+# 2. Comparative Scan: v1.0 (Naive Zero-Mask) vs. v2.0 (Occupancy Soft-Mask + Constrained Refolding)
 # =============================================================================
-print(f"=== [2] 在 FOXP1 PAS#{prox_idx+1} 上对比 v1.0 (置零) vs v2.0 (热力学占据率 + 约束重折叠) ===", flush=True)
+print(f"=== [2] Comparing v1.0 (Zero-Mask) vs. v2.0 (Occupancy + Constrained Refolding) on FOXP1 PAS#{prox_idx+1} ===", flush=True)
 t0 = time.time()
 n_wins = SEQ_LEN - ASO_LEN + 1
-# 模拟胞内 50 nM 游离 ASO 化学势参考门槛 (~ -16 kcal/mol 为 50% 占据率转折点)
+# Chemical potential threshold simulating 50 nM free intracellular ASO (~ -16 kcal/mol for 50% occupancy)
 MU_CONC = 16.0
 
 res_v1, res_v2_moe, res_v2_ome, occ_moe, occ_ome, allo_shift = [], [], [], [], [], []
@@ -200,25 +201,25 @@ with torch.no_grad():
         dg_dup_raw = float(RNA.duplexfold(w_rna, aso_rna).energy)
         _, dg_self = RNA.fold(aso_rna)
 
-        # 两种化学修饰的真实热力学驱动力与结合占据率 θ_occ:
-        #   - 2'-MOE/LNA Mixmer (高亲和力, -0.35 kcal/mol/nt 增益)
-        #   - 普通 2'-OMe (低亲和力, -0.05 kcal/mol/nt 增益)
+        # Thermodynamic driving force and binding occupancy theta_occ for two chemistries:
+        #   - 2'-MOE/LNA Mixmer (high affinity, -0.35 kcal/mol/nt gain)
+        #   - Plain 2'-OMe (lower affinity, -0.05 kcal/mol/nt gain)
         dg_tot_moe = (dg_dup_raw - 0.35 * ASO_LEN) + dg_open - float(dg_self)
         dg_tot_ome = (dg_dup_raw - 0.05 * ASO_LEN) + dg_open - float(dg_self)
         th_moe = 1.0 / (1.0 + math.exp(np.clip((dg_tot_moe + MU_CONC) / (2.5 * RT), -30, 30)))
         th_ome = 1.0 / (1.0 + math.exp(np.clip((dg_tot_ome + MU_CONC) / (2.5 * RT), -30, 30)))
         occ_moe.append(th_moe); occ_ome.append(th_ome)
 
-        # --- v1.0: 粗暴置零 ---
+        # --- v1.0: Naive zero-masking ---
         X1, S1 = X_g.clone(), S_g.clone()
         X1[prox_idx, i:i + ASO_LEN, :] = 0.0
         S1[prox_idx, i:i + ASO_LEN, :] = 0.0
         p1, _ = model.forward_single_gene(X1, S1, G_g)
         res_v1.append(float(wt_np[prox_idx] - p1[prox_idx].item()))
 
-        # --- v2.0: 约束重折叠 (hc_add_up) + 热力学占据率软融合 ---
+        # --- v2.0: Constrained refolding (hc_add_up) + thermodynamic occupancy soft-blending ---
         st_refold = compute_constrained_structure(target_rna, block_start=i, block_len=ASO_LEN)
-        # 计算非遮蔽区域（尤其是核心 PAS ±35nt）的变构结构改变幅度 (Allosteric Remodeling)
+        # Compute allosteric structural remodeling outside the bound window (especially core PAS +/-35 nt)
         core_mask = np.zeros(SEQ_LEN, dtype=bool)
         core_mask[HALF - 35: HALF + 35] = True
         core_mask[i:i + ASO_LEN] = False
@@ -230,7 +231,7 @@ with torch.no_grad():
             best_allo_st = st_refold.copy()
 
         st_ref_t = torch.from_numpy(st_refold).to(DEVICE)
-        # 按占据率 θ_occ 混合野生态与结合重折叠态：E[state] = (1 - θ)*WT + θ*Bound_Refolded
+        # Mix wild-type and bound-refolded states by occupancy theta_occ: E[state] = (1 - theta)*WT + theta*Bound_Refolded
         for th, res_list in [(th_moe, res_v2_moe), (th_ome, res_v2_ome)]:
             X2, S2 = X_g.clone(), S_g.clone()
             X2[prox_idx, i:i + ASO_LEN, :] *= (1.0 - th)
@@ -238,24 +239,24 @@ with torch.no_grad():
             p2, _ = model.forward_single_gene(X2, S2, G_g)
             res_list.append(float(wt_np[prox_idx] - p2[prox_idx].item()))
 
-print(f"完成 239 个窗口约束重折叠与双化学占据率模拟，耗时 {time.time()-t0:.1f}s", flush=True)
-print(f"  2'-MOE/LNA Mixmer 平均结合占据率 = {np.mean(occ_moe):.1%} vs 普通 2'-OMe = {np.mean(occ_ome):.1%}", flush=True)
-print(f"  最强【变构重折叠】位阻窗: 相对切割点 {best_allo_win - HALF:+d}..{best_allo_win - HALF + ASO_LEN:+d} nt "
-      f"(撬动核心 PAS ±35nt 平均未配对概率变化 Δp = {best_allo_val:.3f}!)", flush=True)
+print(f"Completed 239-window constrained refolding and dual-chemistry occupancy simulation in {time.time()-t0:.1f}s", flush=True)
+print(f"  Mean binding occupancy: 2'-MOE/LNA Mixmer = {np.mean(occ_moe):.1%} vs. Plain 2'-OMe = {np.mean(occ_ome):.1%}", flush=True)
+print(f"  Strongest allosteric refolding window: {best_allo_win - HALF:+d}..{best_allo_win - HALF + ASO_LEN:+d} nt relative to cleavage "
+      f"(core PAS +/-35 nt mean unpaired probability shift dp = {best_allo_val:.3f})", flush=True)
 
-# 找出被 v1.0 误判为“强效”、但被 v2.0 真实热力学淘汰的假阳性窗口（比如 ΔG_open 极高或 GC 太低贴不牢）
+# Identify false-positive windows rated potent by v1.0 but filtered out by v2.0 thermodynamics (e.g., high dG_open or low GC)
 diff_v1_v2 = np.array(res_v1) - np.array(res_v2_ome)
 fp_idx = int(np.argmax(diff_v1_v2))
-print(f"  典型热力学假阳性拦截案例 ({fp_idx - HALF:+d} nt): v1.0 误判 ΔPAU={res_v1[fp_idx]:.3f}, "
-      f"但普通 2'-OMe 占据率仅 {occ_ome[fp_idx]:.0%} -> v2.0 真实效应仅 {res_v2_ome[fp_idx]:.3f} "
-      f"(升级 2'-MOE/LNA Mixmer 后占据率回升至 {occ_moe[fp_idx]:.0%}, 效应恢复至 {res_v2_moe[fp_idx]:.3f}!)", flush=True)
+print(f"  Representative thermodynamic false-positive interception ({fp_idx - HALF:+d} nt): v1.0 predicted dPAU={res_v1[fp_idx]:.3f}, "
+      f"but plain 2'-OMe occupancy is only {occ_ome[fp_idx]:.0%} -> v2.0 true effect is {res_v2_ome[fp_idx]:.3f} "
+      f"(upgrading to 2'-MOE/LNA Mixmer rescues occupancy to {occ_moe[fp_idx]:.0%} and restores effect to {res_v2_moe[fp_idx]:.3f})", flush=True)
 
-# 绘图
+# Plot report
 fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 xs = np.arange(n_wins) - HALF + ASO_LEN / 2
 
-# Panel A: v1.0 置零 vs v2.0 (MOE/LNA Mixmer vs 2'-OMe) 效应曲线
+# Panel A: v1.0 Zero-Mask vs. v2.0 (MOE/LNA Mixmer vs. 2'-OMe) efficacy profiles
 ax = axes[0]
 ax.plot(xs, res_v1, color="#969696", lw=1.4, ls=":", label="v1.0 Naive Zero-Mask (No Thermo)")
 ax.plot(xs, res_v2_moe, color="#d95f02", lw=2.1, label="v2.0 2'-MOE/LNA Mixmer (Refold+Occ)")
@@ -267,7 +268,7 @@ ax.set_title("A. v1.0 Naive vs v2.0 Chemistry-Aware Occupancy", fontsize=10.5, f
 ax.legend(fontsize=7.8, loc="upper right")
 ax.grid(alpha=0.25)
 
-# Panel B: 结合占据率 θ_occ 对比 (为什么化学修饰决定了能不能撬开真实 3'UTR!)
+# Panel B: Binding occupancy theta_occ comparison (how chemistry governs opening real 3'UTRs)
 ax = axes[1]
 ax.plot(xs, occ_moe, color="#d95f02", lw=2.0, label=f"2'-MOE/LNA Mixmer (Mean={np.mean(occ_moe):.0%})")
 ax.plot(xs, occ_ome, color="#2b8cbe", lw=1.8, label=f"Plain 2'-OMe (Mean={np.mean(occ_ome):.0%})")
@@ -279,7 +280,7 @@ ax.set_title("B. Chemistry-Dependent Target Binding Occupancy", fontsize=10.5, f
 ax.legend(fontsize=8)
 ax.grid(alpha=0.25)
 
-# Panel C: 最强变构重折叠窗导致的靶标 3'UTR 局部结构重塑 (Wild-Type vs +ASO)
+# Panel C: Local 3'UTR structural remodeling by the strongest allosteric refolding window (Wild-Type vs. +ASO)
 ax = axes[2]
 pos_x = np.arange(SEQ_LEN) - HALF
 ax.plot(pos_x, st_wt_np[:, 0], color="#7f7f7f", lw=1.6, label="Wild-Type Unpaired Prob")
@@ -296,4 +297,4 @@ ax.grid(alpha=0.25)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "v2_allosteric_refolding_report.png")
 plt.savefig(fig_p, dpi=180)
-print(f">>> v2.0 变构重折叠报告图已保存: {fig_p}", flush=True)
+print(f">>> v2.0 allosteric refolding report figure saved: {fig_p}", flush=True)

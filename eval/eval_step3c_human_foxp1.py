@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Step 3C (真实模型打真靶标):
-用真实人类全基因组训练的 Step 3B Gene-Level Competitive Softmax 模型 (r=0.855) + 8-RBP 专家编码器 (AUROC=0.913)，
-对真实人类 FOXP1 (chr3, 负链) 3'UTR 的全部内源竞争 PAS 位点进行：
-  1. 零样本真实 PAS 相对使用率 (PAU) 预测 vs PolyASite 2.0 实测对比 + 8-RBP 结合预测
-  2. 锁定最强近端 PAS 位点，滑窗模拟 18-mer 位阻型 ASO 遮蔽，通过基因级竞争 Softmax 实时观测：
-     “近端 PAS 暴跌 -> 远端长 3'UTR 自动回升”的完整调控翻转！
-  3. 结合 RNAplfold 热力学与自身免疫 TLR7/8/CpG/G4 安全红线，输出人类 FOXP1 Top 5 位阻 ASO 候选单！
+Step 3C (Real Model on Real Target):
+Using the whole-human-genome-trained Step 3B Gene-Level Competitive Softmax model (r=0.855) + 8-RBP encoder (AUROC=0.913),
+evaluate all endogenous competing PASs in the real human FOXP1 (chr3, minus strand) 3'UTR:
+  1. Zero-shot relative PAU prediction vs PolyASite 2.0 measurements + 8-RBP binding predictions
+  2. Target the strongest proximal PAS with an 18-mer steric-blocking ASO sliding-window scan to observe
+     proximal PAS suppression and concurrent distal long-3'UTR rescue via gene-level competitive softmax
+  3. Combine RNAplfold thermodynamics and autoimmune TLR7/8/CpG/G4 safety filters to output the top 5 human FOXP1 steric ASO candidates
 """
 import csv
 import gzip
@@ -84,7 +84,7 @@ class GeneCompetitiveAPA(nn.Module):
         return F.softmax(logits, dim=0), rbp_probs
 
 
-print("=== [1] 从 Ensembl 查询人类 FOXP1 (GRCh38) 基因座并提取 PolyASite 2.0 全部真实竞争 PAS ===")
+print("=== [1] Querying human FOXP1 (GRCh38) locus from Ensembl and extracting PolyASite 2.0 competing PASs ===")
 req = urllib.request.Request("https://rest.ensembl.org/lookup/symbol/homo_sapiens/FOXP1?expand=0",
                              headers={"Accept": "application/json", "User-Agent": "immuno-apa/1.0"})
 with urllib.request.urlopen(req, timeout=30) as r:
@@ -95,7 +95,7 @@ g_start, g_end = int(ginfo["start"]), int(ginfo["end"])
 g_strand = "+" if int(ginfo["strand"]) == 1 else "-"
 print(f"Human FOXP1 ({ginfo['id']}): {g_chr}:{g_start:,}-{g_end:,} ({g_strand})")
 
-# 提取 FOXP1 基因范围内所有 PolyASite 2.0 真实 TE (3'UTR) poly(A) 位点
+# Extract all PolyASite 2.0 TE (3'UTR) poly(A) sites within the FOXP1 locus
 foxp1_sites = []
 with gzip.open(os.path.join(DATA_DIR, "atlas.clusters.2.0.GRCh38.96.bed.gz"), "rt", encoding="ascii", errors="ignore") as f:
     for line in f:
@@ -113,7 +113,7 @@ with gzip.open(os.path.join(DATA_DIR, "atlas.clusters.2.0.GRCh38.96.bed.gz"), "r
             if tpm >= 0.2:
                 foxp1_sites.append((rep, tpm, cols[10] if len(cols) > 10 else ""))
 
-# 聚焦最主要的串联 3'UTR 基因座（间距 <= 8000 bp 最大总表达集群）
+# Focus on the dominant tandem 3'UTR locus (highest-expression cluster with spacing <= 8000 bp)
 foxp1_sites.sort(key=lambda x: x[0])
 loci, cur = [], [foxp1_sites[0]]
 for item in foxp1_sites[1:]:
@@ -123,13 +123,13 @@ for item in foxp1_sites[1:]:
         loci.append(cur); cur = [item]
 loci.append(cur)
 main_locus = max(loci, key=lambda loc: sum(x[1] for x in loc))
-# 按转录方向排序 (5' -> 3': 近端在前，远端在后)
+# Sort in transcriptional orientation (5' -> 3': proximal first, distal last)
 main_locus.sort(key=lambda x: x[0], reverse=(g_strand == "-"))
 tot_tpm = sum(x[1] for x in main_locus)
 M = len(main_locus)
-print(f"定位到 FOXP1 主 3'UTR 串联 APA 基因座: 共 {M} 个真实内源竞争 PAS (总 TPM = {tot_tpm:.1f})")
+print(f"Located primary FOXP1 3'UTR tandem APA locus: {M} endogenous competing PASs (total TPM = {tot_tpm:.1f})")
 
-# 提取每个 PAS 位点的 256nt 真实 RNA 序列与 RNAplfold 二级结构
+# Extract 256-nt RNA sequences and RNAplfold secondary structure features for each PAS
 tb = py2bit.open(os.path.join(DATA_DIR, "hg38.2bit"))
 seqs_rna, X_list, S_list, obs_pau, coords = [], [], [], [], []
 for rep, tpm, sig in main_locus:
@@ -154,7 +154,7 @@ X_gene = torch.stack(X_list).to(DEVICE)   # (M, 256, 4)
 S_gene = torch.stack(S_list).to(DEVICE)   # (M, 256, 2)
 obs_pau = np.array(obs_pau, dtype=np.float32)
 
-# 构造 6 维基因内竞争几何特征
+# Construct 6D intra-gene competitive geometry features
 c0 = coords[0]
 rel_coords = [abs(c - c0) for c in coords]
 span = max(rel_coords[-1] - rel_coords[0], 1)
@@ -167,7 +167,7 @@ for k in range(M):
                math.log1p(d_next) / 10.0, math.log(M) / 3.0]
 G_gene = torch.from_numpy(geom).to(DEVICE)
 
-# 加载 Step 3B (r=0.855) 真实权重进行推理
+# Load trained Step 3B (r=0.855) weights for inference
 model = GeneCompetitiveAPA(RBP_CKPT, STEP3A_CKPT, d_comp=128).to(DEVICE)
 model.load_state_dict(torch.load(STEP3B_CKPT, map_location=DEVICE, weights_only=True))
 model.eval()
@@ -177,24 +177,24 @@ with torch.no_grad():
 wt_pred_np = wt_pred_pau.cpu().numpy()
 wt_rbp_np = wt_rbp_probs.cpu().numpy()
 
-print("\n=== [2] 真实人类 FOXP1 竞争 PAS 实测 vs 模型预测 PAU 与 Top RBP 结合 ===")
-print(f"{'Site':<6}{'5->3偏移':<10}{'实测PAU':<10}{'预测PAU':<10}{'Top 预测结合 RBP (AUROC=0.913)'}")
+print("\n=== [2] Human FOXP1 Competing PAS: Observed vs Predicted PAU & Top RBP Binding ===")
+print(f"{'Site':<6}{'5->3 Off':<10}{'Obs PAU':<10}{'Pred PAU':<10}{'Top Predicted RBP Binding (AUROC=0.913)'}")
 for k in range(M):
     top_r = sorted(zip(RBPS, wt_rbp_np[k]), key=lambda x: -x[1])[:3]
     r_str = ", ".join(f"{n}:{p:.2f}" for n, p in top_r)
     tag = " [Distal]" if k == M - 1 else (" [Proximal]" if k == 0 else "")
     print(f"PAS#{k+1:<2}{rel_coords[k]:>5} nt  {obs_pau[k]:<10.3f}{wt_pred_np[k]:<10.3f}{r_str}{tag}")
 
-# 锁定一个高活跃的非远端近端/中间 PAS 作为位阻 ASO 靶点（目标：压低它，把表达推回远端长 3'UTR！）
+# Select the most active non-distal (proximal/middle) PAS as the steric ASO target to shift usage back to the distal long 3'UTR
 prox_idx = int(np.argmax(wt_pred_np[:-1]))
 dist_idx = M - 1
-print(f"\n>>> 锁定 FOXP1 活跃近端靶位点: PAS#{prox_idx+1} (野生型预测 PAU={wt_pred_np[prox_idx]:.3f}, "
-      f"远端 PAS#{dist_idx+1} PAU={wt_pred_np[dist_idx]:.3f})")
+print(f"\n>>> Targeted active proximal FOXP1 site: PAS#{prox_idx+1} (WT pred PAU={wt_pred_np[prox_idx]:.3f}, "
+      f"distal PAS#{dist_idx+1} PAU={wt_pred_np[dist_idx]:.3f})")
 
 # =============================================================================
-# 3. 真实模型驱动的 18-mer 位阻 ASO 全长扫描 + 基因级远端回升模拟
+# 3. Model-driven 18-mer steric ASO full-window scan + gene-level distal rescue simulation
 # =============================================================================
-print("\n=== [3] 用 r=0.855 基因级竞争模型扫描 239 条 18-mer 位阻 ASO ===")
+print("\n=== [3] Scanning 239 18-mer steric-blocking ASOs with Step 3B (r=0.855) gene-level competitive model ===")
 target_rna = seqs_rna[prox_idx]
 up18 = RNA.pfl_fold_up(target_rna, ASO_LEN, 80, 60)
 n_wins = SEQ_LEN - ASO_LEN + 1
@@ -204,14 +204,14 @@ with torch.no_grad():
     for i in range(n_wins):
         X_mod = X_gene.clone()
         S_mod = S_gene.clone()
-        # 物理位阻遮蔽：ASO 贴合 [i, i+18) 后，该区间对 RBP/CPSF 不可见且呈双链态
+        # Physical steric occlusion: once the ASO binds [i, i+18), the region is occluded from RBP/CPSF and double-stranded
         X_mod[prox_idx, i:i + ASO_LEN, :] = 0.0
         S_mod[prox_idx, i:i + ASO_LEN, :] = 0.0
         p_mod, _ = model.forward_single_gene(X_mod, S_mod, G_gene)
         p_mod_np = p_mod.cpu().numpy()
 
-        d_prox = float(wt_pred_np[prox_idx] - p_mod_np[prox_idx])   # 近端下降幅度 (越大越好)
-        d_dist = float(p_mod_np[dist_idx] - wt_pred_np[dist_idx])   # 远端回升幅度 (越大越好)
+        d_prox = float(wt_pred_np[prox_idx] - p_mod_np[prox_idx])   # Proximal suppression magnitude (higher is better)
+        d_dist = float(p_mod_np[dist_idx] - wt_pred_np[dist_idx])   # Distal rescue magnitude (higher is better)
 
         w_rna = target_rna[i:i + ASO_LEN]
         aso_rna = "".join(COMP_RNA[b] for b in reversed(w_rna))
@@ -223,7 +223,7 @@ with torch.no_grad():
         _, dg_self = RNA.fold(aso_rna)
         dg_tot = dg_dup_moe + dg_open - float(dg_self)
 
-        # 自免安全红线
+        # Autoimmune safety filters
         flags, tox = [], 0.0
         gu = (aso_rna.count("G") + aso_rna.count("U")) / ASO_LEN
         if "UUUU" in aso_rna or "UGUGU" in aso_rna or "GUUG" in aso_rna:
@@ -257,8 +257,8 @@ for c in sorted_c:
     if len(top5) == 5:
         break
 
-print(f"\n>>> 真实人类 FOXP1 PAS#{prox_idx+1} Top 5 位阻型 ASO (由 r=0.855 基因级竞争模型预测):")
-print(f"{'Rank':<5}{'相对切割点':<12}{'ASO (5->3 DNA)':<20}{'近端ΔPAU':<10}{'远端回升':<10}{'ΔG_tot':<9}{'毒分':<6}{'标记'}")
+print(f"\n>>> Human FOXP1 PAS#{prox_idx+1} Top 5 Steric-Blocking ASOs (Step 3B r=0.855 gene-level competitive model):")
+print(f"{'Rank':<5}{'Rel CS Pos':<12}{'ASO (5->3 DNA)':<20}{'Prox dPAU':<10}{'Dist +dPAU':<10}{'dG_tot':<9}{'Tox':<6}{'Flags'}")
 for idx, c in enumerate(top5, 1):
     fl = ",".join(c["flags"]) if c["flags"] else "CLEAN"
     print(f"#{idx:<4}{c['pos_rel']:+4d}..{c['pos_rel']+ASO_LEN:+4d}  {c['aso_dna']:<20}"
@@ -273,11 +273,11 @@ with open(csv_p, "w", newline="", encoding="utf-8") as f:
         row["flags"] = ";".join(c["flags"]) if c["flags"] else "CLEAN"
         w.writerow(row)
 
-# 绘图
+# Plot results
 fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
-# Panel A: FOXP1 全部竞争 PAS 的实测 vs 预测 PAU
+# Panel A: Observed vs predicted PAU across all FOXP1 competing PASs
 ax = axes[0]
 x_s = np.arange(M)
 w_b = 0.36
@@ -290,7 +290,7 @@ ax.set_title("A. Human FOXP1 Competing PAS (Obs vs Pred)", fontsize=10.5, fontwe
 ax.legend(fontsize=8)
 ax.grid(axis="y", alpha=0.3)
 
-# Panel B: 滑窗位阻效应图（近端下降 vs 远端自动回升）
+# Panel B: Sliding-window steric effect (proximal suppression vs distal rescue)
 ax = axes[1]
 xs = [c["pos_rel"] + ASO_LEN / 2 for c in cands]
 ax.plot(xs, [c["d_prox"] for c in cands], color="#d62728", lw=2.0, label="Proximal PAS Suppression (-ΔPAU)")
@@ -306,7 +306,7 @@ ax.set_title(f"B. In Silico Steric ASO Scan on FOXP1 PAS#{prox_idx+1}", fontsize
 ax.legend(fontsize=7.8, loc="upper right")
 ax.grid(alpha=0.25)
 
-# Panel C: Top #1 ASO 处理前后的基因内 APA 切换柱状图
+# Panel C: Intra-gene APA isoform shift before/after Top #1 ASO
 ax = axes[2]
 best_c = top5[0]
 cats = [f"Proximal Target\n(PAS#{prox_idx+1})", f"Distal Long 3'UTR\n(PAS#{dist_idx+1})"]
@@ -328,4 +328,4 @@ ax.grid(axis="y", alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "step3c_human_foxp1_aso.png")
 plt.savefig(fig_p, dpi=180)
-print(f"\n>>> 结果图: {fig_p}\n>>> 候选表: {csv_p}")
+print(f"\n>>> Figure: {fig_p}\n>>> Candidates CSV: {csv_p}")

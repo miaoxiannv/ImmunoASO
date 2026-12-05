@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Step 2 数据工程：修复 Step 1 的两个真实数据病根（使用已缓存的真实公开文件）
+Step 2 Data Engineering: resolve two real-data bottlenecks from Step 1 (using cached public files)
   1. eclip_balanced_{train,val,test}.npz:
-     全转录组 8 个核心 RBP (PTBP1/CSTF2/CSTF2T/CPSF6/PABPC4/HNRNPK/HNRNPC/U2AF2) 真实 eCLIP 峰
-     + 同链 ±600nt 背景匹配的阴性对照，按染色体严格划分 (chr1-17 / chr18-19 / chr20-22)
+     Transcriptome-wide eCLIP peaks for 8 core RBPs (PTBP1/CSTF2/CSTF2T/CPSF6/PABPC4/HNRNPK/HNRNPC/U2AF2)
+     + same-strand +/-600 nt background-matched negatives, strictly split by chromosome (chr1-17 / chr18-19 / chr20-22).
   2. pau_relative_{train,val,test}.npz:
-     PolyASite 2.0 按基因分组，只保留多 PAS 基因 (>=2 个 3'UTR 位点, 基因总 TPM >= 5.0)，
-     计算基因内相对使用率 PAU_k = TPM_k / sum(TPM_gene)，彻底消除启动子转录速率混杂！
+     PolyASite 2.0 grouped by gene, retaining multi-PAS genes (>=2 3'UTR sites, total gene TPM >= 5.0),
+     computing intra-gene relative usage PAU_k = TPM_k / sum(TPM_gene) to remove promoter transcription-rate confounding.
 """
 import gzip
 import os
@@ -61,9 +61,9 @@ def fetch_seq_arr(ch: str, center: int, strand: str):
 
 
 # =============================================================================
-# 1. 构建全转录组 8-RBP 平衡 eCLIP 数据集
+# 1. Build transcriptome-wide 8-RBP balanced eCLIP dataset
 # =============================================================================
-print("=== [1] 构建全转录组 8-RBP 平衡 eCLIP 数据集 (按染色体严格划分) ===")
+print("=== [1] Building transcriptome-wide 8-RBP balanced eCLIP dataset (strict chromosome split) ===")
 t0 = time.time()
 rbp_intervals = {}
 all_peaks = []  # (ch, center, strand, rbp_idx)
@@ -107,7 +107,7 @@ def check_rbp_vec(ch: str, strand: str, st: int, en: int):
     return vec
 
 
-# 合并所有峰中心（按 64nt 网格去重），并为每个阳性峰生成一个同链 ±600nt 匹配阴性对照
+# Merge all peak centers (deduplicated on a 64 nt grid) and sample a same-strand +/-600 nt matched negative per positive
 rng = np.random.default_rng(42)
 seen_bins = set()
 eclip_splits = {sp: {"X": [], "y": []} for sp in ("train", "val", "test")}
@@ -119,7 +119,7 @@ for ch, center, strand, _ in all_peaks:
     seen_bins.add(bkey)
     sp = get_split(ch)
 
-    # 阳性窗口
+    # Positive window
     arr = fetch_seq_arr(ch, center, strand)
     if arr is not None:
         vec = check_rbp_vec(ch, strand, center - HALF, center + HALF)
@@ -127,7 +127,7 @@ for ch, center, strand, _ in all_peaks:
             eclip_splits[sp]["X"].append(arr)
             eclip_splits[sp]["y"].append(vec)
 
-    # 匹配背景阴性对照（同链偏移 ±600 nt，确保无任何 RBP 峰重叠）
+    # Matched background negative (same strand shifted by +/-600 nt, verified to overlap no RBP peaks)
     shift = 600 if rng.random() < 0.5 else -600
     neg_c = center + shift
     neg_vec = check_rbp_vec(ch, strand, neg_c - HALF, neg_c + HALF)
@@ -142,14 +142,14 @@ for sp in ("train", "val", "test"):
     y = np.stack(eclip_splits[sp]["y"]).astype(np.float32)
     np.savez_compressed(os.path.join(PROC_DIR, f"eclip_balanced_{sp}.npz"), X=X, y=y, rbps=np.array(RBPS))
     rates = ", ".join(f"{r}:{int(y[:,i].sum())}" for i, r in enumerate(RBPS))
-    print(f"  [eCLIP {sp:<5}] N={len(X):>6,} | 各RBP阳性样本数: {rates}")
-print(f"eCLIP 平衡集构建耗时 {time.time() - t0:.1f}s")
+    print(f"  [eCLIP {sp:<5}] N={len(X):>6,} | Positive counts per RBP: {rates}")
+print(f"Balanced eCLIP dataset built in {time.time() - t0:.1f}s")
 
 
 # =============================================================================
-# 2. 构建 PolyASite 2.0 基因内相对 APA 使用率 (PAU) 数据集
+# 2. Build PolyASite 2.0 intra-gene relative APA usage (PAU) dataset
 # =============================================================================
-print("\n=== [2] 构建 PolyASite 2.0 基因内相对 APA 使用率 (PAU) 数据集 ===")
+print("\n=== [2] Building PolyASite 2.0 intra-gene relative APA usage (PAU) dataset ===")
 t1 = time.time()
 gene_clusters = defaultdict(list)  # (ch, strand, gene) -> list of (rep_site, tpm)
 
@@ -183,9 +183,9 @@ for (ch, strand, gene), items in gene_clusters.items():
     if len(items) < 2:
         continue
     tot_tpm = sum(x[1] for x in items)
-    if tot_tpm < 5.0:  # 过滤表达极低、相对比例噪音过大的基因
+    if tot_tpm < 5.0:  # Filter very low-expression genes with noisy relative ratios
         continue
-    # 按转录方向排序（+ 链从小到大，- 链从大到小）
+    # Sort in transcription direction (ascending on '+' strand, descending on '-' strand)
     items.sort(key=lambda x: x[0], reverse=(strand == "-"))
     sp = get_split(ch)
     n_genes_used += 1
@@ -200,10 +200,10 @@ for (ch, strand, gene), items in gene_clusters.items():
         pau_splits[sp]["is_distal"].append(1.0 if rank_i == n_sites - 1 else 0.0)
 
 tb.close()
-print(f"保留多 PAS 高置信基因: {n_genes_used:,} 个, 耗时 {time.time() - t1:.1f}s")
+print(f"Retained high-confidence multi-PAS genes: {n_genes_used:,} in {time.time() - t1:.1f}s")
 for sp in ("train", "val", "test"):
     X = np.stack(pau_splits[sp]["X"]).astype(np.uint8)
     pau = np.array(pau_splits[sp]["pau"], dtype=np.float32)
     distal = np.array(pau_splits[sp]["is_distal"], dtype=np.float32)
     np.savez_compressed(os.path.join(PROC_DIR, f"pau_relative_{sp}.npz"), X=X, pau=pau, is_distal=distal)
-    print(f"  [PAU   {sp:<5}] N={len(X):>6,} | PAU 均值={pau.mean():.3f} | PAU 标准差={pau.std():.3f}")
+    print(f"  [PAU   {sp:<5}] N={len(X):>6,} | PAU mean={pau.mean():.3f} | PAU std={pau.std():.3f}")

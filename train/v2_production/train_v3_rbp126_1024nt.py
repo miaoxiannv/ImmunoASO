@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
-v3.0 长上下文底座升级：1,024-nt (±512 nt) 126-RBP 双视野基础编码器 (A100 BF16)
+v3.0 Long-Context Backbone Upgrade: 1,024-nt (±512 nt) 126-RBP Dual-Range Foundation Encoder (A100 BF16)
 ================================================================================
-针对 2025 Nature Neuroscience TDP-43 KD 基准暴露的 256-nt 视野瓶颈：
-  1. 将输入序列上下文从 256 nt 扩容 4 倍至 1,024 nt (±512 nt)；
-  2. 采用层次化卷积下采样 (1024 -> 512 -> 256 tokens) + 4 层 Pre-LN Transformer +
-     5 区域空间池化 (远上游 / 核心区 / 远下游 / 全局均值 / 全局最大)，兼顾单碱基基序与长程调控；
-  3. 双视野多任务输出头：
-     - head_local: 预测中心 ±128 nt 内的精确 RBP 结合（与 v2.0 256-nt 严格同口径对比）
-     - head_wide : 预测全窗 ±450 nt 内的长程 RBP 结合（捕捉 TDP-43 / PTBP1 等远端调控因子）
-  4. 训练完成后立即在 2025 Nature Neuroscience TDP-43 KD (3,196 基因) 上与 v2.0 正面对决！
+Addresses the 256-nt context bottleneck exposed by the Nature Neuroscience 2025 TDP-43 KD benchmark:
+  1. Expands input sequence context 4x from 256 nt to 1,024 nt (±512 nt);
+  2. Uses hierarchical convolutional downsampling (1024 -> 512 -> 256 tokens) + 4-layer Pre-LN Transformer +
+     5-zone spatial pooling (far upstream / core / far downstream / global mean / global max) to capture both
+     single-nucleotide motifs and long-range regulation;
+  3. Dual-range multi-task output heads:
+     - head_local: predicts exact RBP binding within ±128 nt of center (direct comparison with v2.0 256-nt)
+     - head_wide : predicts long-range RBP binding across ±450 nt (captures distal regulators such as TDP-43 / PTBP1)
+  4. Immediately benchmarks against v2.0 on Nature Neuroscience 2025 TDP-43 KD (3,196 genes) after training!
 """
 import concurrent.futures
 import gzip
@@ -33,7 +34,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-# 自动确保依赖就绪
+# Automatically ensure required dependencies are installed
 for mod, pkg in [("py2bit", "py2bit"), ("openpyxl", "openpyxl")]:
     try:
         __import__(mod)
@@ -99,12 +100,12 @@ def get_split(ch: str):
     return None
 
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) ===", flush=True)
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) ===", flush=True)
 
-# 0. 确保 hg38.2bit 就绪
+# 0. Ensure hg38.2bit is ready
 hg_dst = os.path.join(DATA_DIR, "hg38.2bit")
 if not (os.path.exists(hg_dst) and os.path.getsize(hg_dst) > 500_000_000):
-    print("[0] 下载 hg38.2bit ...", flush=True)
+    print("[0] Downloading hg38.2bit ...", flush=True)
     for u in [
         "https://hgdownload.gi.ucsc.edu/goldenPath/hg38/bigZips/hg38.2bit",
         "https://hgdownload.soe.ucsc.edu/goldenPath/hg38/bigZips/hg38.2bit",
@@ -112,15 +113,15 @@ if not (os.path.exists(hg_dst) and os.path.getsize(hg_dst) > 500_000_000):
         r = subprocess.run(["wget", "-q", "--tries=2", "--timeout=30", "-O", hg_dst, u])
         if r.returncode == 0 and os.path.exists(hg_dst) and os.path.getsize(hg_dst) > 500_000_000:
             break
-print(f"    hg38.2bit 就绪: {os.path.getsize(hg_dst)/1e6:.1f} MB", flush=True)
+print(f"    hg38.2bit ready: {os.path.getsize(hg_dst)/1e6:.1f} MB", flush=True)
 
 # =============================================================================
-# 1. 拉取 ENCODE 全量 GRCh38 eCLIP 并构建 1,024-nt 双视野零泄露数据集
+# 1. Fetch all ENCODE GRCh38 eCLIP datasets and build leakage-free 1,024-nt dual-range dataset
 # =============================================================================
 NPZ_TR = os.path.join(PROC_DIR, "rbp126_1024_train.npz")
 if not os.path.exists(NPZ_TR):
     t0 = time.time()
-    print("\n=== [1] 从 ENCODE API 并发下载 GRCh38 eCLIP RBP 峰文件 ===", flush=True)
+    print("\n=== [1] Concurrently downloading GRCh38 eCLIP RBP peak files from ENCODE API ===", flush=True)
     q_url = (
         "https://www.encodeproject.org/search/?type=File&file_format=bed&file_format_type=narrowPeak"
         "&assembly=GRCh38&status=released&assay_title=eCLIP&output_type=peaks"
@@ -161,9 +162,9 @@ if not os.path.exists(NPZ_TR):
         for lbl, dst in ex.map(dl_one, selected):
             if dst is not None:
                 dl_files[lbl] = dst
-    print(f"    下载完成: {len(dl_files)} 个 RBP ({time.time()-t0:.1f}s)", flush=True)
+    print(f"    Download complete: {len(dl_files)} RBPs ({time.time()-t0:.1f}s)", flush=True)
 
-    print("\n=== [2] 构建 1,024-nt 双视野 (±128 nt 局部 + ±450 nt 长程) 数据集 ===", flush=True)
+    print("\n=== [2] Building 1,024-nt dual-range (±128 nt local + ±450 nt wide) dataset ===", flush=True)
     t1 = time.time()
     raw_peaks = {}
     for lbl, fp in sorted(dl_files.items()):
@@ -186,12 +187,12 @@ if not os.path.exists(NPZ_TR):
     R = len(rbps)
     rbp_to_idx = {r: i for i, r in enumerate(rbps)}
 
-    # 按 (chrom, strand) 用 256-bp bin 归并候选中心，并记录每个 bin 命中的 RBP 集合以高效计算 ±128 / ±450 双视野标签
+    # Group candidate centers into 256-bp bins per (chrom, strand) and record RBP hits per bin for fast ±128 / ±450 dual-range labeling
     bin_rbps = defaultdict(set)
     for r in rbps:
         ri = rbp_to_idx[r]
         pks = raw_peaks[r]
-        # 每个 RBP 最多采样 4,500 个峰以保持均衡与高效
+        # Cap at 4,500 peaks per RBP for class balance and efficiency
         if len(pks) > 4500:
             rng = np.random.default_rng(SEED + ri)
             idx_s = rng.choice(len(pks), 4500, replace=False)
@@ -201,13 +202,13 @@ if not os.path.exists(NPZ_TR):
             b = mid // 256
             bin_rbps[(ch, sd, b)].add(ri)
 
-    # 收集唯一窗口，生成 (X_1024, y_local_128, y_wide_450)
-    # bin 宽 256: 中心 bin 对应 ±128 nt (local)，[b-2, b-1, b, b+1, b+2] 对应约 ±450~512 nt (wide)
+    # Collect unique windows and generate (X_1024, y_local_128, y_wide_450)
+    # 256-bp bin width: center bin covers ±128 nt (local); [b-2, b-1, b, b+1, b+2] covers ~±450-512 nt (wide)
     tb = py2bit.open(hg_dst)
     chroms_len = tb.chroms()
     split_data = {sp: ([], [], []) for sp in ("train", "val", "test")}
 
-    # 控制训练集规模约 ~115,000 窗 (与 v2.0 可比，避免 1024-nt 内存爆表)
+    # Cap training set at ~115,000 windows (comparable to v2.0 while avoiding 1,024-nt memory spikes)
     all_keys = sorted(bin_rbps.keys())
     rng_g = np.random.default_rng(SEED)
     rng_g.shuffle(all_keys)
@@ -252,12 +253,12 @@ if not os.path.exists(NPZ_TR):
             os.path.join(PROC_DIR, f"rbp126_1024_{sp}.npz"),
             X=X_a, y_local=yl_a, y_wide=yw_a, rbps=np.array(rbps)
         )
-        print(f"  [{sp:<5}] N={len(X_a):>7,} | RBP={R} | 局部均值={yl_a.sum(1).mean():.2f} | 长程均值={yw_a.sum(1).mean():.2f}", flush=True)
-    print(f"1,024-nt 数据集构建完成 ({time.time()-t1:.1f}s)", flush=True)
+        print(f"  [{sp:<5}] N={len(X_a):>7,} | RBPs={R} | Local mean={yl_a.sum(1).mean():.2f} | Wide mean={yw_a.sum(1).mean():.2f}", flush=True)
+    print(f"1,024-nt dataset built ({time.time()-t1:.1f}s)", flush=True)
 
 
 # =============================================================================
-# 2. 定义 v3.0 1,024-nt 层次化双视野 126-RBP 基础编码器
+# 2. Define v3.0 1,024-nt hierarchical dual-range 126-RBP foundation encoder
 # =============================================================================
 class RBPFoundationEncoder1024(nn.Module):
     def __init__(self, n_rbps: int, d_model: int = 256, seq_len: int = 1024):
@@ -356,7 +357,7 @@ bce_wid = nn.BCEWithLogitsLoss(pos_weight=pw_wid)
 
 model = RBPFoundationEncoder1024(n_rbps=R, d_model=256, seq_len=SEQ_LEN).to(DEVICE)
 n_params = sum(p.numel() for p in model.parameters()) / 1e6
-print(f"\n=== [3] A100 训练 v3.0 1,024-nt {R}-RBP 双视野基础编码器 ({n_params:.1f}M 参数, BF16, Train={len(ds_tr):,}) ===", flush=True)
+print(f"\n=== [3] Training v3.0 1,024-nt {R}-RBP dual-range foundation encoder on A100 ({n_params:.1f}M params, BF16, Train={len(ds_tr):,}) ===", flush=True)
 
 EPOCHS = 6
 opt = torch.optim.AdamW(model.parameters(), lr=8e-4, weight_decay=2e-4)
@@ -364,7 +365,7 @@ sch = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=8e-4, epochs=EPOCHS, steps
 major_cc = torch.cuda.get_device_capability()[0] if torch.cuda.is_available() else 0
 AMP_DTYPE = torch.bfloat16 if major_cc >= 8 else torch.float16
 scaler = torch.amp.GradScaler("cuda", enabled=(AMP_DTYPE == torch.float16))
-print(f"    自动选择混合精度: {AMP_DTYPE} (SM={major_cc}.x, workers={n_w})", flush=True)
+print(f"    Auto-selected mixed precision: {AMP_DTYPE} (SM={major_cc}.x, workers={n_w})", flush=True)
 
 
 @torch.no_grad()
@@ -422,7 +423,7 @@ n_ge90_l = int(np.sum(np.nan_to_num(aucs_l, nan=0.0) >= 0.90))
 n_ge90_w = int(np.sum(np.nan_to_num(aucs_w, nan=0.0) >= 0.90))
 n_eval = int(np.sum(~np.isnan(aucs_l)))
 
-print(f"\n================ v3.0 1,024-nt 独立测试集 (chr20-22) 结果 ================", flush=True)
+print(f"\n================ v3.0 1,024-nt Held-Out Test (chr20-22) Results ================", flush=True)
 print(f"  Local (±128 nt) Mean AUROC = {te_loc:.4f} | >=0.90: {n_ge90_l}/{n_eval} RBPs", flush=True)
 print(f"  Wide  (±450 nt) Mean AUROC = {te_wid:.4f} | >=0.90: {n_ge90_w}/{n_eval} RBPs", flush=True)
 if "TARDBP" in rbps:
@@ -434,9 +435,9 @@ torch.save({
     "test_local_auroc": te_loc, "test_wide_auroc": te_wid,
     "per_rbp_local_auroc": aucs_l, "per_rbp_wide_auroc": aucs_w,
 }, CKPT_OUT)
-print(f">>> v3.0 权重已保存: {CKPT_OUT} ({os.path.getsize(CKPT_OUT)/1e6:.1f} MB)", flush=True)
+print(f">>> v3.0 checkpoint saved: {CKPT_OUT} ({os.path.getsize(CKPT_OUT)/1e6:.1f} MB)", flush=True)
 
-# 绘制 v3.0 训练与 chr20-22 对比报告图
+# Plot v3.0 training curve and chr20-22 comparison report
 fig, axes = plt.subplots(1, 2, figsize=(13.5, 5.2), dpi=180)
 ax = axes[0]
 eps = [h[0] for h in hist]
@@ -466,7 +467,7 @@ rep_png = os.path.join(OUT_DIR, "v3_rbp126_1024nt_report.png")
 plt.savefig(rep_png, bbox_inches="tight")
 
 # =============================================================================
-# 4. 立刻在 2025 Nature Neuroscience TDP-43 KD (3,196 基因) 上对比 256-nt vs 1,024-nt！
+# 4. Immediately compare 256-nt vs 1,024-nt on Nature Neuroscience 2025 TDP-43 KD (3,196 genes)
 # =============================================================================
 tdp_xlsx = os.path.join(ROOT, "data", "public_benchmarks", "tdp43_2025_natneuro_apa.xlsx")
 os.makedirs(os.path.dirname(tdp_xlsx), exist_ok=True)
@@ -479,9 +480,9 @@ if not os.path.exists(tdp_xlsx):
         with urllib.request.urlopen(req, timeout=30) as r, open(tdp_xlsx, "wb") as f:
             f.write(r.read())
     except Exception as e:
-        print(f"    下载 TDP-43 附表失败: {e}", flush=True)
+        print(f"    Failed to download TDP-43 supplementary table: {e}", flush=True)
 if os.path.exists(tdp_xlsx) and "TARDBP" in rbps:
-    print("\n=== [4] 2025 Nature Neuroscience TDP-43 KD 零样本盲测: v3.0 (1,024-nt) 验证 ===", flush=True)
+    print("\n=== [4] Nature Neuroscience 2025 TDP-43 KD zero-shot blind benchmark: v3.0 (1,024-nt) validation ===", flush=True)
     df_s4 = pd.read_excel(tdp_xlsx, sheet_name="S4")
     tb = py2bit.open(hg_dst)
     clens = tb.chroms()
@@ -525,7 +526,7 @@ if os.path.exists(tdp_xlsx) and "TARDBP" in rbps:
     pl_u, pw_u = pred_1024(arr_up)
     pl_d, pw_d = pred_1024(arr_dn)
 
-    # 在 Wide (±450 nt) 头上执行盲测 126-RBP 归因与方向预测
+    # Run blind 126-RBP attribution and direction prediction using the Wide (±450 nt) head
     diff_w = pw_u - pw_d
     t_w = np.array([float(ttest_1samp(diff_w[:, j], 0.0)[0]) for j in range(R)])
     ord_w = np.argsort(np.abs(t_w))[::-1]
@@ -538,8 +539,8 @@ if os.path.exists(tdp_xlsx) and "TARDBP" in rbps:
     auc_dir_w_hi = roc_auc_score(is_long[hi], t_dp_w[hi]) if hi.sum() > 20 else auc_dir_w
     rho_w, p_w = spearmanr(t_dp_w, deltas)
 
-    print(f"  [v3.0 1,024-nt Wide Head] TARDBP 盲测排名: #{rk_w}/{R} (t = {t_w[tardbp_idx]:+.2f}) vs v2.0 256-nt (#120/126, t=-0.44)", flush=True)
-    print(f"  [v3.0 1,024-nt Wide Head] 方向预测 AUROC = {auc_dir_w:.4f} (|Δ|>=0.25: {auc_dir_w_hi:.4f}) | Spearman ρ = {rho_w:+.4f} (p={p_w:.2e})", flush=True)
+    print(f"  [v3.0 1,024-nt Wide Head] TARDBP blind rank: #{rk_w}/{R} (t = {t_w[tardbp_idx]:+.2f}) vs v2.0 256-nt (#120/126, t=-0.44)", flush=True)
+    print(f"  [v3.0 1,024-nt Wide Head] Direction AUROC = {auc_dir_w:.4f} (|Δ|>=0.25: {auc_dir_w_hi:.4f}) | Spearman ρ = {rho_w:+.4f} (p={p_w:.2e})", flush=True)
 
     fig, axes = plt.subplots(1, 2, figsize=(13.0, 5.0), dpi=180)
     ax = axes[0]
@@ -569,4 +570,4 @@ if os.path.exists(tdp_xlsx) and "TARDBP" in rbps:
     plt.tight_layout()
     tdp_png = os.path.join(OUT_DIR, "benchmark_2025_tdp43_v3_1024nt.png")
     plt.savefig(tdp_png, bbox_inches="tight")
-    print(f">>> 1,024-nt TDP-43 对比图已保存: {tdp_png}", flush=True)
+    print(f">>> 1,024-nt TDP-43 comparison figure saved: {tdp_png}", flush=True)

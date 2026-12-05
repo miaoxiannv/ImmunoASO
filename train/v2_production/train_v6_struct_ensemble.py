@@ -3,11 +3,11 @@
 ImmunoASO-v5.0: 8-Channel (DNA + GENCODE + Vertebrate PhastCons 100-way/60-way)
                 + Dual-Species 17.8k Loci + 2-Seed/3-Model Ensemble + 5-Shift TTA
 =================================================================================
-100% 公开标准数据、铁血零泄露 (Human chr20-22 & Mouse chr17-19 双任务 100% 不可见):
-  - Ch 0..3 : 16,384-nt 原始 DNA 序列 (A, C, G, T)
-  - Ch 4..6 : GENCODE v46 / vM25 基因结构轨道 (is_exon, is_CDS, is_UTR)
-  - Ch 7    : UCSC Vertebrate PhastCons 100-way (Human) / 60-way (Mouse) 进化保守性连续分 [0, 1]
-  - 集成    : v5.0-Seed42 (8ch) + v5.0-Seed2026 (8ch) + 已训练 v4.5 (7ch) 三模型 × 5-Shift TTA!
+100% public standard data, strict zero-leakage (Human chr20-22 & Mouse chr17-19 100% unseen across both tasks):
+  - Ch 0..3 : 16,384-nt raw DNA sequence (A, C, G, T)
+  - Ch 4..6 : GENCODE v46 / vM25 gene-structure tracks (is_exon, is_CDS, is_UTR)
+  - Ch 7    : UCSC Vertebrate PhastCons 100-way (Human) / 60-way (Mouse) continuous evolutionary conservation score [0, 1]
+  - Ensemble: v5.0-Seed42 (8ch) + v5.0-Seed2026 (8ch) + pretrained v4.5 (7ch) 3-model x 5-Shift TTA.
 """
 import bisect
 import copy
@@ -88,27 +88,27 @@ print(f"=== [ImmunoASO-v6.0: 10-Ch RNA-Structure + PhastCons + Multi-View Ensemb
 
 def ensure_file(dst: Path, urls, min_bytes: int = 100000):
     if dst.exists() and dst.stat().st_size >= min_bytes:
-        print(f"  [已就绪] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
+        print(f"  [ready] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
         return
     for attempt in range(4):
         for u in urls:
-            print(f"  [下载] {dst.name} <- {u} (try {attempt+1}/4)", flush=True)
+            print(f"  [download] {dst.name} <- {u} (try {attempt+1}/4)", flush=True)
             r = subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-delay", "3", "--connect-timeout", "30", "--max-time", "600", "-o", str(dst), u])
             if r.returncode == 60:
-                print(f"  [下载] 容器 CA 证书链缺失 (curl 60), 改用 -k 重试 {dst.name} ...", flush=True)
+                print(f"  [download] Container CA certificate chain missing (curl 60), retrying {dst.name} with -k ...", flush=True)
                 r = subprocess.run(["curl", "-fsSLk", "--retry", "5", "--retry-delay", "3", "--connect-timeout", "30", "--max-time", "600", "-o", str(dst), u])
             if r.returncode == 0 and dst.exists() and dst.stat().st_size >= min_bytes:
-                print(f"  [下载完成] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
+                print(f"  [downloaded] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
                 return
         time.sleep(5)
-    raise RuntimeError(f"无法下载 {dst}")
+    raise RuntimeError(f"Failed to download {dst}")
 
 
 PACK_PATH = DATA_DIR / "v5_loci_pack.pkl.gz"
 if PACK_PATH.exists() and PACK_PATH.stat().st_size > 5_000_000:
     import pickle
     t_pk = time.time()
-    print(f"\n=== [1-2] 检测到预打包双物种 8 通道数据集: {PACK_PATH.name} ({PACK_PATH.stat().st_size/1e6:.1f} MB) ===", flush=True)
+    print(f"\n=== [1-2] Detected pre-packed dual-species 8-channel dataset: {PACK_PATH.name} ({PACK_PATH.stat().st_size/1e6:.1f} MB) ===", flush=True)
     with gzip.open(PACK_PATH, "rb") as _pf:
         _pack = pickle.load(_pf)
     RBP_NAMES = _pack["RBP_NAMES"]
@@ -122,7 +122,7 @@ if PACK_PATH.exists() and PACK_PATH.stat().st_size > 5_000_000:
     mm_tr = [x for x in mm_all if x["chrom"] in MM_TRAIN]
     mm_te = [x for x in mm_all if x["chrom"] in MM_TEST]
     tr_combined = hu_tr + mm_tr
-    print(f"  [极速加载] {N_RBPS} RBPs | Human: Train={len(hu_tr):,} Val={len(hu_va):,} Test={len(hu_te):,} | "
+    print(f"  [fast load] {N_RBPS} RBPs | Human: Train={len(hu_tr):,} Val={len(hu_va):,} Test={len(hu_te):,} | "
           f"Mouse: Train={len(mm_tr):,} Test={len(mm_te):,} | Joint={len(tr_combined):,} ({time.time()-t_pk:.1f}s)", flush=True)
 else:
     hg_2bit = DATA_DIR / "hg38.2bit"
@@ -157,7 +157,7 @@ else:
 
 
     # =============================================================================
-    # [1] 解析 GENCODE 结构轨道 + UCSC PhastCons 脊椎动物保守性轨道
+    # [1] Parse GENCODE structural tracks + UCSC PhastCons vertebrate conservation tracks
     # =============================================================================
     def parse_gencode_intervals(gtf_gz: Path, allowed_chroms: set):
         t0 = time.time()
@@ -209,11 +209,11 @@ else:
     hu_pc_iv, hu_pc_st = parse_phastcons_elements(hu_pc, ALL_HU)
     mm_pc_iv, mm_pc_st = parse_phastcons_elements(mm_pc, ALL_MM)
 
-    # 加载 ENCODE 126-RBP eCLIP 峰 (若新 VM 无缓存则 20 秒并发拉取)
+    # Load ENCODE 126-RBP eCLIP peaks (concurrently fetch in ~20s if uncached on a fresh VM)
     if len(list(ECLIP_DIR.glob("*.bed.gz"))) < 100:
         import concurrent.futures, ssl, urllib.request
         t_dl = time.time()
-        print("  [ENCODE eCLIP] 新实例无缓存, 并发拉取 GRCh38 eCLIP 峰 ...", flush=True)
+        print("  [ENCODE eCLIP] No local cache on fresh instance, concurrently fetching GRCh38 eCLIP peaks ...", flush=True)
         q_url = (
             "https://www.encodeproject.org/search/?type=File&file_format=bed&file_format_type=narrowPeak"
             "&assembly=GRCh38&status=released&assay_title=eCLIP&output_type=peaks"
@@ -249,7 +249,7 @@ else:
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
             list(ex.map(_dl_e, sel))
-        print(f"  [ENCODE eCLIP] 下载完成 ({time.time()-t_dl:.1f}s)", flush=True)
+        print(f"  [ENCODE eCLIP] Download complete ({time.time()-t_dl:.1f}s)", flush=True)
 
     raw_peaks = {}
     for fp in sorted(ECLIP_DIR.glob("*.bed.gz")):
@@ -279,11 +279,11 @@ else:
     for key in list(eclip_idx.keys()):
         eclip_idx[key].sort(key=lambda x: x[0])
         eclip_starts[key] = [x[0] for x in eclip_idx[key]]
-    print(f"  [ENCODE eCLIP] {N_RBPS} RBPs 就绪", flush=True)
+    print(f"  [ENCODE eCLIP] {N_RBPS} RBPs ready", flush=True)
 
 
     # =============================================================================
-    # [2] 构建双物种 8 通道 (DNA + GENCODE + PhastCons) 基因座数据集
+    # [2] Build dual-species 8-channel (DNA + GENCODE + PhastCons) locus dataset
     # =============================================================================
     def extract_gtf_spans(iv_dict, st_dict, ch, sd, s0, e0, full_len):
         spans = []
@@ -396,7 +396,7 @@ else:
 
 
     t1 = time.time()
-    print("\n=== [2] 构建双物种 8 通道 (DNA + GENCODE + PhastCons) 数据集 ===", flush=True)
+    print("\n=== [2] Building dual-species 8-channel (DNA + GENCODE + PhastCons) dataset ===", flush=True)
     hu_all = build_16kb_loci_v5(hu_bed, hg_2bit, ALL_HU, hu_gtf_iv, hu_gtf_st, hu_pc_iv, hu_pc_st, with_eclip=True)
     mm_all = build_16kb_loci_v5(mm_bed, mm_2bit, ALL_MM, mm_gtf_iv, mm_gtf_st, mm_pc_iv, mm_pc_st, with_eclip=False)
 
@@ -667,11 +667,11 @@ def train_one_v6(seed: int, epochs: int = 12, lr: float = 3.2e-4, pau_w: float =
 
 
 # =============================================================================
-# [4] 训练 10 通道 v6.0 (DNA + GENCODE + PhastCons + RNA Structure Accessibility & dG)
+# [4] Train 10-channel v6.0 (DNA + GENCODE + PhastCons + RNA Structure Accessibility & dG)
 # =============================================================================
 is_fast_gpu = ("A100" in torch.cuda.get_device_name(0)) or ("H100" in torch.cuda.get_device_name(0))
 n_ep = 14 if is_fast_gpu else 12
-print(f"\n=== [3] 训练 ImmunoASO-v6.0 (Seed=2026, 10-ch RNA-Struct+PhastCons, {n_ep} ep) ===", flush=True)
+print(f"\n=== [3] Training ImmunoASO-v6.0 (Seed=2026, 10-ch RNA-Struct+PhastCons, {n_ep} ep) ===", flush=True)
 ckpt_v6 = CKPT_DIR / "immunoaso_v6_struct_s2026.pt"
 m_v6, st_v6 = train_one_v6(seed=2026, epochs=n_ep, lr=3.2e-4, pau_w=3.2, tag="v6-s2026", save_path=ckpt_v6)
 
@@ -734,4 +734,4 @@ plt.suptitle("ImmunoASO v4.0 -> v4.5 -> v5.0 -> v6.0 (10-Ch RNA Structure + Mult
 plt.tight_layout()
 fig.savefig(OUT_DIR / "v6_struct_ensemble_report.png", dpi=180)
 plt.close(fig)
-print(f"  [完成] 报告图已保存: {OUT_DIR / 'v6_struct_ensemble_report.png'}", flush=True)
+print(f"  [done] Report figure saved: {OUT_DIR / 'v6_struct_ensemble_report.png'}", flush=True)

@@ -1573,7 +1573,7 @@ def run_phase_local():
         for c in top_audit:
             c["pharma_composite_score"] = final_pharma_score(c)
 
-        # Select optimal CONTIGUOUS 2-4 nt stepped Top-3 Microwalk Trio (Section 2.2: "3 条互错 2–4 nt 的微步移推荐序列")!
+        # Select optimal CONTIGUOUS 2-4 nt stepped Top-3 Microwalk Trio (Section 2.2: 3 recommended microwalk sequences staggered by 2-4 nt)
         by_off = sorted(top_audit, key=lambda z: z["offset_from_ppas"])
         best_trio = None
         best_trio_score = -1e9

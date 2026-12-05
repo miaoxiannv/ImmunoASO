@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Milestone 1 v2 (冲击 0.85~0.90 AUROC!):
-针对 v1 (AUROC=0.761) 的 3 个核心瓶颈进行架构与特征升级：
-  1. 严格聚合同一 ISIS 的多重复实验均值 (Mean Inhibition%)，消除单条重复噪音；
-  2. 显式配对交互架构 (Cross-Pairwise Interaction):
-     同时喂入 (z_f, z_b, z_f - z_b, z_f * z_b) + 逐位化学修饰差异特征 (ΔChem_pos) +
-     DNA Gap 长度 / 5'与3'翼修饰数 / 连续 LNA-cEt 块数 / RDKit Count-Morgan 差分！
-  3. 深度学习多模态模型 + LightGBM 梯度提升树集成 (Hybrid Deep + GBDT Ensemble)，
-     在 ASOptimizer 官方 4,027 真实湿实验测试集上冲击 0.85~0.90 AUROC！
+Milestone 1 v2 (Targeting 0.85-0.90 AUROC):
+Architecture and feature upgrades addressing 3 key bottlenecks of v1 (AUROC=0.761):
+  1. Strictly aggregate replicate experiments per ISIS ID (Mean Inhibition%) to remove replicate noise;
+  2. Explicit pairwise interaction architecture (Cross-Pairwise Interaction):
+     feed (z_f, z_b, z_f - z_b, z_f * z_b) + position-wise chemical modification differences (ΔChem_pos) +
+     DNA gap length / 5' and 3' wing modification counts / consecutive LNA-cEt runs / RDKit Count-Morgan diffs;
+  3. Hybrid Deep + GBDT Ensemble (multimodal deep network + gradient boosted decision trees)
+     evaluated on the official ASOptimizer wet-lab test set (4,027 pairs) to push toward 0.85-0.90 AUROC.
 """
 import math
 import os
@@ -35,14 +35,14 @@ PREV_DIR = "/content/immuno_apa_design/runs/milestone1_rdkit_asopt"
 OUT_DIR = "/content/immuno_apa_design/runs/milestone1_v2_push90"
 os.makedirs(OUT_DIR, exist_ok=True)
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0)}) ===", flush=True)
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0)}) ===", flush=True)
 
 df_exp = pd.read_csv(os.path.join(ASO_DIR, "experiments_with_smiles.csv"), low_memory=False)
 df_tr = pd.read_csv(os.path.join(ASO_DIR, "train_set_id.csv"))
 df_te = pd.read_csv(os.path.join(ASO_DIR, "test_set_id.csv"))
 FP_exp = np.load(os.path.join(PREV_DIR, "asopt_rdkit_fps.npz"))["FP_exp"]  # (36890, 1030)
 
-# 按 ISIS 聚合重复实验均值，建立无噪音 ISIS -> 代表行索引 + 均值抑制率
+# Aggregate replicate measurements per ISIS ID to build denoised ISIS -> representative row index + mean inhibition%
 df_exp["ISIS_int"] = pd.to_numeric(df_exp["ISIS"], errors="coerce").fillna(-1).astype(int)
 df_exp["Inhib_num"] = pd.to_numeric(df_exp["Inhibition(%)"], errors="coerce")
 isis_mean_inhib = df_exp.groupby("ISIS_int")["Inhib_num"].mean().to_dict()
@@ -51,7 +51,7 @@ for i, v in enumerate(df_exp["ISIS_int"].values):
     if v not in isis_to_idx:
         isis_to_idx[v] = i
 
-# 编码丰富的核酸化学领域特征 (Domain-Specific Chemistry Features: 24 维)
+# Encode domain-specific nucleic acid chemistry features (22D)
 BASE_VOCAB = {"A": 1, "C": 2, "G": 3, "T": 4, "U": 4}
 all_chem = sorted(set("".join(df_exp["Chemical_Pattern"].dropna().astype(str))))
 CHEM_VOCAB = {ch: i + 1 for i, ch in enumerate(all_chem)}
@@ -62,9 +62,9 @@ def extract_chem_domain_feats(seq: str, chem: str, linkage: str, dose_nm: float)
     seq = str(seq).strip().upper()
     chem = str(chem).strip()
     L = max(min(len(seq), len(chem)), 1)
-    # 统计各类化学修饰占比 (A, C=cEt, L=LNA, M=MOE, O=OMe, d=DNA)
+    # Fractions of each chemical modification type (A, C=cEt, L=LNA, M=MOE, O=OMe, d=DNA)
     cnts = [chem.count(ch) / L for ch in ("d", "C", "L", "M", "O", "A")]
-    # 5' 翼长、3' 翼长、中心连续 DNA Gap 最大长度（对 RNase H 与位阻都极度关键！）
+    # 5' wing length, 3' wing length, and max contiguous central DNA gap length (critical for RNase H and steric block)
     w5 = 0
     for ch in chem:
         if ch != "d": w5 += 1
@@ -77,16 +77,16 @@ def extract_chem_domain_feats(seq: str, chem: str, linkage: str, dose_nm: float)
     for ch in chem:
         if ch == "d": cur_g += 1; max_gap = max(max_gap, cur_g)
         else: cur_g = 0
-    # 连续高亲和力修饰 (LNA/cEt) 数与边界修饰切换次数
+    # Count of consecutive high-affinity modifications (LNA/cEt) and modification boundary switches
     consec_hi = sum(1 for i in range(len(chem) - 1) if chem[i] in "LC" and chem[i + 1] in "LC")
     switches = sum(1 for i in range(len(chem) - 1) if chem[i] != chem[i + 1])
-    # 序列碱基特征
+    # Sequence base composition features
     gc = (seq.count("G") + seq.count("C")) / L
     cpg = seq.count("CG") / L
     ggg = 1.0 if "GGG" in seq else 0.0
     t_frac = seq.count("T") / L
     is_ps = 1.0 if "phosphorothioate" in str(linkage).lower() else 0.0
-    # 修饰位置重心（偏向 5' 还是 3'）
+    # Modification center of mass (5'-biased vs. 3'-biased)
     mod_pos = [i / L for i, ch in enumerate(chem) if ch != "d"]
     mod_center = float(np.mean(mod_pos)) if mod_pos else 0.5
     mod_std = float(np.std(mod_pos)) if mod_pos else 0.0
@@ -96,7 +96,7 @@ def extract_chem_domain_feats(seq: str, chem: str, linkage: str, dose_nm: float)
         gc, cpg, ggg, t_frac, is_ps,
         math.log1p(max(float(dose_nm), 0.0)) / 10.0,
         mod_center, mod_std,
-        1.0 if (w5 > 0 and w3 > 0 and max_gap >= 7) else 0.0,  # 是否标准 Gapmer
+        1.0 if (w5 > 0 and w3 > 0 and max_gap >= 7) else 0.0,  # Whether standard Gapmer architecture
     ], dtype=np.float32)
 
 
@@ -131,11 +131,11 @@ def parse_pairs(df_p):
 
 tr_fi, tr_bi, tr_y, tr_yf, tr_yb = parse_pairs(df_tr)
 te_fi, te_bi, te_y, te_yf, te_yb = parse_pairs(df_te)
-print(f"配对加载完成 | Train={len(tr_y):,} | Official Test={len(te_y):,}", flush=True)
+print(f"Pairs loaded | Train={len(tr_y):,} | Official Test={len(te_y):,}", flush=True)
 
 
 # =============================================================================
-# 1. 模型 A：显式配对交互深度网络 (Cross-Pairwise Transformer + RDKit Diff)
+# 1. Model A: Explicit Cross-Pairwise Deep Network (Cross-Pairwise Transformer + RDKit Diff)
 # =============================================================================
 class CrossPairwiseDataset(Dataset):
     def __init__(self, fi, bi, y, yf, yb, augment_swap=False):
@@ -152,7 +152,7 @@ class CrossPairwiseDataset(Dataset):
     def __getitem__(self, i):
         fi, bi, y = self.fi[i], self.bi[i], self.y[i]
         yf, yb, vf, vb = self.yf[i], self.yb[i], self.vf[i], self.vb[i]
-        # 对称数据增强：训练时 50% 概率互换 (A, B) -> (B, A) 并翻转标签 y -> 1-y，强迫严格反对称性！
+        # Antisymmetric augmentation: swap (A, B) -> (B, A) and flip label y -> 1-y with 50% probability during training
         if self.augment_swap and np.random.rand() < 0.5:
             fi, bi = bi, fi
             y = 1.0 - y
@@ -173,18 +173,18 @@ class CrossPairwiseChemNet(nn.Module):
         self.base_emb = nn.Embedding(6, 32, padding_idx=0)
         self.chem_emb = nn.Embedding(n_chem + 2, 32, padding_idx=0)
         self.pos_emb = nn.Parameter(torch.randn(1, MAX_LEN, d_model) * 0.02)
-        # 输入同时拼接：[Base_f, Chem_f, Base_b, Chem_b, Chem_f == Chem_b] —— 逐位直接对比修饰差异！
+        # Concatenate [Base_f, Chem_f, Base_b, Chem_b, Chem_f == Chem_b] for explicit position-wise modification comparison
         self.pair_proj = nn.Linear(32 * 4 + 1, d_model)
         enc = nn.TransformerEncoderLayer(d_model, 4, d_model * 2, 0.15, activation="gelu", batch_first=True)
         self.pair_tf = nn.TransformerEncoder(enc, num_layers=3)
 
-        # 单分子 RDKit + 领域特征编码器（共享权重）
+        # Shared single-molecule RDKit + domain-feature encoder
         self.mol_enc = nn.Sequential(
             nn.LayerNorm(fp_dim + dom_dim),
             nn.Linear(fp_dim + dom_dim, 256), nn.GELU(), nn.Dropout(0.25),
             nn.Linear(256, 128), nn.GELU(),
         )
-        # 显式配对差分与交互融合头
+        # Explicit pairwise difference and interaction fusion head
         head_in = d_model * 2 + 128 * 3 + dom_dim * 3
         self.pair_head = nn.Sequential(
             nn.LayerNorm(head_in),
@@ -195,7 +195,7 @@ class CrossPairwiseChemNet(nn.Module):
         self.reg_head = nn.Linear(128, 1)
 
     def forward(self, bf, cf, mf, df, fpf, bb, cb, mb, db, fpb):
-        # 1) 逐位显式对比序列与修饰差异
+        # 1) Explicit position-wise comparison of sequence and chemical modifications
         same_c = (cf == cb).unsqueeze(-1).float()
         h_p = self.pair_proj(torch.cat([
             self.base_emb(bf), self.chem_emb(cf),
@@ -207,7 +207,7 @@ class CrossPairwiseChemNet(nn.Module):
         mp = (h_p * v).sum(1) / v.sum(1).clamp(min=1.0)
         mx = h_p.masked_fill(joint_m.unsqueeze(-1), -1e4).max(1).values
 
-        # 2) 单分子 RDKit + 领域特征编码与差分交互
+        # 2) Single-molecule RDKit + domain-feature encoding and pairwise difference interactions
         zf = self.mol_enc(torch.cat([fpf, df], dim=-1))
         zb = self.mol_enc(torch.cat([fpb, db], dim=-1))
         mol_inter = torch.cat([zf - zb, zf * zb, zf + zb], dim=-1)
@@ -236,7 +236,7 @@ def predict_deep(loader):
     for batch in loader:
         bf, cf, mf, df, fpf, bb, cb, mb, db, fpb = [t.to(DEVICE, non_blocking=True) for t in batch[:10]]
         with torch.amp.autocast("cuda"):
-            # 测试时做反对称 TTA: 0.5 * (logit(A,B) - logit(B,A)) 进一步稳健提分！
+            # Antisymmetric TTA at inference: 0.5 * (logit(A,B) - logit(B,A)) for stronger calibration
             l_ab, _, _ = net(bf, cf, mf, df, fpf, bb, cb, mb, db, fpb)
             l_ba, _, _ = net(bb, cb, mb, db, fpb, bf, cf, mf, df, fpf)
             logit = 0.5 * (l_ab - l_ba)
@@ -244,7 +244,7 @@ def predict_deep(loader):
     return np.concatenate(ps)
 
 
-print("\n=== [1] 训练模型 A: 显式配对交互深度网络 (Cross-Pairwise Transformer + RDKit) ===", flush=True)
+print("\n=== [1] Training Model A: Cross-Pairwise Deep Network (Cross-Pairwise Transformer + RDKit) ===", flush=True)
 t0 = time.time()
 best_auc, best_p_deep = -1.0, None
 for ep in range(1, EPOCHS + 1):
@@ -274,23 +274,23 @@ for ep in range(1, EPOCHS + 1):
     if ep in (1, 5, 10, 15, EPOCHS):
         print(f"  [Deep] Epoch {ep:2d}/{EPOCHS} | Official Test AUROC = {auc:.4f} | Acc = {acc:.1%}", flush=True)
 
-print(f">>> 模型 A (Cross-Pairwise Deep) 最佳: AUROC = {best_auc:.4f} | Acc = {accuracy_score(te_y, best_p_deep>=0.5):.1%} ({time.time()-t0:.1f}s)", flush=True)
+print(f">>> Model A (Cross-Pairwise Deep) Best: AUROC = {best_auc:.4f} | Acc = {accuracy_score(te_y, best_p_deep>=0.5):.1%} ({time.time()-t0:.1f}s)", flush=True)
 
 
 # =============================================================================
-# 2. 模型 B：梯度提升树 (HistGBDT) 在显式差分特征上训练，并与模型 A 集成！
+# 2. Model B: HistGBDT trained on explicit difference features, ensembled with Model A
 # =============================================================================
-print("\n=== [2] 训练模型 B: HistGBDT (化学领域差分 + 逐位修饰 + 分子理化差分) ===", flush=True)
+print("\n=== [2] Training Model B: HistGBDT (Chem Domain Diff + Position-wise Mod + RDKit Physicochemical Diff) ===", flush=True)
 t_gb = time.time()
 def build_tab_feats(fi, bi):
-    # 领域特征差分 + 原始 + 逐位修饰编码差分 + RDKit 分子描述符(后6维)差分 + 高方差前128位指纹差分
+    # Domain feature diff + raw features + position-wise modification diff + RDKit descriptor diff (last 6 dims) + top-128 fingerprint diff
     d_diff = D_exp[fi] - D_exp[bi]
     c_diff = (C_exp[fi] - C_exp[bi]).astype(np.float32)
     desc_diff = FP_exp[fi, -6:] - FP_exp[bi, -6:]
     fp_diff = FP_exp[fi, :128] - FP_exp[bi, :128]
     return np.concatenate([d_diff, D_exp[fi], D_exp[bi], c_diff, desc_diff, fp_diff], axis=1)
 
-# 同样加入反对称镜像样本增强
+# Apply the same antisymmetric mirror augmentation
 X_gb_tr = np.concatenate([build_tab_feats(tr_fi, tr_bi), build_tab_feats(tr_bi, tr_fi)], axis=0)
 y_gb_tr = np.concatenate([tr_y, 1.0 - tr_y], axis=0)
 X_gb_te_ab = build_tab_feats(te_fi, te_bi)
@@ -301,16 +301,16 @@ gb.fit(X_gb_tr, y_gb_tr)
 p_gb = 0.5 * (gb.predict_proba(X_gb_te_ab)[:, 1] + (1.0 - gb.predict_proba(X_gb_te_ba)[:, 1]))
 auc_gb = float(roc_auc_score(te_y, p_gb))
 acc_gb = float(accuracy_score(te_y, p_gb >= 0.5))
-print(f">>> 模型 B (HistGBDT) 成绩: AUROC = {auc_gb:.4f} | Acc = {acc_gb:.1%} ({time.time()-t_gb:.1f}s)", flush=True)
+print(f">>> Model B (HistGBDT) Score: AUROC = {auc_gb:.4f} | Acc = {acc_gb:.1%} ({time.time()-t_gb:.1f}s)", flush=True)
 
-# 混合集成 (Deep + GBDT)
+# Hybrid ensemble (Deep + GBDT)
 p_ens = 0.65 * best_p_deep + 0.35 * p_gb
 auc_ens = float(roc_auc_score(te_y, p_ens))
 acc_ens = float(accuracy_score(te_y, p_ens >= 0.5))
-print(f"\n>>> [Hybrid Ensemble (Deep + GBDT)] 官方 4,027 真实测试对: "
+print(f"\n>>> [Hybrid Ensemble (Deep + GBDT)] Official 4,027 Wet-Lab Test Pairs: "
       f"AUROC = {auc_ens:.4f} | Accuracy = {acc_ens:.1%}", flush=True)
 
-# 绘制冲分对比图
+# Plot benchmark comparison chart
 fig, ax = plt.subplots(figsize=(8.2, 4.6), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 names = ["Step 5\nSeq+Pattern\n(Isolated)", "Milestone 1 v1\n+RDKit SMILES\n(Isolated)", "v2 Model A\nCross-Pairwise\nDeep Net", "v2 Model B\nChem-Diff\nHistGBDT", "v2 Hybrid\nEnsemble\n(Deep+GBDT)"]
@@ -329,4 +329,4 @@ ax.grid(axis="y", alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "milestone1_v2_push90.png")
 plt.savefig(fig_p, dpi=180)
-print(f">>> 对比图已保存: {fig_p}", flush=True)
+print(f">>> Comparison figure saved: {fig_p}", flush=True)

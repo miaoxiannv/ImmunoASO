@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-ImmunoASO-Design v2.0 核心神经网络模型定义与标准特征提取工具
+ImmunoASO-Design v2.0 Core Neural Network Models and Standard Feature Extraction Utilities
 ================================================================================
-集中定义 RBPFoundationEncoder (126-RBP, 6.7M) 与 V2RBP126GeneAPA，确保训练、推理与全部基准评测
-100% 共享完全一致的权重结构与前处理张量格式。
+Centralizes definitions of RBPFoundationEncoder (126-RBP, 6.7M) and V2RBP126GeneAPA to ensure
+training, inference, and all benchmarks share identical weight architectures and preprocessing tensor formats.
 """
 import math
 import numpy as np
@@ -25,13 +25,13 @@ BASE_LUT[ord("U")] = 3; BASE_LUT[ord("u")] = 3
 
 
 def seq_to_oh_t(seq: str) -> torch.Tensor:
-    """将 256-nt 序列转为 (256, 4) float32 one-hot 张量（与 v2.0 权重严格对齐）"""
+    """Convert a 256-nt sequence into a (256, 4) float32 one-hot tensor (strictly aligned with v2.0 weights)."""
     arr = BASE_LUT[np.frombuffer(seq.encode("ascii", errors="replace"), dtype=np.uint8)]
     return F.one_hot(torch.from_numpy(arr.astype(np.int64)), 4).float()
 
 
 def calc_struct_2ch(seq: str) -> torch.Tensor:
-    """用 ViennaRNA RNAplfold 计算 (256, 2) 局部单链可及性 (u=1, u=4)"""
+    """Compute (256, 2) local single-stranded accessibility (u=1, u=4) using ViennaRNA RNAplfold."""
     rna_s = seq.upper().replace("T", "U")
     up = RNA.pfl_fold_up(rna_s, 4, 80, 60)
     L = len(rna_s)
@@ -45,7 +45,7 @@ def calc_struct_2ch(seq: str) -> torch.Tensor:
 
 
 def build_geom_6d(coords) -> torch.Tensor:
-    """构建 (M, 6) 基因内竞争 PAS 相对几何特征"""
+    """Construct (M, 6) relative geometric features for competing intragenic PAS sites."""
     M = len(coords)
     rc = [abs(c - coords[0]) for c in coords]
     span = max(rc[-1] - rc[0], 1)

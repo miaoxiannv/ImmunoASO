@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-v2.0 完全体机制底座：126-RBP 基础编码器 + 序列/RNAplfold 结构 + 基因级竞争 Transformer
+v2.0 Complete Mechanistic Backbone: 126-RBP Foundation Encoder + Sequence/RNAplfold Structure + Gene-Level Competition Transformer
 ================================================================================
-用刚才训好的 6.7M 参数 126-RBP 基础编码器 (43/124 个 RBP AUROC >= 0.90) 替换旧版 8-RBP 分支：
-  1. 用 A100 BF16 一次性提取全部人类 (90,132 位点) 与小鼠 Zero-Shot (14,474 位点) 的
-     126-RBP 基础表征 (768 维多尺度特征 + 126 维 RBP 结合概率 = 894 维)
-  2. 训练 v2.0 双分支基因级竞争模型 (Seq+Struct CNN 编码器 + 126-RBP 门控融合 + 跨位点竞争 Transformer)
-  3. 同步在【人类独立测试集 chr20-22】与【小鼠跨物种 Zero-Shot mm10 chr1-3】上对比 v1.0 (8-RBP) vs v2.0 (126-RBP)！
+Replaces the legacy 8-RBP branch with the trained 6.7M-parameter 126-RBP foundation encoder (43/124 RBPs AUROC >= 0.90):
+  1. Extracts 126-RBP foundation representations (768-dim multi-scale features + 126-dim RBP binding probabilities = 894 dims)
+     for all human sites (90,132 sites) and mouse zero-shot sites (14,474 sites) in one A100 BF16 pass;
+  2. Trains the v2.0 dual-branch gene-level competition model (Seq+Struct CNN encoder + 126-RBP gated fusion + cross-site competition Transformer);
+  3. Compares v1.0 (8-RBP) vs v2.0 (126-RBP) on both [Human held-out test chr20-22] and [Mouse cross-species zero-shot mm10 chr1-3]!
 """
 import gzip
 import math
@@ -54,11 +54,11 @@ def get_split(ch: str):
     if ch in test_chroms:  return "test"
     return None
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0)}) ===", flush=True)
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0)}) ===", flush=True)
 
 
 # =============================================================================
-# 1. 加载冻结的 126-RBP 基础编码器并高速提取全量人/鼠 126-RBP 表征 (894 维/位点)
+# 1. Load frozen 126-RBP foundation encoder and extract full human/mouse 126-RBP representations (894 dims/site)
 # =============================================================================
 class RBPFoundationEncoder(nn.Module):
     def __init__(self, n_rbps: int, d_model: int = 256, seq_len: int = 256):
@@ -112,11 +112,11 @@ def precompute_rbp_emb(X_uint8: np.ndarray, tag: str) -> np.ndarray:
             emb = rbp_enc.extract_embedding(xb)
         outs.append(emb.float().cpu().numpy().astype(np.float16))
     arr = np.concatenate(outs, axis=0)
-    print(f"  [126-RBP 特征提取] {tag:<12}: {arr.shape} ({time.time()-t0:.1f}s)", flush=True)
+    print(f"  [126-RBP feature extraction] {tag:<12}: {arr.shape} ({time.time()-t0:.1f}s)", flush=True)
     return arr
 
 
-print(f"\n=== [1] 提取全量人类与小鼠的 126-RBP 基础表征 (n_rbps={n_rbps}) ===", flush=True)
+print(f"\n=== [1] Extracting full human & mouse 126-RBP foundation representations (n_rbps={n_rbps}) ===", flush=True)
 hu_data = {}
 for sp in ("train", "val", "test"):
     d = np.load(os.path.join(PROC_DIR, f"pau_relative_{sp}.npz"))
@@ -127,11 +127,11 @@ for sp in ("train", "val", "test"):
 d_mm = np.load(MM_NPZ)
 mm_R = precompute_rbp_emb(d_mm["X"], "Mouse-mm10")
 
-# 释放 rbp_enc 显存
+# Free rbp_enc GPU memory
 del rbp_enc
 torch.cuda.empty_cache()
 
-# 重建人类同基因多 PAS 竞争分组（与 Step 3B 完全一致）
+# Rebuild human intra-gene multi-PAS competition groups (identical to Step 3B)
 bed_gz = os.path.join(DATA_DIR, "atlas.clusters.2.0.GRCh38.96.bed.gz")
 tb = py2bit.open(os.path.join(DATA_DIR, "hg38.2bit"))
 csizes = tb.chroms()
@@ -212,7 +212,7 @@ def collate_v2(batch):
 
 
 # =============================================================================
-# 2. v2.0 基因级竞争模型: Seq+Struct ResNet + 126-RBP 门控融合 + Pre-LN 跨位点竞争 Transformer
+# 2. v2.0 Gene-level competition model: Seq+Struct ResNet + 126-RBP gated fusion + Pre-LN cross-site competition Transformer
 # =============================================================================
 class V2RBP126GeneAPA(nn.Module):
     def __init__(self, rbp_emb_dim: int = 894, d_site: int = 160, d_comp: int = 192):
@@ -226,7 +226,7 @@ class V2RBP126GeneAPA(nn.Module):
             DilatedResBlock(d_site, 7, 8, 0.12),
             DilatedResBlock(d_site, 7, 16, 0.12),
         )
-        # 126-RBP 专家分支投影与门控融合
+        # 126-RBP expert branch projection and gated fusion
         self.rbp_proj = nn.Sequential(
             nn.LayerNorm(rbp_emb_dim),
             nn.Linear(rbp_emb_dim, 256), nn.GELU(), nn.Dropout(0.20),
@@ -327,7 +327,7 @@ def eval_mouse_zeroshot():
     return float(np.corrcoef(ps, Y)[0, 1]), float(spearmanr(ps, Y).statistic), hits / len(lens)
 
 
-print("\n=== [2] 在 A100 (BF16) 上训练 v2.0 126-RBP 基因级竞争 APA 模型 ===", flush=True)
+print("\n=== [2] Training v2.0 126-RBP gene-level competition APA model on A100 (BF16) ===", flush=True)
 t_tr = time.time()
 best_r, best_st = -1.0, None
 for ep in range(1, EPOCHS + 1):
@@ -354,11 +354,11 @@ hu_r, hu_rho, hu_acc = eval_human(te_l)
 mm_r, mm_rho, mm_acc = eval_mouse_zeroshot()
 torch.save(model.state_dict(), os.path.join(OUT_DIR, "best_v2_rbp126_gene_apa.pt"))
 
-print(f"\n>>> [v2.0 126-RBP 基因级竞争模型完成 ({time.time()-t_tr:.1f}s)]:", flush=True)
-print(f"    Human chr20-22 (660 基因):   r = {hu_r:.4f} (v1.0=0.8553) | ρ = {hu_rho:.4f} (v1.0=0.6484) | Top-1 = {hu_acc:.1%}", flush=True)
-print(f"    Mouse Zero-Shot (2,044 基因): r = {mm_r:.4f} (v1.0=0.8345) | ρ = {mm_rho:.4f} (v1.0=0.6749) | Top-1 = {mm_acc:.1%} (v1.0=72.1%)", flush=True)
+print(f"\n>>> [v2.0 126-RBP gene-level competition model complete ({time.time()-t_tr:.1f}s)]:", flush=True)
+print(f"    Human chr20-22 (660 genes):   r = {hu_r:.4f} (v1.0=0.8553) | ρ = {hu_rho:.4f} (v1.0=0.6484) | Top-1 = {hu_acc:.1%}", flush=True)
+print(f"    Mouse Zero-Shot (2,044 genes): r = {mm_r:.4f} (v1.0=0.8345) | ρ = {mm_rho:.4f} (v1.0=0.6749) | Top-1 = {mm_acc:.1%} (v1.0=72.1%)", flush=True)
 
-# 绘图对比 APARENT2 vs v1.0 (8-RBP) vs v2.0 (126-RBP)
+# Plot comparison of APARENT2 vs v1.0 (8-RBP) vs v2.0 (126-RBP)
 fig, axes = plt.subplots(1, 2, figsize=(12.2, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
@@ -391,4 +391,4 @@ ax.legend(fontsize=8, loc="upper left"); ax.grid(axis="y", alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "v2_rbp126_apa_report.png")
 plt.savefig(fig_p, dpi=180)
-print(f">>> v2.0 升级对比图已保存: {fig_p}", flush=True)
+print(f">>> v2.0 upgrade comparison figure saved: {fig_p}", flush=True)

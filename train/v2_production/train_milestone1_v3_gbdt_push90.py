@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Milestone 1 v3 (冲击 0.88~0.90 AUROC!):
-全面释放树模型在核酸药物化学组合空间中的统治力：
-  1. 全量 1,024 维 RDKit Count-Morgan 分子指纹差分 + 6 维理化描述符差分
-  2. 碱基 × 化学修饰交互特征 (G/C-LNA vs A/T-LNA 精确热力学计数 + 5'对齐 & 3'对齐逐位修饰码)
-  3. 真实 ViennaRNA 自身折叠 ΔG_self + 含修饰估算 Tm 差分 + 实验条件上下文 (Dose/Transfection)
-  4. GPU XGBoost (A100 CUDA hist) + LightGBM + HistGBDT 三模型反对称 TTA 集成！
+Milestone 1 v3 (Targeting 0.88-0.90 AUROC!):
+Full-strength tree ensemble over oligonucleotide chemical combinatorial space:
+  1. Full 1,024-dim RDKit Count-Morgan molecular fingerprint differences + 6-dim physicochemical descriptor differences
+  2. Base x chemical modification interaction features (exact G/C-LNA vs A/T-LNA thermodynamic counts + 5'-aligned & 3'-aligned per-position modification codes)
+  3. Real ViennaRNA self-folding ΔG_self + modification-adjusted estimated Tm differences + assay context (Dose/Transfection)
+  4. GPU XGBoost (A100 CUDA hist) + LightGBM antisymmetric TTA ensemble!
 """
 import math
 import os
@@ -32,7 +32,7 @@ PREV_DIR = "/content/immuno_apa_design/runs/milestone1_rdkit_asopt"
 OUT_DIR = "/content/immuno_apa_design/runs/milestone1_v3_push90"
 os.makedirs(OUT_DIR, exist_ok=True)
 
-print("=== [0] 加载 ASOptimizer 真实湿实验数据与缓存的 1024-bit RDKit 分子指纹 ===", flush=True)
+print("=== [0] Loading ASOptimizer wet-lab data and cached 1024-bit RDKit fingerprints ===", flush=True)
 t0 = time.time()
 df_exp = pd.read_csv(os.path.join(ASO_DIR, "experiments_with_smiles.csv"), low_memory=False)
 df_tr = pd.read_csv(os.path.join(ASO_DIR, "train_set_id.csv"))
@@ -50,7 +50,7 @@ all_chem = sorted(set("".join(df_exp["Chemical_Pattern"].dropna().astype(str))))
 CHEM_VOCAB = {ch: i + 1 for i, ch in enumerate(all_chem)}
 MAX_LEN = 22
 
-# 对唯一序列批量计算 ViennaRNA 自身折叠 ΔG_self（约 2 秒！）
+# Batch-compute ViennaRNA self-folding ΔG_self on unique sequences (~2 s)
 uniq_seqs = list(set(df_exp["Sequence"].dropna().astype(str).str.strip().str.upper()))
 self_dg_map = {}
 for sq in uniq_seqs:
@@ -60,17 +60,17 @@ for sq in uniq_seqs:
         self_dg_map[sq] = float(e)
     else:
         self_dg_map[sq] = 0.0
-print(f"ViennaRNA ΔG_self 计算完成 ({len(uniq_seqs):,} 条唯一序列, {time.time()-t0:.1f}s)", flush=True)
+print(f"ViennaRNA ΔG_self computed ({len(uniq_seqs):,} unique sequences, {time.time()-t0:.1f}s)", flush=True)
 
-# 构造高信息密度领域 + 碱基×修饰交互 + 5'/3'双端对齐特征矩阵
+# Construct high-density domain + base x modification interaction + 5'/3' dual-aligned feature matrices
 n_exp = len(df_exp)
 doses = pd.to_numeric(df_exp["ASO_volume(nM)"], errors="coerce").fillna(1000.0).values
 trans_codes = pd.Categorical(df_exp["Transfection"].fillna("unk")).codes.astype(np.float32)
 cell_codes = pd.Categorical(df_exp["Cell_line"].fillna("unk")).codes.astype(np.float32)
 
-# 每条 ASO 提取:
-#   - 22 维基础领域特征 + 16 维 (4 碱基 x 4 核心修饰 d/C/L/M) 热力学交互计数 + 2 维 (ΔG_self, Tm_est) + 2 维上下文 = 42 维
-#   - 22 维 5' 对齐修饰码 + 22 维 3' 对齐修饰码 + 22 维 5' 对齐(碱基x修饰)联合码 = 66 维
+# Per-ASO features:
+#   - 22-dim base domain features + 16-dim (4 bases x 4 core mods d/C/L/M) thermodynamic interaction counts + 2-dim (ΔG_self, Tm_est) + 2-dim context = 42 dims
+#   - 22-dim 5'-aligned mod codes + 22-dim 3'-aligned mod codes + 22-dim 5'-aligned (base x mod) joint codes = 66 dims
 DOM_DIM = 42
 POS_DIM = MAX_LEN * 3
 D_exp = np.zeros((n_exp, DOM_DIM), dtype=np.float32)
@@ -109,7 +109,7 @@ for i, (sq, ch, lk, ds, tc, cc) in enumerate(zip(
     mod_c = float(np.mean(mod_pos)) if mod_pos else 0.5
     mod_s = float(np.std(mod_pos)) if mod_pos else 0.0
 
-    # 16 维 碱基 x 修饰 精确计数 (A/C/G/T x d/C/L/M) + 估算 Tm
+    # 16-dim exact base x modification counts (A/C/G/T x d/C/L/M) + estimated Tm
     bm_cnt = np.zeros(16, dtype=np.float32)
     tm_est = 2.0 * (sq.count("A") + sq.count("T")) + 4.0 * (sq.count("G") + sq.count("C"))
     for k in range(min(L, MAX_LEN)):
@@ -119,12 +119,12 @@ for i, (sq, ch, lk, ds, tc, cc) in enumerate(zip(
         if bi_4 >= 0 and ci_4 >= 0:
             bm_cnt[bi_4 * 4 + ci_4] += 1.0
         tm_est += TM_BONUS.get(c_ch, 0.0)
-        # 5' 对齐修饰码 & 联合码
+        # 5'-aligned modification code & joint (base, mod) code
         c_code = CHEM_VOCAB.get(c_ch, 0)
         b_code = BASE_VOCAB.get(b_ch, 0)
         P_exp[i, k] = c_code
         P_exp[i, MAX_LEN * 2 + k] = b_code * 8 + c_code
-    # 3' 对齐修饰码（从 3' 端反向对齐，捕捉末端修饰规则！）
+    # 3'-aligned modification code (reverse-aligned from 3' end to capture terminal modification rules)
     for k in range(min(L, MAX_LEN)):
         P_exp[i, MAX_LEN + k] = CHEM_VOCAB.get(ch[L - 1 - k], 0)
 
@@ -152,14 +152,14 @@ def parse_ids(df_p):
 tr_fi, tr_bi, tr_y = parse_ids(df_tr)
 te_fi, te_bi, te_y = parse_ids(df_te)
 
-# 筛选出在训练集里方差非零的 RDKit 指纹位（保留全部有效位，通常 500-900 维）
+# Filter RDKit fingerprint bits with non-zero variance on the training set (typically 500-900 active dims)
 fp_std = FP_exp[np.unique(np.concatenate([tr_fi, tr_bi]))].std(axis=0)
 active_fp_idx = np.where(fp_std > 1e-4)[0]
-print(f"有效非零方差 RDKit 分子特征维数: {len(active_fp_idx)} / {FP_exp.shape[1]}", flush=True)
+print(f"Active non-zero-variance RDKit molecular features: {len(active_fp_idx)} / {FP_exp.shape[1]}", flush=True)
 
 
 def build_pair_matrix(fi, bi):
-    # 完整差分特征 + 绝对参考特征 (全量有效 RDKit 指纹差分!)
+    # Full difference features + absolute reference features (all active RDKit fingerprint differences)
     return np.concatenate([
         D_exp[fi] - D_exp[bi],
         D_exp[fi],
@@ -171,18 +171,18 @@ def build_pair_matrix(fi, bi):
     ], axis=1).astype(np.float32)
 
 
-print("正在构建全量特征矩阵 (含反对称镜像增强)...", flush=True)
+print("Building full feature matrices (with antisymmetric mirror augmentation)...", flush=True)
 X_tr = np.concatenate([build_pair_matrix(tr_fi, tr_bi), build_pair_matrix(tr_bi, tr_fi)], axis=0)
 y_tr = np.concatenate([tr_y, 1.0 - tr_y], axis=0)
 X_te_ab = build_pair_matrix(te_fi, te_bi)
 X_te_ba = build_pair_matrix(te_bi, te_fi)
-print(f"特征矩阵构建完成: X_tr={X_tr.shape}, X_te={X_te_ab.shape}", flush=True)
+print(f"Feature matrices built: X_tr={X_tr.shape}, X_te={X_te_ab.shape}", flush=True)
 
 
 # =============================================================================
 # 1. GPU XGBoost (A100 CUDA hist)
 # =============================================================================
-print("\n=== [1] 训练 GPU XGBoost (A100 CUDA hist, 1200 trees) ===", flush=True)
+print("\n=== [1] Training GPU XGBoost (A100 CUDA hist, 1400 trees) ===", flush=True)
 t1 = time.time()
 clf_xgb = xgb.XGBClassifier(
     n_estimators=1400, max_depth=8, learning_rate=0.04,
@@ -198,9 +198,9 @@ print(f">>> GPU XGBoost: AUROC = {auc_xgb:.4f} | Acc = {acc_xgb:.1%} ({time.time
 
 
 # =============================================================================
-# 2. LightGBM (多核叶子优先增长，与深度优先 XGBoost 极佳互补)
+# 2. LightGBM (multi-core leaf-wise growth, complementary to depth-wise XGBoost)
 # =============================================================================
-print("\n=== [2] 训练 LightGBM (1600 trees, num_leaves=127) ===", flush=True)
+print("\n=== [2] Training LightGBM (1600 trees, num_leaves=127) ===", flush=True)
 t2 = time.time()
 clf_lgb = lgb.LGBMClassifier(
     n_estimators=1600, num_leaves=127, learning_rate=0.035,
@@ -215,15 +215,15 @@ print(f">>> LightGBM:    AUROC = {auc_lgb:.4f} | Acc = {acc_lgb:.1%} ({time.time
 
 
 # =============================================================================
-# 3. 强强集成 (GPU XGBoost + LightGBM)
+# 3. Ensemble (GPU XGBoost + LightGBM)
 # =============================================================================
 p_ens = 0.5 * p_xgb + 0.5 * p_lgb
 auc_ens = float(roc_auc_score(te_y, p_ens))
 acc_ens = float(accuracy_score(te_y, p_ens >= 0.5))
-print(f"\n>>> [Milestone 1 v3 集成 (XGBoost + LightGBM)] 官方 4,027 真实测试对:", flush=True)
+print(f"\n>>> [Milestone 1 v3 Ensemble (XGBoost + LightGBM)] Official 4,027 wet-lab test pairs:", flush=True)
 print(f"    AUROC = {auc_ens:.4f} | Accuracy = {acc_ens:.1%}", flush=True)
 
-# 绘图
+# Plot comparison
 fig, ax = plt.subplots(figsize=(8.6, 4.7), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 names = ["Step 5\nTransformer\n(No RDKit)", "v1\n+RDKit\nIsolated", "v2\nHistGBDT\n(128-bit)", "v3\nGPU XGBoost\n(Full Chem)", "v3\nLightGBM\n(Full Chem)", "v3 Ensemble\nXGB+LGB"]
@@ -242,4 +242,4 @@ ax.grid(axis="y", alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "milestone1_v3_push90.png")
 plt.savefig(fig_p, dpi=180)
-print(f">>> 对比图已保存: {fig_p}", flush=True)
+print(f">>> Comparison figure saved: {fig_p}", flush=True)

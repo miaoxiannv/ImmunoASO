@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Step 4B (A100 GPU): 严格跨物种 Zero-Shot 盲测！
-直接加载【纯人类 hg38 训练】的 Step 3B 模型 (best_step3b_gene_softmax.pt)，
-零微调、零小鼠样本，直接盲测小鼠 chr1-chr3 全部真实多 PAS 基因座！
+Step 4B (A100 GPU): Strict Cross-Species Zero-Shot Blind Evaluation
+Directly loads the human-only (hg38) trained Step 3B model (best_step3b_gene_softmax.pt)
+with zero fine-tuning and zero mouse samples, and evaluates it on all multi-PAS mouse chr1-chr3 loci.
 """
 import os
 import sys
@@ -68,10 +68,10 @@ class GeneCompetitiveAPA(nn.Module):
         return torch.cat([probs_pad[b, :m] for b, m in enumerate(lens)], dim=0)
 
 
-print(f"=== [1] 加载纯人类训练的 Step 3B 模型并在小鼠全基因组 (chr1-chr3) 上严格 Zero-Shot 盲测 ===")
+print(f"=== [1] Loading human-trained Step 3B model for strict zero-shot evaluation on mouse (chr1-chr3) ===")
 d = np.load(MM_NPZ)
 X, S, G, Y, lens = d["X"], d["S"], d["geom"], d["pau"], d["lens"]
-print(f"小鼠 Zero-Shot 考卷规模: {len(lens):,} 个真实小鼠多 PAS 基因座 ({len(X):,} 个位点)")
+print(f"Mouse zero-shot benchmark size: {len(lens):,} multi-PAS loci ({len(X):,} sites)")
 
 model = GeneCompetitiveAPA(RBP_CKPT, d_comp=128).to(DEVICE)
 model.load_state_dict(torch.load(STEP3B_CKPT, map_location=DEVICE, weights_only=True))
@@ -97,7 +97,7 @@ p_mm = np.concatenate(preds_all)
 r_mm = float(np.corrcoef(p_mm, Y)[0, 1])
 rho_mm = float(spearmanr(p_mm, Y).statistic)
 
-# 计算“每基因主位点命中率 (Top-1 Dominant PAS Accuracy)”——极具生物学说服力的指标！
+# Compute per-gene Top-1 Dominant PAS Accuracy
 top1_hits = 0
 cur = 0
 for m in lens:
@@ -106,12 +106,12 @@ for m in lens:
     cur += m
 top1_acc = top1_hits / len(lens)
 
-print(f"\n>>> 跨物种 Zero-Shot 盲测结果 (人训 -> 鼠测, 耗时 {time.time()-t0:.2f}s):")
-print(f"    Mouse chr1-3 Pearson r  = {r_mm:.4f}  (对照 Human chr20-22 = 0.8553)")
-print(f"    Mouse chr1-3 Spearman ρ = {rho_mm:.4f}  (对照 Human chr20-22 = 0.6484)")
-print(f"    Mouse 基因主 PAS 位点 Top-1 命中率 = {top1_acc:.1%} ({top1_hits}/{len(lens)} 个基因)")
+print(f"\n>>> Cross-species zero-shot results (Human-trained -> Mouse-evaluated, elapsed {time.time()-t0:.2f}s):")
+print(f"    Mouse chr1-3 Pearson r  = {r_mm:.4f}  (reference Human chr20-22 = 0.8553)")
+print(f"    Mouse chr1-3 Spearman ρ = {rho_mm:.4f}  (reference Human chr20-22 = 0.6484)")
+print(f"    Mouse Dominant PAS Top-1 Accuracy = {top1_acc:.1%} ({top1_hits}/{len(lens)} loci)")
 
-# 绘制跨物种 Zero-Shot 报告图
+# Plot cross-species zero-shot evaluation figure
 fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
@@ -145,4 +145,4 @@ ax.grid(axis="y", alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "step4_cross_species_zeroshot.png")
 plt.savefig(fig_p, dpi=180)
-print(f">>> 跨物种 Zero-Shot 报告图已保存: {fig_p}")
+print(f">>> Saved cross-species zero-shot figure: {fig_p}")

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """
-Pillar B: 真实位阻型 2'-MOE ASO 机理对齐与免疫安全审计
+Pillar B: Mechanistic Alignment and Immune Safety Audit of Real Steric-Blocking 2'-MOE ASOs
 ================================================================================
-数据来源: Lim et al., Nature Communications 2020 (PMC7347940, Stoke Therapeutics TANGO)
-  - 156 条真实全长 18-nt 2'-MOE 位阻型 ASO (PCCA=56, SYNGAP1=47, 免疫检查点 CD274/PD-L1=45, SCN1A=6)
-审计两大核心机理问题：
-  1. Gapmer vs Steric 域偏移量化：对比 M3 (ASOptimizer Gapmer LightGBM) 给同一批真实 18-nt 序列
-     在“Gapmer 构型 (5-8-5)” vs “真实全 2'-MOE 位阻构型” vs “2'-MOE/LNA Mixmer 构型”下的打分偏移，
-     量化证明为什么纯 Gapmer 模型不能单独主导位阻型设计，必须与热力学占据率 θ_occ / 变构 Δp 解耦加权！
-  2. 已发表位阻型 2'-MOE ASO 的真实 TLR7/8 雷区普查：用 2026 Nature Immunology 真实模型扫描
-     Lim et al. 全部 156 条已发表 2'-MOE ASO（含 45 条 PD-L1/CD274 免疫靶点 ASO），统计踩中
-     Human TLR8 高危激活 (>=1.3x) 的比例！
+Data source: Lim et al., Nature Communications 2020 (PMC7347940, Stoke Therapeutics TANGO)
+  - 156 real full-length 18-nt 2'-MOE steric-blocking ASOs (PCCA=56, SYNGAP1=47, immune checkpoint CD274/PD-L1=45, SCN1A=6)
+Audits two core mechanistic questions:
+  1. Gapmer vs. Steric domain-shift quantification: compares M3 (ASOptimizer Gapmer LightGBM) scores on the same
+     18-nt sequences under "Gapmer (5-8-5)" vs. "uniform 2'-MOE steric" vs. "2'-MOE/LNA Mixmer" chemistries,
+     quantifying why a pure gapmer model cannot solely drive steric-blocking design and must be decoupled and weighted
+     with thermodynamic occupancy theta_occ and allosteric delta_p.
+  2. Real TLR7/8 hazard survey of published steric-blocking 2'-MOE ASOs: scans all 156 published 2'-MOE ASOs from
+     Lim et al. (including 45 PD-L1/CD274 immune-target ASOs) using the Nature Immunology 2026 wet-lab model to measure
+     the rate of high-risk Human TLR8 activation (>=1.3x).
 """
 import argparse
 import os
@@ -204,14 +205,14 @@ def main():
     cd274 = out_df[out_df["Gene"] == "CD274"]
     n_cd_haz = int(cd274["is_tlr8_danger"].sum())
 
-    print(f"================ Pillar B: Lim et al. Nat Commun 2020 (n={n_all} 真实 2'-MOE 位阻 ASO) 审计 ================", flush=True)
-    print(f"  [1] Gapmer vs Steric 域偏移 (M3 LightGBM 均值打分):", flush=True)
-    print(f"      - 5-8-5 RNase H Gapmer 构型 : {out_df['lgb_gapmer_585'].mean():.3f} ± {out_df['lgb_gapmer_585'].std():.3f}", flush=True)
-    print(f"      - 真实全 2'-MOE 位阻构型    : {out_df['lgb_uniform_MOE'].mean():.3f} ± {out_df['lgb_uniform_MOE'].std():.3f} (Gapmer 偏置 = {out_df['lgb_gapmer_585'].mean() - out_df['lgb_uniform_MOE'].mean():+.3f})", flush=True)
-    print(f"      - 2'-MOE/LNA Mixmer 位阻构型: {out_df['lgb_MOE_LNA_mixmer'].mean():.3f} ± {out_df['lgb_MOE_LNA_mixmer'].std():.3f}", flush=True)
-    print(f"  [2] 已发表临床级 2'-MOE 位阻 ASO 的真实 TLR8 高危率 (>=1.3x):", flush=True)
-    print(f"      - 全部 4 基因 (n={n_all})       : {n_haz}/{n_all} ({n_haz/n_all*100:.1f}%) 含高危 TLR8 激活 3-mer!", flush=True)
-    print(f"      - 免疫检查点 CD274/PD-L1 (n={len(cd274)}): {n_cd_haz}/{len(cd274)} ({n_cd_haz/max(len(cd274),1)*100:.1f}%) 含高危 TLR8 激活 3-mer!", flush=True)
+    print(f"================ Pillar B: Lim et al. Nat Commun 2020 (n={n_all} Real 2'-MOE Steric ASOs) Audit ================", flush=True)
+    print(f"  [1] Gapmer vs. Steric domain shift (M3 LightGBM mean score):", flush=True)
+    print(f"      - 5-8-5 RNase H Gapmer chemistry  : {out_df['lgb_gapmer_585'].mean():.3f} ± {out_df['lgb_gapmer_585'].std():.3f}", flush=True)
+    print(f"      - Uniform 2'-MOE steric chemistry : {out_df['lgb_uniform_MOE'].mean():.3f} ± {out_df['lgb_uniform_MOE'].std():.3f} (Gapmer bias = {out_df['lgb_gapmer_585'].mean() - out_df['lgb_uniform_MOE'].mean():+.3f})", flush=True)
+    print(f"      - 2'-MOE/LNA Mixmer steric chem.  : {out_df['lgb_MOE_LNA_mixmer'].mean():.3f} ± {out_df['lgb_MOE_LNA_mixmer'].std():.3f}", flush=True)
+    print(f"  [2] Real TLR8 hazard rate (>=1.3x) in published clinical-grade 2'-MOE steric ASOs:", flush=True)
+    print(f"      - All 4 genes (n={n_all})           : {n_haz}/{n_all} ({n_haz/n_all*100:.1f}%) contain high-risk TLR8-activating 3-mers", flush=True)
+    print(f"      - Checkpoint CD274/PD-L1 (n={len(cd274)}): {n_cd_haz}/{len(cd274)} ({n_cd_haz/max(len(cd274),1)*100:.1f}%) contain high-risk TLR8-activating 3-mers", flush=True)
 
     fig, axes = plt.subplots(1, 2, figsize=(12.8, 5.0), dpi=180)
     ax = axes[0]
@@ -247,7 +248,7 @@ def main():
     plt.tight_layout()
     fig_path = os.path.join(out_dir, "audit_lim2020_steric_2moe_alignment.png")
     plt.savefig(fig_path, bbox_inches="tight")
-    print(f">>> 机理对齐审计图已保存: {fig_path}", flush=True)
+    print(f">>> Mechanistic alignment audit figure saved: {fig_path}", flush=True)
 
 
 if __name__ == "__main__":

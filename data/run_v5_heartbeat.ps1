@@ -59,7 +59,7 @@ if ($LASTEXITCODE -ne 0) { Write-Output "UPLOAD_FAILED_SCRIPT"; exit 1 }
 & $C exec -s $sessName --timeout 60 -f "$ROOT\data\start_v5_bg.py"
 if ($LASTEXITCODE -ne 0) { Write-Output "START_BG_FAILED"; exit 1 }
 
-# 每 10 分钟心跳保活 + 实时刷日志
+# Heartbeat keepalive and live log flush every 10 minutes
 for ($tick = 1; $tick -le 20; $tick++) {
     Start-Sleep -Seconds 600
     Write-Output "=== [Heartbeat #$tick @ $(Get-Date -Format 'HH:mm:ss')] ==="

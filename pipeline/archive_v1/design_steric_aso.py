@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-Goal 1 End-to-End 端到端推理与设计管线 (ImmunoASO-Design v1.0)
+Goal 1 End-to-End Inference and Design Pipeline (ImmunoASO-Design v1.0)
 ================================================================================
-首次将我们基于 100% 真实公开数据训练好的四大模块正式串联为一条全自动药物设计管线：
-  Stage 1 [深度学习]: Step 3B Gene-Level Competitive Softmax (r=0.855) + 8-RBP (AUROC=0.913)
-                      -> 定位人类靶基因 (FOXP1) 近端活跃 PAS 并扫描 239 条位阻窗口，选出最能翻转 APA 的靶窗
-  Stage 2 [物理+张量]: ViennaRNA RNAplfold 精确 ΔG_open / ΔG_total + A100 FP16 Conv1d 扫描
-                      真实人类 GRCh38 全转录组 (>20万转录本) 精确 0/1/2 错配脱靶基因数！
-  Stage 3 [自免安全]: 基于 Alharbi & Gantier (NAR 2020/2021) 实证规则的 TLR7/8/9 Immuno-Stealth 评分器
-  Stage 4 [经典ML+化学]: 用真实湿实验 ASOptimizer (34,055 对) 训练的 GPU XGBoost (AUROC=0.838)
-                      对候选窗口自动生成 64 种全长 2'-MOE / LNA / 5-mC / PS-PO 位阻 Mixmer 方案并择优！
-最终输出：可直接粘贴到合成公司下单的 Top 5 自身免疫静默位阻型 ASO 完整候选单与端到端报告图！
+First end-to-end integration of four modules trained on 100% real public datasets into an automated drug design pipeline:
+  Stage 1 [Deep Learning]: Step 3B Gene-Level Competitive Softmax (r=0.855) + 8-RBP (AUROC=0.913)
+                      -> Locates the active proximal PAS in a human target gene (FOXP1) and scans 239 steric windows to find top APA-switching sites
+  Stage 2 [Physics + Tensor]: ViennaRNA RNAplfold exact dG_open / dG_total + A100 FP16 Conv1d scan
+                      against the full human GRCh38 transcriptome (>200k transcripts) for exact 0/1/2-mismatch off-target gene counts
+  Stage 3 [Autoimmune Safety]: TLR7/8/9 Immuno-Stealth scorer based on empirical rules from Alharbi & Gantier (NAR 2020/2021)
+  Stage 4 [Classical ML + Chemistry]: GPU XGBoost trained on wet-lab ASOptimizer (34,055 pairs; AUROC=0.838)
+                      automatically generates and ranks 64 full-length 2'-MOE / LNA / 5-mC / PS-PO steric Mixmer chemistries per window
+Final output: Ready-to-order Top 5 autoimmune-stealth steric-blocking ASO candidates and end-to-end summary figure.
 """
 import csv
 import gzip
@@ -89,9 +89,9 @@ class GeneCompetitiveAPA(nn.Module):
 
 
 # =============================================================================
-# Stage 1: 用真实 r=0.855 基因级竞争模型定位人类 FOXP1 位阻靶窗
+# Stage 1: Locate steric target windows in human FOXP1 with gene-level competitive model (r=0.855)
 # =============================================================================
-print(f"=== [Stage 1] 深度学习机制扫描: Human {TARGET_GENE} (Step 3B r=0.855) ===", flush=True)
+print(f"=== [Stage 1] Deep Learning Mechanistic Scan: Human {TARGET_GENE} (Step 3B r=0.855) ===", flush=True)
 req = urllib.request.Request(f"https://rest.ensembl.org/lookup/symbol/homo_sapiens/{TARGET_GENE}?expand=0",
                              headers={"Accept": "application/json", "User-Agent": "immuno-aso/1.0"})
 with urllib.request.urlopen(req, timeout=30) as r:
@@ -172,7 +172,7 @@ with torch.no_grad():
         pm_np = pm.cpu().numpy()
         d_prox = float(wt_np[prox_idx] - pm_np[prox_idx])
         d_dist = float(pm_np[dist_idx] - wt_np[dist_idx])
-        if d_prox < 0.08:  # 只保留真正能有效压低近端 PAS (>=8%) 的强效候选窗
+        if d_prox < 0.08:  # Retain only potent windows that meaningfully suppress proximal PAS (>=8%)
             continue
         w_rna = target_rna[i:i + ASO_LEN]
         aso_rna = "".join(COMP_RNA[b] for b in reversed(w_rna))
@@ -187,19 +187,19 @@ with torch.no_grad():
             "dg_open": dg_open, "dg_tot": dg_dup + dg_open - float(dg_self),
             "p_prox_new": float(pm_np[prox_idx]), "p_dist_new": float(pm_np[dist_idx]),
         })
-print(f"筛选出 {len(win_cands)} 条强效位阻候选窗 (近端 ΔPAU >= 0.08)", flush=True)
+print(f"Selected {len(win_cands)} potent steric candidate windows (proximal dPAU >= 0.08)", flush=True)
 
 
 # =============================================================================
-# Stage 2: A100 Tensor Core 真实人类 GRCh38 全转录组 0/1/2 错配脱靶扫描
+# Stage 2: A100 Tensor Core Human GRCh38 Whole-Transcriptome 0/1/2-Mismatch Off-Target Scan
 # =============================================================================
-print("\n=== [Stage 2] A100 Tensor Core 真实人类 GRCh38 全转录组脱靶扫描 ===", flush=True)
+print("\n=== [Stage 2] A100 Tensor Core Human GRCh38 Whole-Transcriptome Off-Target Scan ===", flush=True)
 hu_cdna_gz = os.path.join(DATA_DIR, "Homo_sapiens.GRCh38.cdna.all.fa.gz")
 if not os.path.exists(hu_cdna_gz):
     t_dl = time.time()
     url = "https://ftp.ensembl.org/pub/current_fasta/homo_sapiens/cdna/Homo_sapiens.GRCh38.cdna.all.fa.gz"
     urllib.request.urlretrieve(url, hu_cdna_gz)
-    print(f"  下载人类全转录组完成 ({os.path.getsize(hu_cdna_gz)/1e6:.1f} MB, {time.time()-t_dl:.1f}s)", flush=True)
+    print(f"  Downloaded human transcriptome ({os.path.getsize(hu_cdna_gz)/1e6:.1f} MB, {time.time()-t_dl:.1f}s)", flush=True)
 
 t_p = time.time()
 chunks, tx_bounds, tx_genes = [], [], []
@@ -259,51 +259,51 @@ with torch.no_grad():
                 elif v >= ASO_LEN - 1.1: mm1[ci].add(g)
                 else: mm2[ci].add(g)
 
-print(f"人类全转录组脱靶扫描完成: {n_tx:,} 条非 FOXP1 转录本 ({len(hu_buf)/1e6:.1f}M nt) x {len(win_cands)} 条 ASO, "
-      f"GPU 耗时 {time.time()-t_g:.2f}s", flush=True)
+print(f"Human whole-transcriptome off-target scan complete: {n_tx:,} non-FOXP1 transcripts ({len(hu_buf)/1e6:.1f}M nt) x {len(win_cands)} ASOs, "
+      f"GPU time {time.time()-t_g:.2f}s", flush=True)
 
 
 # =============================================================================
-# Stage 3: Alharbi & Gantier (NAR 2020/2021) 自免 TLR7/8/9 Immuno-Stealth 评分器
+# Stage 3: Alharbi & Gantier (NAR 2020/2021) Autoimmune TLR7/8/9 Immuno-Stealth Scorer
 # =============================================================================
 def immuno_stealth_score(aso_dna: str, sugar_pat: str) -> tuple[float, list[str]]:
     """
-    基于 Alharbi et al. (NAR 2020, 48:7052) 与 Alharbi et al. (NAR 2021) 的实证规律：
-      - 满分 100 分，>=85 为自免高安全区 (SLE-Stealth)
-      - 扣分项：暴露的 TLR7/8 富 U/GU 基序、未甲基化 CpG (TLR9)、GGGG/TCCC 肝毒/免疫基序
-      - 护盾加分：2'-MOE ('M') / LNA ('L') 覆盖在 T/G 高敏位点上可大幅钝化 TLR7/8 激活！
+    Based on empirical rules from Alharbi et al. (NAR 2020, 48:7052) and Alharbi et al. (NAR 2021):
+      - Max score 100; >=85 indicates high autoimmune safety (SLE-Stealth)
+      - Penalties: exposed U/GU-rich TLR7/8 motifs, unmethylated CpG (TLR9), GGGG/TCCC hepatotoxic/immune motifs
+      - Shielding credit: 2'-MOE ('M') / LNA ('L') covering sensitive T/G positions strongly blunts TLR7/8 activation
     """
     score = 100.0
     notes = []
     rna = aso_dna.replace("T", "U")
-    # 1. TLR7/8 危险基序检测与 2'-MOE 护盾修正
+    # 1. TLR7/8 hazard motif detection with 2'-MOE shielding adjustment
     for motif, pen in [("UUUU", 30), ("UGUGU", 28), ("GUUG", 18), ("UUGU", 15), ("CUUG", 12)]:
         for m in re.finditer(motif, rna):
             sub_chem = sugar_pat[m.start():m.end()]
-            # 若该基序被 2'-MOE ('M') 全面覆盖，免疫激惹风险可钝化 75%！
+            # Full 2'-MOE ('M') / LNA ('L') coverage reduces immunostimulatory penalty by 75%
             shield_frac = sum(c in "ML" for c in sub_chem) / len(sub_chem)
             eff_pen = pen * (1.0 - 0.75 * shield_frac)
             score -= eff_pen
             notes.append(f"{motif}(shield={shield_frac:.0%})")
-    # 2. 总体 GU 比例
+    # 2. Overall GU fraction
     gu = (rna.count("G") + rna.count("U")) / len(rna)
     if gu > 0.62:
         moe_on_gu = sum(1 for b, c in zip(rna, sugar_pat) if b in "GU" and c == "M") / max(1, rna.count("G") + rna.count("U"))
         score -= (gu - 0.60) * 60.0 * (1.0 - 0.65 * moe_on_gu)
         notes.append(f"GU={gu:.0%}")
-    # 3. TLR9 CpG (全长 2'-MOE 默认使用 5-mC 修饰胞嘧啶，但序列层面仍标记)
+    # 3. TLR9 CpG (uniform 2'-MOE uses 5-mC by default, but sequence-level CpGs are still flagged)
     cpg = aso_dna.count("CG")
     if cpg > 0:
         score -= 10.0 * cpg
         notes.append(f"CpG(x{cpg},use_5mC)")
-    # 4. G-四链体 & 肝毒 TCCC 基序
+    # 4. G-quadruplex and hepatotoxic TCCC motifs
     if "GGGG" in rna: score -= 35.0; notes.append("GGGG")
     elif "GGG" in rna: score -= 12.0; notes.append("GGG")
     if "TCCC" in aso_dna: score -= 12.0; notes.append("TCCC_hepato")
     return float(np.clip(score, 0.0, 100.0)), notes
 
 
-# 结合机制 + 热力学 + 全转录组脱靶 + 裸序列免疫静默，选出互不重叠 Top 5 靶窗进入 Stage 4 化学精修
+# Combine mechanism, thermodynamics, transcriptome off-targets, and baseline stealth to pick Top 5 non-overlapping windows for Stage 4
 for ci, c in enumerate(win_cands):
     c["off0"], c["off1"], c["off2"] = len(mm0[ci]), len(mm1[ci]), len(mm2[ci])
     st_raw, _ = immuno_stealth_score(c["aso_dna"], "M" * ASO_LEN)
@@ -320,9 +320,9 @@ for c in sorted(win_cands, key=lambda x: -x["win_score"]):
 
 
 # =============================================================================
-# Stage 4: 用真实湿实验 ASOptimizer 训练的 GPU XGBoost 对 Top 5 靶窗做 Mixmer 化学修饰寻优！
+# Stage 4: Optimize Mixmer Chemistry for Top 5 Target Windows Using Wet-Lab ASOptimizer GPU XGBoost
 # =============================================================================
-print("\n=== [Stage 4] 用真实湿实验 GPU XGBoost (34,055 对) 优化 Top 5 靶窗的 2'-MOE/LNA Mixmer 化学修饰 ===", flush=True)
+print("\n=== [Stage 4] Optimizing 2'-MOE/LNA Mixmer Chemistry for Top 5 Windows with Wet-Lab GPU XGBoost (34,055 pairs) ===", flush=True)
 df_exp = pd.read_csv(os.path.join(ASO_DIR, "experiments_with_smiles.csv"), low_memory=False)
 df_exp["Inhib"] = pd.to_numeric(df_exp["Inhibition(%)"], errors="coerce")
 df_v = df_exp.dropna(subset=["Sequence", "Chemical_Pattern", "Inhib"]).copy()
@@ -350,8 +350,8 @@ xgb_chem = xgb.XGBRegressor(n_estimators=500, max_depth=7, learning_rate=0.05, s
                             tree_method="hist", device="cuda", random_state=42)
 xgb_chem.fit(X_reg, y_reg)
 
-# 对每个 Top 靶窗生成 64 种临床位阻 Mixmer 方案（全修饰，无 DNA 缺口，不招募 RNase H！）：
-# 规则：U/T 与 G 位点优先用 2'-MOE ('M') 护盾；在非连续位点插入 2~4 个孤立 LNA ('L') 提高亲和力
+# Generate 64 clinical steric Mixmer patterns per top window (fully modified, no DNA gap, no RNase H recruitment):
+# Rule: shield U/T and G positions with 2'-MOE ('M'); insert 2-4 isolated non-adjacent LNA ('L') anchors to boost affinity
 rng = np.random.default_rng(42)
 final_designs = []
 for w in top_wins:
@@ -359,8 +359,8 @@ for w in top_wins:
     best_design = None
     best_obj = -1e9
     for trial in range(64):
-        pat = ["M"] * ASO_LEN  # 默认全 2'-MOE 安全底板
-        # 随机放置 2~4 个非连续 LNA 锚点 (避开连续 LNA 肝毒性)
+        pat = ["M"] * ASO_LEN  # Default uniform 2'-MOE safety scaffold
+        # Randomly place 2-4 non-contiguous LNA anchors (avoids contiguous LNA hepatotoxicity)
         n_lna = 0 if trial == 0 else int(rng.integers(2, 5))
         cand_pos = list(range(1, ASO_LEN - 1))
         rng.shuffle(cand_pos)
@@ -371,10 +371,10 @@ for w in top_wins:
                 pat[p] = "L"
                 placed.append(p)
         pat_s = "".join(pat)
-        # 用真实湿实验 XGBoost 预测化学效价 + Alharbi 自免静默评分 + 理想 Tm 约束
+        # Wet-lab XGBoost potency prediction + Alharbi immuno-stealth score
         chem_pred = float(xgb_chem.predict(chem_feat_vec(sq, pat_s)[None, :])[0])
         stealth, notes = immuno_stealth_score(sq, pat_s)
-        # 合成下单字符串 (+N=LNA, eN=2'-MOE, 5mC 自动标注于 CpG 处, 全 PS 或两端 PS)
+        # Synthesis order string (+N=LNA, eN=2'-MOE, 5mC auto-annotated at CpG sites, full PS backbone)
         synth = []
         for idx_b, (b, m) in enumerate(zip(sq, pat_s)):
             b_lbl = "5mC" if (b == "C" and idx_b + 1 < ASO_LEN and sq[idx_b + 1] == "G") else b
@@ -389,15 +389,15 @@ for w in top_wins:
             }
     final_designs.append(best_design)
 
-print(f"\n>>> [ImmunoASO-Design v1.0] 人类 {TARGET_GENE} PAS#{prox_idx+1} Top 5 可直接下单的位阻型 ASO:")
-print(f"{'Rank':<5}{'相对切割点':<11}{'近端ΔPAU':<9}{'远端回升':<9}{'人全转录组脱靶':<14}{'自免静默':<9}{'真实化学分':<10}{'LNA/MOE'}")
+print(f"\n>>> [ImmunoASO-Design v1.0] Human {TARGET_GENE} PAS#{prox_idx+1} Top 5 Ready-to-Order Steric ASOs:")
+print(f"{'Rank':<5}{'RelPos':<11}{'ProxPAU':<9}{'DistUp':<9}{'Human_OT':<14}{'Stealth':<9}{'ChemScore':<10}{'LNA/MOE'}")
 for idx, d in enumerate(final_designs, 1):
     off_s = f"{d['off0']}/{d['off1']}/{d['off2']}"
     print(f"#{idx:<4}{d['pos_rel']:+4d}..{d['pos_rel']+ASO_LEN:+3d}  {-d['d_prox']:<+9.3f}{d['d_dist']:<+9.3f}"
           f"{off_s:<14}{d['stealth']:<9.1f}{d['chem_score']:<10.3f}{d['n_lna']}L/{d['n_moe']}M")
-    print(f"     下单修饰序列: 5'-{d['synth_order']}-3'")
+    print(f"     Synthesis order: 5'-{d['synth_order']}-3'")
 
-# 导出可直接交实验室的 CSV 订单表
+# Export ready-to-order CSV sheet for wet-lab synthesis
 csv_p = os.path.join(OUT_DIR, "human_foxp1_ready_to_order_asos.csv")
 cols_out = ["pos_rel", "aso_dna", "chem_pat", "synth_order", "d_prox", "d_dist",
             "dg_open", "dg_tot", "off0", "off1", "off2", "stealth", "chem_score"]
@@ -407,11 +407,11 @@ with open(csv_p, "w", newline="", encoding="utf-8") as f:
     for d in final_designs:
         w.writerow({k: d[k] for k in cols_out})
 
-# 绘制端到端总览报告图
+# Plot end-to-end overview report figure
 fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
-# Panel A: 全部强效窗的 脱靶 vs 近端阻断 分布
+# Panel A: Off-target burden vs. proximal PAS suppression across all potent windows
 ax = axes[0]
 ox = [c["off0"] * 10 + c["off1"] + 0.1 * c["off2"] for c in win_cands]
 ey = [c["d_prox"] for c in win_cands]
@@ -428,7 +428,7 @@ ax.set_ylabel("Predicted Proximal PAS Suppression (-ΔPAU)")
 ax.set_title("A. Mechanism + Human Off-Target + TLR7 Stealth", fontsize=10.5, fontweight="bold")
 ax.grid(alpha=0.25)
 
-# Panel B: Top 5 候选方案多维雷达/柱状汇总
+# Panel B: Multi-metric bar summary for Top 5 candidate designs
 ax = axes[1]
 y_i = np.arange(len(final_designs))
 ax.barh(y_i - 0.18, [d["d_prox"] * 2.5 for d in final_designs], 0.34, color="#d95f02", label="APA Blocking (x2.5)")
@@ -440,7 +440,7 @@ ax.set_title("B. Top 5 Ready-to-Order Mixmer ASO Profile", fontsize=10.5, fontwe
 ax.legend(fontsize=8)
 ax.grid(axis="x", alpha=0.3)
 
-# Panel C: Top #1 处理前后人类 FOXP1 竞争 APA 翻转
+# Panel C: Competitive APA switching in human FOXP1 before/after Top #1 ASO treatment
 ax = axes[2]
 d1 = final_designs[0]
 xc = np.arange(2)
@@ -460,4 +460,4 @@ ax.grid(axis="y", alpha=0.3)
 plt.tight_layout()
 fig_p = os.path.join(OUT_DIR, "pipeline_foxp1_e2e_report.png")
 plt.savefig(fig_p, dpi=180)
-print(f"\n>>> 端到端报告图: {fig_p}\n>>> 可下单 CSV 表: {csv_p}", flush=True)
+print(f"\n>>> End-to-end report figure: {fig_p}\n>>> Ready-to-order CSV table: {csv_p}", flush=True)

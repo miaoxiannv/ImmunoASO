@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Step 2 真实公开数据升级训练 (A100):
-  Stage 2A: 在全转录组平衡 ENCODE 8-RBP eCLIP 数据集上预训练主干网络
-            -> 在完全未见过的独立染色体 chr20-22 上评估所有 8 个 RBP 的 AUROC！
-  Stage 2B: 消融对比 —— 在 PolyASite 2.0 基因内相对 APA 使用率 (PAU) 上对比：
-            (1) 从零训练 (Scratch) 预测相对 PAU
-            (2) 用 Stage 2A 的 RBP-eCLIP 预训练权重迁移微调 (RBP-Pretrained -> PAU)
-            直观检验“先学 RBP 结合语法，再预测 3'UTR APA 相对使用率”是否带来真实增益！
+Step 2 Public-Data Upgraded Training (A100):
+  Stage 2A: Pretrain backbone on transcriptome-wide balanced ENCODE 8-RBP eCLIP dataset
+            -> evaluate AUROC for all 8 RBPs on unseen held-out chromosomes (chr20-22).
+  Stage 2B: Ablation study on PolyASite 2.0 intra-gene relative APA usage (PAU):
+            (1) Training from scratch (Scratch) to predict relative PAU
+            (2) Transfer fine-tuning from Stage 2A RBP-eCLIP pretrained weights (RBP-Pretrained -> PAU)
+            Tests whether pretraining on RBP binding syntax yields real gains for 3'UTR APA PAU prediction.
 """
 import os
 import sys
@@ -65,12 +65,12 @@ class PAUDataset(Dataset):
         return x, torch.tensor(self.pau[i], dtype=torch.float32)
 
 
-print(f"=== [0] 设备: {DEVICE} ({torch.cuda.get_device_name(0)}) ===")
+print(f"=== [0] Device: {DEVICE} ({torch.cuda.get_device_name(0)}) ===")
 
 # =============================================================================
-# Stage 2A: 全转录组 8-RBP 平衡 eCLIP 预训练
+# Stage 2A: Transcriptome-wide 8-RBP balanced eCLIP pretraining
 # =============================================================================
-print("\n=== [Stage 2A] 训练全转录组 8-RBP eCLIP 结合预测主干 ===")
+print("\n=== [Stage 2A] Training transcriptome-wide 8-RBP eCLIP binding backbone ===")
 ec_tr = EclipDataset(os.path.join(PROC_DIR, "eclip_balanced_train.npz"))
 ec_va = EclipDataset(os.path.join(PROC_DIR, "eclip_balanced_val.npz"))
 ec_te = EclipDataset(os.path.join(PROC_DIR, "eclip_balanced_test.npz"))
@@ -133,15 +133,15 @@ for ep in range(1, EPOCHS_2A + 1):
 
 model_rbp.load_state_dict(torch.load(ckpt_2a, map_location=DEVICE, weights_only=True))
 te_mean_auc, te_aucs, te_aps = eval_eclip(model_rbp, te_l)
-print(f"Stage 2A 完成 ({time.time()-t0:.1f}s) | 独立测试集 chr20-22 平均 AUROC = {te_mean_auc:.4f}")
+print(f"Stage 2A complete ({time.time()-t0:.1f}s) | Held-out chr20-22 Mean AUROC = {te_mean_auc:.4f}")
 for r_n, a, ap in zip(rbps, te_aucs, te_aps):
     print(f"  {r_n:<8}: AUROC = {a:.4f} | AUPRC = {ap:.4f}")
 
 
 # =============================================================================
-# Stage 2B: 基因内相对 APA 使用率 (PAU) —— Scratch vs RBP-Pretrained 消融实验
+# Stage 2B: Intra-gene relative APA usage (PAU) -- Scratch vs. RBP-Pretrained ablation
 # =============================================================================
-print("\n=== [Stage 2B] 基因内相对 PAU 预测消融：从零训练 vs RBP-eCLIP 预训练迁移 ===")
+print("\n=== [Stage 2B] Intra-gene relative PAU ablation: Scratch vs. RBP-eCLIP transfer learning ===")
 pau_tr = PAUDataset(os.path.join(PROC_DIR, "pau_relative_train.npz"))
 pau_va = PAUDataset(os.path.join(PROC_DIR, "pau_relative_val.npz"))
 pau_te = PAUDataset(os.path.join(PROC_DIR, "pau_relative_test.npz"))
@@ -186,7 +186,7 @@ def train_pau_model(init_ckpt=None, tag="Scratch"):
             o.zero_grad(set_to_none=True)
             with torch.amp.autocast("cuda"):
                 out, _ = net(x)
-                # PAU ∈ (0, 1)，用二元交叉熵 (BCEWithLogits) 拟合比例分布远比 MSE 稳定！
+                # PAU in (0, 1): BCEWithLogits fits fractional usage distributions much more stably than MSE
                 loss = F.binary_cross_entropy_with_logits(out, y)
             sc.scale(loss).backward()
             sc.unscale_(o)
@@ -201,7 +201,7 @@ def train_pau_model(init_ckpt=None, tag="Scratch"):
             best_st = {k: v.cpu().clone() for k, v in net.state_dict().items()}
     net.load_state_dict({k: v.to(DEVICE) for k, v in best_st.items()})
     tr_p, tr_s, preds, trues = eval_pau(net, pte_l)
-    print(f"  [{tag:<16}] Chr20-22 独立测试集 PAU | Pearson r = {tr_p:.4f} | Spearman r = {tr_s:.4f}")
+    print(f"  [{tag:<16}] Held-out Chr20-22 Test PAU | Pearson r = {tr_p:.4f} | Spearman r = {tr_s:.4f}")
     if init_ckpt is not None:
         torch.save(net.state_dict(), os.path.join(OUT_DIR, "best_pau_finetuned.pt"))
     return tr_p, tr_s, hist, preds, trues
@@ -212,12 +212,12 @@ r_pre, s_pre, h_pre, p_pre, t_pre = train_pau_model(ckpt_2a, "PAU (RBP-Pretr)")
 
 
 # =============================================================================
-# 绘制 Step 1 vs Step 2 升级对比图
+# Plot Step 1 vs. Step 2 upgrade comparison figure
 # =============================================================================
 fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=180)
 plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
 
-# Panel A: 8 个 RBP 在独立染色体 chr20-22 上的 eCLIP 结合 AUROC
+# Panel A: eCLIP binding AUROC for all 8 RBPs on held-out chr20-22
 ax = axes[0]
 y_pos = np.arange(len(rbps))
 bars = ax.barh(y_pos, te_aucs, color="#2b8cbe", alpha=0.9)
@@ -230,7 +230,7 @@ ax.set_xlabel("Held-out Chr20-22 Test AUROC")
 ax.set_title(f"A. Stage 2A: All 8 RBPs (Mean AUROC={te_mean_auc:.3f})", fontsize=10.5, fontweight="bold")
 ax.grid(axis="x", alpha=0.3)
 
-# Panel B: 消融柱状图 (Step 1 绝对 TPM vs Step 2 相对 PAU Scratch vs RBP 预训练迁移)
+# Panel B: Ablation bar chart (Step 1 Raw TPM vs. Step 2 Relative PAU Scratch vs. RBP-Pretrained transfer)
 ax = axes[1]
 names = ["Step 1:\nRaw TPM\n(Confounded)", "Step 2:\nRelative PAU\n(Scratch)", "Step 2:\nRelative PAU\n(RBP-Pretrained)"]
 vals = [0.2869, r_scr, r_pre]
@@ -244,7 +244,7 @@ ax.set_ylabel("Held-out Chr20-22 Pearson r")
 ax.set_title("B. Real-Data Ablation: Target & Transfer Learning", fontsize=10.5, fontweight="bold")
 ax.grid(axis="y", alpha=0.3)
 
-# Panel C: RBP-Pretrained 预测基因内相对 PAU 散点密度图
+# Panel C: RBP-Pretrained predicted vs. observed intra-gene relative PAU density scatter plot
 ax = axes[2]
 hb = ax.hexbin(t_pre, p_pre, gridsize=32, cmap="viridis", mincnt=1, bins="log")
 ax.plot([0, 1], [0, 1], "r--", lw=1.3, alpha=0.8)
@@ -257,4 +257,4 @@ ax.grid(alpha=0.25)
 plt.tight_layout()
 fig_path = os.path.join(OUT_DIR, "step2_upgrade_report.png")
 plt.savefig(fig_path, dpi=180)
-print(f"\n>>> Step 2 升级报告图已保存: {fig_path}")
+print(f"\n>>> Step 2 upgrade report figure saved: {fig_path}")

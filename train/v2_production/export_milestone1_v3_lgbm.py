@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Milestone 1 v3 湿实验 ASO 化学效价打分器 (LightGBM 108维) 独立训练与权重导出脚本
+Standalone training and weight-export script for the Milestone 1 v3 wet-lab ASO
+chemistry potency scorer (LightGBM 108-dim).
 ================================================================================
-- 数据源: Spidercores/ASOptimizer (36,890 条真实湿实验 ASO, 34,055 训练对 / 4,027 官方测试对)
-- 特征: 108 维 (23 维领域+热力学特征 + 16 维碱基x修饰交互计数 + 66 维 5'/3' 双向对齐位置编码)
-- 输出: 自包含权重包 milestone1_v3_lgbm.pkl (含模型、词表、官方测试集 AUROC/Acc 指标)
-  可直接被 pipeline/design_steric_aso_v2.py 秒级加载，无需每次运行现场重训。
+- Data source: Spidercores/ASOptimizer (36,890 real wet-lab ASOs, 34,055 train / 4,027 official test pairs)
+- Features: 108-dim (23-dim domain + thermodynamic features + 16-dim base x modification interaction counts + 66-dim 5'/3' bidirectional position encodings)
+- Output: self-contained model bundle milestone1_v3_lgbm.pkl (model, vocabularies, official test AUROC/Acc metrics),
+  ready for fast loading by pipeline/design_steric_aso_v2.py without retraining on every run.
 """
 import argparse
 import os
@@ -23,7 +24,7 @@ from sklearn.metrics import accuracy_score, roc_auc_score
 try:
     import RNA
 except ImportError:
-    print("[0] 安装 ViennaRNA ...", flush=True)
+    print("[0] Installing ViennaRNA ...", flush=True)
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "viennarna"], check=True)
     import RNA
 
@@ -40,7 +41,7 @@ def ensure_asoptimizer(aso_root: str) -> str:
     if os.path.exists(os.path.join(dataset_dir, "experiments_with_smiles.csv")):
         return dataset_dir
     os.makedirs(os.path.dirname(aso_root), exist_ok=True)
-    print(f"[1] 克隆 Spidercores/ASOptimizer 至 {aso_root} ...", flush=True)
+    print(f"[1] Cloning Spidercores/ASOptimizer to {aso_root} ...", flush=True)
     subprocess.run(
         ["git", "clone", "--depth", "1", "https://github.com/Spidercores/ASOptimizer.git", aso_root],
         check=True,
@@ -174,7 +175,7 @@ def main():
             self_dg_map[sq] = float(RNA.fold(rs)[1])
         else:
             self_dg_map[sq] = 0.0
-    print(f"[2] ViennaRNA ΔG_self 完成 ({len(uniq_seqs):,} 唯一序列, {time.time()-t0:.1f}s)", flush=True)
+    print(f"[2] ViennaRNA ΔG_self complete ({len(uniq_seqs):,} unique sequences, {time.time()-t0:.1f}s)", flush=True)
 
     F_exp = np.stack(
         [
@@ -188,7 +189,7 @@ def main():
             for sq, ch, lk in zip(df_exp["Sequence"], df_exp["Chemical_Pattern"], df_exp["Linkage"])
         ]
     )
-    print(f"[3] 特征矩阵构建完成: {F_exp.shape}", flush=True)
+    print(f"[3] Feature matrix built: {F_exp.shape}", flush=True)
 
     X_tr, _, y_tr = build_pairs(df_tr, isis_to_idx, F_exp)
     X_te_fwd, X_te_rev, y_te = build_pairs(df_te, isis_to_idx, F_exp)
@@ -214,8 +215,8 @@ def main():
     auc = roc_auc_score(y_te, p_tta)
     acc = accuracy_score(y_te, (p_tta >= 0.5).astype(int))
     print(
-        f"[4] LightGBM 训练与官方测试完成 ({time.time()-t1:.1f}s): "
-        f"Train={len(y_tr):,} 对 | Official Test={len(y_te):,} 对 | AUROC={auc:.4f} | Acc={acc*100:.2f}%",
+        f"[4] LightGBM training & official evaluation complete ({time.time()-t1:.1f}s): "
+        f"Train={len(y_tr):,} pairs | Official Test={len(y_te):,} pairs | AUROC={auc:.4f} | Acc={acc*100:.2f}%",
         flush=True,
     )
 
@@ -239,7 +240,7 @@ def main():
     with open(args.out_pkl, "wb") as f:
         pickle.dump(bundle, f, protocol=pickle.HIGHEST_PROTOCOL)
     sz_mb = os.path.getsize(args.out_pkl) / (1024 * 1024)
-    print(f"[5] 已导出权重包: {args.out_pkl} ({sz_mb:.2f} MB)", flush=True)
+    print(f"[5] Exported model bundle: {args.out_pkl} ({sz_mb:.2f} MB)", flush=True)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Step 1 标准多任务基线模型 (Real-Data Baseline):
-  输入: 真实人类 3'UTR 256 nt 序列 (One-Hot, B x 256 x 4)
-  主干: 扩张残差卷积 (捕捉局部 PAS/RBP 基序) + 2层 Transformer Encoder (捕捉跨距离协同)
-  输出:
-    - Head 1: 真实 PolyASite 2.0 位点表达强度 log1p(TPM) 回归
-    - Head 2: 8 个核心 APA/免疫相关 RBP 的 ENCODE eCLIP 结合多标签 logits
+Step 1 Standard Multi-Task Baseline Model (Real-Data Baseline):
+  Input: Real human 3'UTR 256-nt sequence (One-Hot, B x 256 x 4)
+  Backbone: Dilated residual convolutions (local PAS/RBP motifs) + 2-layer Transformer Encoder (long-range cooperativity)
+  Outputs:
+    - Head 1: PolyASite 2.0 site expression strength log1p(TPM) regression
+    - Head 2: ENCODE eCLIP multi-label binding logits for 8 core APA/immune-related RBPs
 """
 import torch
 import torch.nn as nn
@@ -45,7 +45,7 @@ class MultiTaskAPAOracle(nn.Module):
             dropout=0.15, activation="gelu", batch_first=True
         )
         self.transformer = nn.TransformerEncoder(enc, num_layers=2)
-        # 中心池化 (聚焦切割位点 ±32 nt) + 全局均值 + 全局最大池化
+        # Center pooling (cleavage site +/-32 nt) + global mean + global max pooling
         self.norm = nn.LayerNorm(d_model * 3)
         self.head_tpm = nn.Sequential(nn.Linear(d_model * 3, 128), nn.GELU(), nn.Dropout(0.15), nn.Linear(128, 1))
         self.head_rbp = nn.Sequential(nn.Linear(d_model * 3, 128), nn.GELU(), nn.Dropout(0.15), nn.Linear(128, n_rbps))

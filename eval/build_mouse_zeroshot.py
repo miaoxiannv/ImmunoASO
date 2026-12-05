@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Step 4A (纯 CPU，不导入 torch，无死锁):
-  1. 下载真实小鼠 PolyASite 2.0 (GRCm38.96) + UCSC mm10.2bit
-  2. 提取小鼠 chr1-chr3 全部高置信串联多 PAS 3'UTR 基因座 + 12 核并行 RNAplfold 结构特征
-  3. 克隆 Spidercores/ASOptimizer 仓库，盘点其中的真实湿实验 ASO 化学修饰数据集！
+Step 4A (CPU-only, no torch import to avoid multiprocessing deadlocks):
+  1. Download mouse PolyASite 2.0 (GRCm38.96) + UCSC mm10.2bit
+  2. Extract high-confidence tandem multi-PAS 3'UTR loci on mouse chr1-chr3 + 12-core parallel RNAplfold structure features
+  3. Clone Spidercores/ASOptimizer and inventory empirical wet-lab chemically modified ASO datasets
 """
 import gzip
 import math
@@ -38,7 +38,7 @@ BASES = np.array(list("ACGU"))
 
 def download(url: str, dst: str):
     if os.path.exists(dst) and os.path.getsize(dst) > 1000:
-        print(f"  [缓存] {os.path.basename(dst)} ({os.path.getsize(dst)/1e6:.1f} MB)", flush=True)
+        print(f"  [Cached] {os.path.basename(dst)} ({os.path.getsize(dst)/1e6:.1f} MB)", flush=True)
         return
     t0 = time.time()
     req = urllib.request.Request(url, headers={"User-Agent": "immuno-apa/1.0"})
@@ -48,17 +48,17 @@ def download(url: str, dst: str):
             if not chunk:
                 break
             f.write(chunk)
-    print(f"  [下载] {os.path.basename(dst)} ({os.path.getsize(dst)/1e6:.1f} MB, {time.time()-t0:.1f}s)", flush=True)
+    print(f"  [Downloaded] {os.path.basename(dst)} ({os.path.getsize(dst)/1e6:.1f} MB, {time.time()-t0:.1f}s)", flush=True)
 
 
-print("=== [1] 下载小鼠 PolyASite 2.0 (GRCm38.96) 与 UCSC mm10.2bit ===", flush=True)
+print("=== [1] Downloading mouse PolyASite 2.0 (GRCm38.96) and UCSC mm10.2bit ===", flush=True)
 mm_bed = os.path.join(DATA_DIR, "atlas.clusters.2.0.GRCm38.96.bed.gz")
 mm_2bit = os.path.join(DATA_DIR, "mm10.2bit")
 download("https://polyasite.unibas.ch/download/atlas/2.0/GRCm38.96/atlas.clusters.2.0.GRCm38.96.bed.gz", mm_bed)
 download("https://hgdownload.soe.ucsc.edu/goldenPath/mm10/bigZips/mm10.2bit", mm_2bit)
 
 
-print("\n=== [2] 构建小鼠 chr1-chr3 真实多 PAS 串联 3'UTR Zero-Shot 测试集 ===", flush=True)
+print("\n=== [2] Building mouse chr1-chr3 tandem multi-PAS 3'UTR zero-shot test set ===", flush=True)
 t0 = time.time()
 target_chroms = {"chr1", "chr2", "chr3"}
 tb = py2bit.open(mm_2bit)
@@ -141,7 +141,7 @@ X_cat = np.concatenate(X_all, axis=0).astype(np.uint8)
 G_cat = np.concatenate(geom_all, axis=0).astype(np.float32)
 Y_cat = np.concatenate(pau_all, axis=0).astype(np.float32)
 L_arr = np.array(lens_all, dtype=np.int32)
-print(f"小鼠 Zero-Shot 集构建完成: {len(L_arr):,} 个小鼠多 PAS 基因座 ({len(X_cat):,} 位点, 耗时 {time.time()-t0:.1f}s)", flush=True)
+print(f"Mouse zero-shot dataset built: {len(L_arr):,} multi-PAS loci ({len(X_cat):,} sites, {time.time()-t0:.1f}s)", flush=True)
 
 
 def _fold_batch(X_chunk: np.ndarray) -> np.ndarray:
@@ -160,13 +160,13 @@ t_f = time.time()
 n_w = min(12, os.cpu_count() or 4)
 with mp.Pool(n_w) as pool:
     S_cat = np.concatenate(pool.map(_fold_batch, np.array_split(X_cat, n_w * 4)), axis=0)
-print(f"小鼠 RNAplfold (12 核并行) 完成: {S_cat.shape} (耗时 {time.time()-t_f:.1f}s)", flush=True)
+print(f"Mouse RNAplfold (12-core parallel) done: {S_cat.shape} ({time.time()-t_f:.1f}s)", flush=True)
 
 np.savez_compressed(os.path.join(OUT_DIR, "mouse_chr1_3_zeroshot.npz"),
                     X=X_cat, S=S_cat, geom=G_cat, pau=Y_cat, lens=L_arr)
 
 
-print("\n=== [3] 克隆 Spidercores/ASOptimizer 并盘点真实湿实验 ASO 化学修饰数据集 ===", flush=True)
+print("\n=== [3] Cloning Spidercores/ASOptimizer and inventorying wet-lab chemically modified ASO datasets ===", flush=True)
 aso_repo = os.path.join(EXT_DIR, "ASOptimizer")
 if not os.path.exists(aso_repo):
     subprocess.run(["git", "clone", "--depth", "1", "https://github.com/Spidercores/ASOptimizer.git", aso_repo], check=True)
@@ -183,4 +183,4 @@ for root, _, files in os.walk(aso_repo):
                 with open(fp, "r", encoding="utf-8", errors="ignore") as f:
                     hdr = f.readline().strip()
                     n_lines = sum(1 for _ in f)
-                print(f"      -> 行数={n_lines:,} | 列头: {hdr[:120]}", flush=True)
+                print(f"      -> rows={n_lines:,} | header: {hdr[:120]}", flush=True)

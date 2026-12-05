@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
-ImmunoASO-v4.5 Scale-Up: 冲刺 r >= 0.90!
+ImmunoASO-v4.5 Scale-Up: Targeting r >= 0.90
 ===============================================================================
-四大顶刊级核心扩容与算法升级 (100% 公开数据, 铁血零泄露):
-  1. 双物种联合训练 (Borzoi / AlphaGenome 范式):
-     - Human chr1-17 (TPM>=0.05 全谱串联位点) + Mouse chr1-16 (严格 15-mer 去同源过滤,
-       剔除任何与 Human chr20-22 同源的小鼠直系同源基因!) -> 训练样本暴增 ~3.5-4x!
-     - 严格留出 Human chr20-22 (双任务 100% 不可见) 与 Mouse chr17-19 (完全未见小鼠染色体)
-  2. GENCODE 基因结构先验通道 (4 -> 7 通道):
-     - 在原始 16,384-nt DNA (A,C,G,T) 基础上, 接入 GENCODE v46 (Human) / vM25 (Mouse)
-       的 [is_exon, is_CDS, is_UTR] 3 条结构轨道 — 精准提供终止密码子与末外显子 3'SS 边界,
-       且 0% 泄露 PAS 坐标!
-  3. 双目标校准损失 (Borzoi 16kb 轨道损失 + 直接相对 PAU 竞争 KL/L1 损失 + Parnet 126-RBP 轨道):
-     - 既保持整条 16 kb 从头定位切割峰能力, 又把高精度梯度直接聚焦在近端/远端 PAS 竞争比例上!
-  4. EMA (decay=0.995) + 5-Shift 测试时增强 (TTA, ±128 bp 对齐平均)
+Four core scaling and algorithmic upgrades (100% public data, strict zero-leakage):
+  1. Dual-species joint training (Borzoi / AlphaGenome paradigm):
+     - Human chr1-17 (full-spectrum tandem loci, TPM>=0.05) + Mouse chr1-16 (strict 15-mer homology filtering,
+       removing any mouse orthologs homologous to Human chr20-22) -> ~3.5-4x training sample expansion.
+     - Strictly held-out Human chr20-22 (100% unseen across both tasks) and Mouse chr17-19 (completely unseen mouse chromosomes).
+  2. GENCODE gene-structure prior channels (4 -> 7 channels):
+     - On top of raw 16,384-nt DNA (A,C,G,T), adds 3 GENCODE v46 (Human) / vM25 (Mouse)
+       structural tracks [is_exon, is_CDS, is_UTR] -- providing stop codon and terminal-exon 3'SS boundaries
+       with 0% PAS coordinate leakage.
+  3. Dual-objective calibrated loss (Borzoi 16kb profile loss + direct relative PAU competition KL/L1 loss + Parnet 126-RBP tracks):
+     - Preserves de novo cleavage peak localization across the full 16 kb locus while focusing high-precision gradients on proximal/distal PAS usage ratios.
+  4. EMA (decay=0.995) + 5-Shift Test-Time Augmentation (TTA, +/-128 bp aligned averaging).
 """
 import bisect
 import concurrent.futures
@@ -101,14 +101,14 @@ print(f"=== [ImmunoASO-v4.5 Scale-Up] GPU={torch.cuda.get_device_name(0) if torc
 
 def ensure_file(dst: Path, urls, min_bytes: int = 100000):
     if dst.exists() and dst.stat().st_size >= min_bytes:
-        print(f"  [已就绪] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
+        print(f"  [ready] {dst.name} ({dst.stat().st_size/1e6:.1f} MB)", flush=True)
         return
     for u in urls:
-        print(f"  [下载] {dst.name} <- {u}", flush=True)
+        print(f"  [download] {dst.name} <- {u}", flush=True)
         r = subprocess.run(["wget", "-q", "--tries=2", "--timeout=60", "-O", str(dst), u])
         if r.returncode == 0 and dst.exists() and dst.stat().st_size >= min_bytes:
             return
-    raise RuntimeError(f"无法下载 {dst}")
+    raise RuntimeError(f"Failed to download {dst}")
 
 
 hg_2bit = DATA_DIR / "hg38.2bit"
@@ -127,7 +127,7 @@ ensure_file(mm_gtf, ["https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/
 
 
 # =============================================================================
-# [1] 解析 GENCODE Exon / CDS / UTR 结构轨道 (0% 泄露 PAS 坐标!)
+# [1] Parse GENCODE Exon / CDS / UTR structural tracks (0% PAS coordinate leakage)
 # =============================================================================
 def parse_gencode_intervals(gtf_gz: Path, allowed_chroms: set):
     t0 = time.time()
@@ -145,7 +145,7 @@ def parse_gencode_intervals(gtf_gz: Path, allowed_chroms: set):
             if ch not in allowed_chroms: continue
             raw[(ch, c[6], FMAP[ft])].append((int(c[3]) - 1, int(c[4])))
 
-    # 合并重叠区间并排序建二分索引
+    # Merge overlapping intervals and sort to build binary-search index
     merged = {}
     starts = {}
     for key, ivs in raw.items():
@@ -159,14 +159,14 @@ def parse_gencode_intervals(gtf_gz: Path, allowed_chroms: set):
                 out.append((s, e))
         merged[key] = out
         starts[key] = [x[0] for x in out]
-    print(f"  [GENCODE] {gtf_gz.name} 解析完成 ({time.time()-t0:.1f}s)", flush=True)
+    print(f"  [GENCODE] {gtf_gz.name} parsed ({time.time()-t0:.1f}s)", flush=True)
     return merged, starts
 
 
 hu_gtf_iv, hu_gtf_st = parse_gencode_intervals(hu_gtf, ALL_HU)
 mm_gtf_iv, mm_gtf_st = parse_gencode_intervals(mm_gtf, ALL_MM)
 
-# 加载已缓存的 126-RBP ENCODE eCLIP 峰
+# Load cached 126-RBP ENCODE eCLIP peaks
 t_e = time.time()
 raw_peaks = {}
 for fp in sorted(ECLIP_DIR.glob("*.bed.gz")):
@@ -196,14 +196,14 @@ eclip_starts = {}
 for key in list(eclip_idx.keys()):
     eclip_idx[key].sort(key=lambda x: x[0])
     eclip_starts[key] = [x[0] for x in eclip_idx[key]]
-print(f"  [ENCODE eCLIP] 复用缓存 {N_RBPS} RBPs ({time.time()-t_e:.1f}s)", flush=True)
+print(f"  [ENCODE eCLIP] Reusing cached {N_RBPS} RBPs ({time.time()-t_e:.1f}s)", flush=True)
 
 
 # =============================================================================
-# [2] 构建双物种全谱 (TPM>=0.05) 16,384-nt + GENCODE 3-Track 基因座数据集
+# [2] Build dual-species full-spectrum (TPM>=0.05) 16,384-nt + GENCODE 3-track locus dataset
 # =============================================================================
 def extract_gtf_spans(iv_dict, st_dict, ch, sd, s0, e0, full_len):
-    """返回 [(feat_id 0/1/2, rel_start_bp, rel_end_bp), ...] (已按链方向对齐 5'->3')"""
+    """Return [(feat_id 0/1/2, rel_start_bp, rel_end_bp), ...] (strand-oriented 5'->3')."""
     spans = []
     for fid in (0, 1, 2):
         ivs = iv_dict.get((ch, sd, fid))
@@ -317,7 +317,7 @@ def build_16kb_loci_v45(bed_gz: Path, twobit_path: Path, allowed_chroms: set,
 
 
 t1 = time.time()
-print("\n=== [2] 构建双物种全谱 (TPM>=0.05) 16,384-nt + GENCODE 基因座 ===", flush=True)
+print("\n=== [2] Building dual-species full-spectrum (TPM>=0.05) 16,384-nt + GENCODE loci ===", flush=True)
 hu_all = build_16kb_loci_v45(hu_bed, hg_2bit, ALL_HU, hu_gtf_iv, hu_gtf_st, with_eclip=True, min_tpm=0.05)
 mm_all = build_16kb_loci_v45(mm_bed, mm_2bit, ALL_MM, mm_gtf_iv, mm_gtf_st, with_eclip=False, min_tpm=0.05)
 
@@ -329,7 +329,7 @@ mm_te = [x for x in mm_all if x["chrom"] in MM_TEST]
 print(f"  Human (TPM>=0.05): Train={len(hu_tr):,} | Val={len(hu_va):,} | Test(chr20-22)={len(hu_te):,}", flush=True)
 print(f"  Mouse (TPM>=0.05): Train_raw(chr1-16)={len(mm_tr_raw):,} | Test(chr17-19)={len(mm_te):,} ({time.time()-t1:.1f}s)", flush=True)
 
-# 跨物种直系同源严格去泄露: 过滤掉任何与 Human chr20-22 15-mer Jaccard >= 0.03 的小鼠训练基因!
+# Strict cross-species ortholog zero-leakage filter: exclude any mouse training locus with 15-mer Jaccard >= 0.03 against Human chr20-22
 def sig15(seq_u8, step=16):
     sub = seq_u8[4096 + 512 : 12288 + 512]
     s = set()
@@ -370,11 +370,11 @@ for rec in mm_tr_raw:
         mm_tr.append(rec)
 
 tr_combined = hu_tr + mm_tr
-print(f"  [跨物种零泄露过滤] 剔除 {n_ortho_removed} 个与 Human chr20-22 同源的小鼠基因 -> 联合训练集={len(tr_combined):,} loci (较 v4.0 扩容 {len(tr_combined)/5545:.2f}x!)", flush=True)
+print(f"  [cross-species zero-leakage filter] Removed {n_ortho_removed} mouse loci homologous to Human chr20-22 -> Joint train set={len(tr_combined):,} loci ({len(tr_combined)/5545:.2f}x vs v4.0)", flush=True)
 
 
 # =============================================================================
-# [3] 7 通道 Dataset (DNA 4ch + GENCODE 3ch) + 变长 PAS 元信息批处理
+# [3] 7-channel Dataset (DNA 4ch + GENCODE 3ch) + variable-length PAS metadata batching
 # =============================================================================
 G_OFF = np.arange(-3, 4, dtype=np.int32)
 G_KER = np.exp(-0.5 * (G_OFF / 1.0) ** 2).astype(np.float32)
@@ -396,7 +396,7 @@ class LocusV45DS(Dataset):
         end_bp = start_bp + SEQ_LEN
         seq = rec["seq_u8"][start_bp:end_bp]
 
-        # 7 通道输入: [0..3] DNA one-hot, [4..6] GENCODE exon/CDS/UTR
+        # 7-channel input: [0..3] DNA one-hot, [4..6] GENCODE exon/CDS/UTR
         x = np.zeros((7, SEQ_LEN), dtype=np.float32)
         for b in range(4):
             x[b] = (seq == b)
@@ -448,7 +448,7 @@ def collate_v45(batch):
 
 
 def compute_direct_pau_loss(apa_logits: torch.Tensor, bins_list, paus_list) -> torch.Tensor:
-    """直接对每个基因座的 PAS 峰值区域积分并归一化，施加精确 KL + L1 相对比例校准损失"""
+    """Integrate and normalize cleavage probability around each locus's PAS peak regions, applying exact KL + L1 relative usage calibration loss."""
     probs = F.softmax(apa_logits.float(), dim=-1)  # [B, 2048]
     losses = []
     for b, (b_arr, y_arr) in enumerate(zip(bins_list, paus_list)):
@@ -470,7 +470,7 @@ def compute_direct_pau_loss(apa_logits: torch.Tensor, bins_list, paus_list) -> t
 @torch.no_grad()
 def evaluate_v45(model, records, tta_shifts=(0,), eval_rbp: bool = False):
     model.eval()
-    # 多位移 TTA 聚合 2,048-bin 连续轨道
+    # Multi-shift TTA aggregation of 2,048-bin continuous profiles
     N = len(records)
     agg_prof = np.zeros((N, N_BINS), dtype=np.float32)
     rbp_preds_list, rbp_trues_list = [], []
@@ -485,7 +485,7 @@ def evaluate_v45(model, records, tta_shifts=(0,), eval_rbp: bool = False):
                 out = model(x)
             prob = F.softmax(out["apa_logits"].float(), dim=-1).cpu().numpy()
             B = prob.shape[0]
-            # 将位移后的轨道对齐回中心坐标
+            # Align shifted profile back to center coordinates
             if sh == 0:
                 agg_prof[cur:cur + B] += prob
             elif sh > 0:
@@ -500,7 +500,7 @@ def evaluate_v45(model, records, tta_shifts=(0,), eval_rbp: bool = False):
 
     agg_prof /= len(tta_shifts)
 
-    # 同时统计 [全谱 TPM>=0.05] 与 [严苛活跃子集 TPM>=0.5] 两套口径!
+    # Compute metrics on both [full-spectrum TPM>=0.05] and [strict active subset TPM>=0.5]
     def calc_subset(min_site_tpm: float):
         preds_l, trues_l, prof_rs = [], [], []
         for idx, rec in enumerate(records):
@@ -538,13 +538,13 @@ def evaluate_v45(model, records, tta_shifts=(0,), eval_rbp: bool = False):
 
 
 # =============================================================================
-# [4] 训练 ImmunoASO-v4.5 (41.1M, 7-Channel, EMA + Dual-Species + Dual-Loss)
+# [4] Train ImmunoASO-v4.5 (41.1M, 7-Channel, EMA + Dual-Species + Dual-Loss)
 # =============================================================================
-print("\n=== [3] 端到端联合训练 ImmunoASO-v4.5 (双物种 20k+ 基因座 + GENCODE 7ch + EMA) ===", flush=True)
+print("\n=== [3] End-to-end joint training of ImmunoASO-v4.5 (dual-species 20k+ loci + GENCODE 7ch + EMA) ===", flush=True)
 model = ImmunoASOv4(n_rbps=N_RBPS, in_channels=7, d_model=512, n_layers=8, nhead=8, dim_ff=1536, dropout=0.10).to(DEVICE)
 ema_model = copy.deepcopy(model).eval()
 for p in ema_model.parameters(): p.requires_grad_(False)
-print(f"  模型参数量: {sum(p.numel() for p in model.parameters())/1e6:.2f}M", flush=True)
+print(f"  Model parameters: {sum(p.numel() for p in model.parameters())/1e6:.2f}M", flush=True)
 
 tr_dl = DataLoader(LocusV45DS(tr_combined, augment=True), batch_size=24, shuffle=True,
                    num_workers=NUM_WORKERS, pin_memory=True, drop_last=True, collate_fn=collate_v45)
@@ -589,7 +589,7 @@ for ep in range(1, EPOCHS + 1):
             loss_tot = F.smooth_l1_loss(out["apa_log_tot"], y_ltot)
             loss_pau = compute_direct_pau_loss(out["apa_logits"], b_list, p_list)
 
-            # 仅对 Human 样本施加 126-RBP eCLIP 损失 (Mouse 样本 mask=0)
+            # Apply 126-RBP eCLIP loss to Human samples only (Mouse samples mask=0)
             bce_raw = F.binary_cross_entropy_with_logits(out["rbp_logits"], y_rbp, pos_weight=rbp_pos_weight, reduction="none")
             mask_r = has_rbp.view(-1, 1, 1)
             loss_rbp = (bce_raw * mask_r).sum() / (mask_r.sum() * N_RBPS * N_BINS + 1e-6)
@@ -606,7 +606,7 @@ for ep in range(1, EPOCHS + 1):
             opt.step()
         sch.step()
 
-        # 更新 EMA 权重
+        # Update EMA weights
         with torch.no_grad():
             for pe, pm in zip(ema_model.parameters(), model.parameters()):
                 pe.mul_(EMA_DECAY).add_(pm, alpha=1.0 - EMA_DECAY)
@@ -626,9 +626,9 @@ for ep in range(1, EPOCHS + 1):
 ema_model.load_state_dict(best_state)
 
 # =============================================================================
-# [5] 最终 5-Shift TTA 铁血零泄露评测 (Human chr20-22 + Mouse chr17-19)
+# [5] Final 5-Shift TTA strict zero-leakage evaluation (Human chr20-22 + Mouse chr17-19)
 # =============================================================================
-print("\n=== [4] 最终 5-Shift TTA (±128 bp) 铁血零泄露评测 ===", flush=True)
+print("\n=== [4] Final 5-Shift TTA (+/-128 bp) strict zero-leakage evaluation ===", flush=True)
 TTA5 = (-16, -8, 0, 8, 16)
 hu_te_res = evaluate_v45(ema_model, hu_te, tta_shifts=TTA5, eval_rbp=True)
 mm_te_res = evaluate_v45(ema_model, mm_te, tta_shifts=TTA5, eval_rbp=False)
@@ -653,9 +653,9 @@ summary = {
 torch.save({"model": best_state, "config": {"n_rbps": N_RBPS, "in_channels": 7, "d_model": 512, "n_layers": 8, "nhead": 8, "dim_ff": 1536}, "rbps": RBP_NAMES, "summary": summary}, ckpt_path)
 with open(OUT_DIR / "v45_metrics_summary.json", "w", encoding="utf-8") as f:
     json.dump(summary, f, indent=2)
-print(f"  [保存主权重] {ckpt_path} ({ckpt_path.stat().st_size/1e6:.2f} MB)", flush=True)
+print(f"  [saved checkpoint] {ckpt_path} ({ckpt_path.stat().st_size/1e6:.2f} MB)", flush=True)
 
-# 绘图
+# Plot report figure
 fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=180)
 eps = [h[0] for h in history]
 axes[0].plot(eps, [h[1] for h in history], "o-", color="#059669", lw=2.2, label="Val Full-Spectrum r (TPM>=0.05)")
@@ -679,4 +679,4 @@ plt.suptitle("ImmunoASO-v4.5: Dual-Species 20k+ Loci + GENCODE 7-Ch + Direct PAU
 plt.tight_layout()
 fig.savefig(OUT_DIR / "v45_scaleup_report.png", dpi=180)
 plt.close(fig)
-print(f"  [完成] 报告图已保存: {OUT_DIR / 'v45_scaleup_report.png'}", flush=True)
+print(f"  [done] Report figure saved: {OUT_DIR / 'v45_scaleup_report.png'}", flush=True)

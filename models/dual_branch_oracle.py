@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Step 3A 升级架构：Dual-Branch Sequence + RNAplfold Structure + Frozen 8-RBP Fusion Oracle
-  - Branch 1 (Seq + Structure): 6 通道输入 [A, C, G, U, p_unpaired_1nt, p_unpaired_4nt]
-    经过多尺度扩张残差卷积 (dilation=1,2,4,8,16) + 2层 Transformer Encoder
-  - Branch 2 (Frozen RBP Encoder): 加载 Stage 2A (chr20-22 AUROC=0.913) 冻结的 8-RBP 主干，
-    提取每位置 RBP 语境特征 + 8 个 RBP 预测结合概率，通过门控融合 (Gated Fusion) 注入主干
-  - 支持两种模式：纯序列+结构+RBP (use_distal=False) 与 +串联远端上下文 (use_distal=True)
+Step 3A Upgraded Architecture: Dual-Branch Sequence + RNAplfold Structure + Frozen 8-RBP Fusion Oracle
+  - Branch 1 (Seq + Structure): 6-channel input [A, C, G, U, p_unpaired_1nt, p_unpaired_4nt]
+    processed by multi-scale dilated residual convolutions (dilation=1,2,4,8,16) + 2-layer Transformer Encoder
+  - Branch 2 (Frozen RBP Encoder): Loads the frozen Stage 2A (chr20-22 AUROC=0.913) 8-RBP backbone,
+    extracts per-position RBP context features + 8 predicted RBP binding probabilities, and injects them via Gated Fusion
+  - Supports two modes: sequence+structure+RBP only (use_distal=False) and with tandem distal context (use_distal=True)
 """
 import torch
 import torch.nn as nn
@@ -19,14 +19,14 @@ class DualBranchStructRBPOracle(nn.Module):
         super().__init__()
         self.use_distal = use_distal
 
-        # === 分支 2：冻结的 8-RBP eCLIP 专家编码器 (AUROC=0.913) ===
+        # === Branch 2: Frozen 8-RBP eCLIP expert encoder (AUROC=0.913) ===
         self.rbp_expert = MultiTaskAPAOracle(n_rbps=n_rbps, d_model=128, seq_len=seq_len)
         self.rbp_expert.load_state_dict(torch.load(rbp_ckpt_path, map_location="cpu", weights_only=True))
         self.rbp_expert.eval()
         for p in self.rbp_expert.parameters():
             p.requires_grad_(False)
 
-        # === 分支 1：序列 (4) + RNAplfold 二级结构 (2) 主干 ===
+        # === Branch 1: Sequence (4) + RNAplfold secondary structure (2) backbone ===
         self.stem = nn.Conv1d(6, d_model, kernel_size=9, padding=4)
         self.pos_emb = nn.Parameter(torch.randn(1, d_model, seq_len) * 0.02)
         self.conv_tower = nn.Sequential(
@@ -36,7 +36,7 @@ class DualBranchStructRBPOracle(nn.Module):
             DilatedResBlock(d_model, kernel_size=7, dilation=8, dropout=0.12),
             DilatedResBlock(d_model, kernel_size=7, dilation=16, dropout=0.12),
         )
-        # 门控融合：将冻结 RBP 分支的 128 维逐位特征投影并门控注入主干
+        # Gated fusion: project 128-dim per-position features from frozen RBP branch and gate into backbone
         self.rbp_proj = nn.Conv1d(128, d_model, kernel_size=1)
         self.rbp_gate = nn.Sequential(nn.Conv1d(d_model * 2, d_model, kernel_size=1), nn.Sigmoid())
 
@@ -46,7 +46,7 @@ class DualBranchStructRBPOracle(nn.Module):
         )
         self.transformer = nn.TransformerEncoder(enc, num_layers=2)
 
-        # 多尺度池化 (核心切割区 ±24nt + 调控区 ±64nt + 全局均值 + 全局最大) + 8-RBP 概率 + 可选 is_distal
+        # Multi-scale pooling (core cleavage +/-24nt + regulatory +/-64nt + global mean + global max) + 8-RBP probs + optional is_distal
         pool_dim = d_model * 4 + n_rbps + (1 if use_distal else 0)
         self.head = nn.Sequential(
             nn.LayerNorm(pool_dim),
@@ -78,7 +78,7 @@ class DualBranchStructRBPOracle(nn.Module):
         h = self.stem(x_in) + self.pos_emb
         h = self.conv_tower(h)
 
-        # Gated Dual-Branch Fusion（只增不毁，绝不覆盖 PAS 切割特征！）
+        # Gated Dual-Branch Fusion (additive residual injection preserving core PAS cleavage features)
         r_feat = self.rbp_proj(rbp_seq_feat)
         gate = self.rbp_gate(torch.cat([h, r_feat], dim=1))
         h = h + gate * r_feat

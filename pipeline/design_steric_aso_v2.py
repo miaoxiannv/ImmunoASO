@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 """
-ImmunoASO-Design v2.0 — 端到端全自动自身免疫静默位阻型 ASO 设计平台
+ImmunoASO-Design v2.0 — End-to-End Automated Autoimmune-Stealth Steric-Blocking ASO Design Platform
 ================================================================================
-全面合龙四大 v2.0 核心升级模块：
-  Stage 1 [126-RBP 基础模型 + v2.0 基因级 APA]:
-      - 6.7M 参数 126-RBP Foundation Encoder (43/124 RBP AUROC >= 0.90)
-      - v2.0 基因级竞争 Transformer (Human r=0.865, Mouse Zero-Shot r=0.858, Top-1=76.4%)
-      - 输出靶位点 Top 活跃 RBP 结合图谱与每条 ASO 的精确 ΔRBP 阻断机制归因
-  Stage 2 [变构约束重折叠 + 热力学占据率 θ_occ + 全转录组 GPU 脱靶]:
-      - ViennaRNA hc_add_up 约束重折叠计算变构可及性偏移 (Allosteric Δp_core)
-      - Boltzmann 热力学占据率 θ_occ(C=100nM) 拦截低亲和力假阳性窗口
-      - GPU FP16 Conv1d 扫描 465,607 条非靶标人类 GRCh38 转录本精确 0/1/2 错配脱靶
-  Stage 3 [双真实湿实验 ML 评分器]:
-      - LightGBM 湿实验化学效价评分器 (ASOptimizer 34,055 真实配对, 108维领域+碱基x修饰+5'/3'特征)
-      - Nature Immunology 2026 (PMC13043311) 真实湿实验 TLR7/TLR8/原代人 PBMC 安全模型
-  Stage 4 [离散多目标 NSGA-II Pareto 化学优化器]:
-      - 对每个 Top 靶窗执行 80 种群 × 25 代 = 2,000 次离散化学修饰进化 (2'-MOE / LNA / 5-mC / PS-PO)
-      - 同时优化【真实湿实验效价 × 真实占据率加权 ΔPAU × 实测 TLR7/8/PBMC 安全 × LNA/折叠安全】
+Integrates four core v2.0 upgrade modules:
+  Stage 1 [126-RBP Foundation Model + v2.0 Gene-Level APA]:
+      - 6.7M-parameter 126-RBP Foundation Encoder (43/124 RBPs AUROC >= 0.90)
+      - v2.0 Gene-Level Competitive Transformer (Human r=0.865, Mouse Zero-Shot r=0.858, Top-1=76.4%)
+      - Outputs active RBP binding profiles at target sites and exact dRBP displacement attribution per ASO
+  Stage 2 [Allosteric Constrained Refolding + Thermodynamic Occupancy theta_occ + GPU Whole-Transcriptome Off-Target]:
+      - ViennaRNA hc_add_up constrained refolding computes allosteric accessibility shift (Allosteric dp_core)
+      - Boltzmann thermodynamic occupancy theta_occ(C=100nM) filters out low-affinity false-positive windows
+      - GPU FP16 Conv1d scans 465,607 non-target human GRCh38 transcripts for exact 0/1/2-mismatch off-targets
+  Stage 3 [Dual Wet-Lab ML Scorers]:
+      - LightGBM wet-lab chemical potency scorer (ASOptimizer 34,055 real pairs, 108-dim domain + base x mod + 5'/3' features)
+      - Nature Immunology 2026 (PMC13043311) wet-lab TLR7/TLR8/primary human PBMC safety model
+  Stage 4 [Discrete Multi-Objective NSGA-II Pareto Chemistry Optimizer]:
+      - Runs 80 population x 25 generations = 2,000 discrete chemical modification evaluations per top window (2'-MOE / LNA / 5-mC / PS-PO)
+      - Jointly optimizes [wet-lab potency x occupancy-weighted dPAU x measured TLR7/8/PBMC safety x LNA/folding safety]
 """
 import argparse
 import csv
@@ -107,7 +107,7 @@ SEQ_LEN = 256
 HALF = SEQ_LEN // 2
 ASO_LEN = 18
 RT = 0.61632
-CONC_M = 1e-7  # 100 nM 胞内有效浓度
+CONC_M = 1e-7  # 100 nM effective intracellular concentration
 
 COMP_DNA = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 COMP_RNA = {"A": "U", "U": "A", "C": "G", "G": "C"}
@@ -117,11 +117,11 @@ BASE_LUT[ord("C")] = 1; BASE_LUT[ord("c")] = 1
 BASE_LUT[ord("G")] = 2; BASE_LUT[ord("g")] = 2
 BASE_LUT[ord("T")] = 3; BASE_LUT[ord("t")] = 3
 
-print(f"=== [ImmunoASO-Design v2.0] 设备: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) ===", flush=True)
+print(f"=== [ImmunoASO-Design v2.0] Device: {DEVICE} ({torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU'}) ===", flush=True)
 
 
 # =============================================================================
-# 模型定义：126-RBP 基础编码器 & v2.0 基因级竞争 APA 模型
+# Model Definitions: 126-RBP Foundation Encoder & v2.0 Gene-Level Competitive APA Model
 # =============================================================================
 class RBPFoundationEncoder(nn.Module):
     def __init__(self, n_rbps: int, d_model: int = 256, seq_len: int = 256):
@@ -204,9 +204,9 @@ class V2RBP126GeneAPA(nn.Module):
 
 
 # =============================================================================
-# Stage 1: 126-RBP 机制归因 + v2.0 基因级 APA 位阻扫描 (Human FOXP1)
+# Stage 1: 126-RBP Mechanistic Attribution + v2.0 Gene-Level APA Steric Scan (Human FOXP1)
 # =============================================================================
-print(f"\n=== [Stage 1] 126-RBP 机制扫描与 v2.0 基因级竞争 APA (Human {TARGET_GENE}) ===", flush=True)
+print(f"\n=== [Stage 1] 126-RBP Mechanistic Scan & v2.0 Gene-Level Competitive APA (Human {TARGET_GENE}) ===", flush=True)
 t0 = time.time()
 ckpt_r = torch.load(RBP_CKPT, map_location=DEVICE, weights_only=False)
 rbp_names = ckpt_r["rbps"]
@@ -285,11 +285,11 @@ prox_idx = int(np.argmax(wt_np[:-1]))
 dist_idx = M - 1
 wt_prox_rbp = wt_rbp_probs[prox_idx].cpu().numpy()
 top12_rbp_idx = np.argsort(wt_prox_rbp)[::-1][:12]
-print(f"Human {TARGET_GENE} ({gene_ensg}): {M} 竞争位点 | 主近端 PAS#{prox_idx+1} WT PAU={wt_np[prox_idx]:.3f} -> 远端 PAS#{dist_idx+1} WT PAU={wt_np[dist_idx]:.3f}", flush=True)
-print("  PAS#6 Top 10 活跃 RBP (126-RBP 编码器):",
+print(f"Human {TARGET_GENE} ({gene_ensg}): {M} competing sites | Major proximal PAS#{prox_idx+1} WT PAU={wt_np[prox_idx]:.3f} -> Distal PAS#{dist_idx+1} WT PAU={wt_np[dist_idx]:.3f}", flush=True)
+print("  PAS#6 Top 10 Active RBPs (126-RBP Encoder):",
       ", ".join(f"{rbp_names[k]}={wt_prox_rbp[k]:.2f}" for k in top12_rbp_idx[:10]), flush=True)
 
-# 全长 239 窗口位阻 + 变构约束重折叠扫描
+# Full-length 239-window steric + allosteric constrained refolding scan
 target_rna = seqs_rna[prox_idx]
 up18 = RNA.pfl_fold_up(target_rna, ASO_LEN, 80, 60)
 
@@ -306,9 +306,9 @@ def compute_unpaired_profile(rna_seq: str, block_start: int = -1, block_len: int
     return np.clip(1.0 - paired, 0.0, 1.0)
 
 wt_unpaired = compute_unpaired_profile(target_rna)
-core_slice = slice(HALF - 26, HALF + 16)  # PAS + 切割位点 + DSE 核心调控区
+core_slice = slice(HALF - 26, HALF + 16)  # Core regulatory region: PAS + cleavage site + DSE
 
-# 批量 GPU 推理 239 条遮蔽后的 126-RBP 表征与 v2.0 PAU
+# Batched GPU inference of masked 126-RBP embeddings and v2.0 PAU across all 239 windows
 n_win = SEQ_LEN - ASO_LEN + 1
 X_batch = X_g[prox_idx].unsqueeze(0).repeat(n_win, 1, 1)
 for i in range(n_win):
@@ -340,7 +340,7 @@ with torch.no_grad():
         dg_dup_base = float(RNA.duplexfold(w_rna, aso_rna).energy)
         _, dg_self = RNA.fold(aso_rna)
 
-        # 计算 2'-OMe (弱) vs 2'-MOE/LNA Mixmer (强) 的热力学占据率 θ_occ
+        # Compute thermodynamic occupancy theta_occ for 2'-OMe (weak) vs. 2'-MOE/LNA Mixmer (strong)
         dg_net_ome = (dg_dup_base - 0.15 * ASO_LEN) + dg_open - float(dg_self)
         dg_net_mix = (dg_dup_base - 0.45 * ASO_LEN) + dg_open - float(dg_self)
         k_ome = math.exp(min(-dg_net_ome / RT, 60.0))
@@ -350,11 +350,11 @@ with torch.no_grad():
         all_occ_mix[i] = occ_mix
 
         if d_prox >= 0.06:
-            # 仅对有潜力的窗口计算精确 ViennaRNA hc_add_up 变构重折叠（极快！）
+            # Compute exact ViennaRNA hc_add_up allosteric refolding only for promising windows (fast)
             ref_up = compute_unpaired_profile(target_rna, i, ASO_LEN)
             allo_dp = float(np.mean(np.abs(ref_up[core_slice] - wt_unpaired[core_slice])))
             all_allo_dp[i] = allo_dp
-            # Top 3 被该 ASO 阻断最多的 RBP
+            # Top 3 RBPs most strongly displaced by this ASO
             drbp = wt_prox_rbp - rbp_masked_np[i]
             top_dis = np.argsort(drbp)[::-1][:3]
             dis_str = "; ".join(f"{rbp_names[k]}(-{drbp[k]:.2f})" for k in top_dis if drbp[k] > 0.05)
@@ -369,13 +369,13 @@ with torch.no_grad():
                 "p_prox_new": float(pm[prox_idx]), "p_dist_new": float(pm[dist_idx]),
             })
 
-print(f"Stage 1 完成 ({time.time()-t0:.1f}s): 筛出 {len(win_cands)} 条强效位阻+变构候选窗 (ΔPAU >= 0.06)", flush=True)
+print(f"Stage 1 complete ({time.time()-t0:.1f}s): selected {len(win_cands)} potent steric+allosteric candidate windows (dPAU >= 0.06)", flush=True)
 
 
 # =============================================================================
-# Stage 2: GPU FP16 Conv1d 真实人类 GRCh38 全转录组 0/1/2 错配脱靶扫描
+# Stage 2: GPU FP16 Conv1d Human GRCh38 Whole-Transcriptome 0/1/2-Mismatch Off-Target Scan
 # =============================================================================
-print("\n=== [Stage 2] L4 FP16 Conv1d 真实人类 GRCh38 全转录组脱靶扫描 ===", flush=True)
+print("\n=== [Stage 2] L4 FP16 Conv1d Human GRCh38 Whole-Transcriptome Off-Target Scan ===", flush=True)
 t1 = time.time()
 hu_cdna_gz = os.path.join(DATA_DIR, "Homo_sapiens.GRCh38.cdna.all.fa.gz")
 
@@ -433,13 +433,13 @@ torch.cuda.empty_cache()
 
 for idx, c in enumerate(win_cands):
     c["ot_0mm"], c["ot_1mm"], c["ot_2mm"] = int(ot_0[idx]), int(ot_1[idx]), int(ot_2[idx])
-print(f"全转录组脱靶扫描完成: {n_tx:,} 条非 {TARGET_GENE} 人类转录本 ({total_nt/1e6:.1f}M nt, {time.time()-t1:.2f}s)", flush=True)
+print(f"Whole-transcriptome off-target scan complete: {n_tx:,} non-{TARGET_GENE} human transcripts ({total_nt/1e6:.1f}M nt, {time.time()-t1:.2f}s)", flush=True)
 
 
 # =============================================================================
-# Stage 3: 加载双真实湿实验 ML 评分器 (LightGBM ASOptimizer + Nat Immunol 2026 TLR7/8/PBMC)
+# Stage 3: Load Dual Wet-Lab ML Scorers (LightGBM ASOptimizer + Nat Immunol 2026 TLR7/8/PBMC)
 # =============================================================================
-print("\n=== [Stage 3] 加载 LightGBM 真实湿实验化学模型 & 2026 Nat Immunol TLR7/8 模型 ===", flush=True)
+print("\n=== [Stage 3] Loading Wet-Lab LightGBM Chemistry Model & Nat Immunol 2026 TLR7/8 Model ===", flush=True)
 t2 = time.time()
 BASE_VOCAB = {"A": 1, "C": 2, "G": 3, "T": 4, "U": 4}
 MAX_LEN = 22
@@ -456,13 +456,13 @@ if os.path.exists(LGBM_PKL):
     MAX_LEN = int(lgb_bundle.get("max_len", MAX_LEN))
     lgb_m = lgb_bundle.get("metrics", {})
     print(
-        f"  已秒级加载固化 LightGBM 权重 ({LGBM_PKL}): "
+        f"  Loaded cached LightGBM weights ({LGBM_PKL}): "
         f"Test AUROC={lgb_m.get('official_test_auroc', float('nan')):.4f} | Acc={lgb_m.get('official_test_acc', float('nan'))*100:.1f}% ({time.time()-t2:.2f}s)",
         flush=True,
     )
     _need_train_lgb = False
 else:
-    print(f"  未找到预训练权重 {LGBM_PKL}，回退至 ASOptimizer 现场训练...", flush=True)
+    print(f"  Pretrained weights not found at {LGBM_PKL}; falling back to on-the-fly ASOptimizer training...", flush=True)
     df_exp = pd.read_csv(os.path.join(ASO_DIR, "experiments_with_smiles.csv"), low_memory=False)
     df_tr = pd.read_csv(os.path.join(ASO_DIR, "train_set_id.csv"))
     df_exp["ISIS_int"] = pd.to_numeric(df_exp["ISIS"], errors="coerce").fillna(-1).astype(int)
@@ -542,13 +542,13 @@ if _need_train_lgb:
         min_child_samples=25, random_state=SEED, n_jobs=-1, verbose=-1
     )
     lgb_model.fit(X_pair_tr, ys)
-    print(f"  LightGBM 湿实验化学评分器训练完成 ({len(ys):,} 真实配对, {time.time()-t2:.1f}s)", flush=True)
+    print(f"  Wet-lab LightGBM chemistry scorer trained ({len(ys):,} real pairs, {time.time()-t2:.1f}s)", flush=True)
 
-# 加载 Milestone 2 真实 Nature Immunology 2026 TLR7/8/PBMC 安全模型
+# Load Milestone 2 wet-lab Nature Immunology 2026 TLR7/8/PBMC safety model
 with open(TLR_PKL, "rb") as f:
     tlr_bundle = pickle.load(f)
 tlr_m = tlr_bundle["metrics"]
-print(f"  加载 2026 Nat Immunol TLR7/8/PBMC 模型: hTLR7 r={tlr_m['r_t7']:.3f} | hTLR8 Danger AUC={tlr_m['auc_t8_hyper']:.3f} | PBMC IFN-α r={tlr_m['r_ifna']:.3f}", flush=True)
+print(f"  Loaded Nat Immunol 2026 TLR7/8/PBMC model: hTLR7 r={tlr_m['r_t7']:.3f} | hTLR8 Danger AUC={tlr_m['auc_t8_hyper']:.3f} | PBMC IFN-alpha r={tlr_m['r_ifna']:.3f}", flush=True)
 
 def featurize_3mer(parsed):
     BASES, CHEMS = ["A", "C", "G", "U"], ["m", "d", "r"]
@@ -587,17 +587,18 @@ def ens_pred(models, x2d):
     m1, m2, m3 = models
     return 0.45 * m1.predict(x2d) + 0.40 * m2.predict(x2d) + 0.15 * m3.predict(x2d)
 
-# 缓存所有 3-mer 预测以加速 NSGA-II 进化
+# Cache all 3-mer predictions to accelerate NSGA-II evolution
 _tlr_cache = {}
 def eval_tlr78_real_aso(aso_dna: str, chem_pat: str, use_5mc: bool = True):
     """
-    基于 2026 Nature Immunology 实测机理：将全长 18-nt ASO 拆解为 16 个重叠化学 3-mer 片段，
-    预测内体降解片段对 Human TLR7 / Human TLR8 (含高危 >1.3x 预警) / 原代人 PBMC IFN-α 的综合调控！
+    Based on Nature Immunology 2026 experimental mechanism: decomposes an 18-nt ASO into 16 overlapping
+    modified 3-mer fragments and predicts endosomal degradation effects on Human TLR7, Human TLR8
+    (with >1.3x hyper-activation warning), and primary human PBMC IFN-alpha.
     """
     rna_s = aso_dna.upper().replace("T", "U")
     t7s, t8s, ifnas = [], [], []
     for k in range(len(rna_s) - 2):
-        # 2'-MOE ('M') / 2'-OMe ('O') / LNA ('L') -> 2'-修饰糖环 ('m')；DNA ('d') -> ('d')
+        # 2'-MOE ('M') / 2'-OMe ('O') / LNA ('L') -> 2'-modified sugar ('m'); DNA ('d') -> ('d')
         key = tuple(("d" if chem_pat[k + j] == "d" else "m", rna_s[k + j]) for j in range(3))
         if key not in _tlr_cache:
             lk = tlr_bundle["exact_lookup"].get(key)
@@ -617,34 +618,34 @@ def eval_tlr78_real_aso(aso_dna: str, chem_pat: str, use_5mc: bool = True):
     cpg_unmeth = 0 if use_5mc else aso_dna.upper().count("CG")
     g4_pen = 15.0 if "GGGG" in aso_dna.upper() else 0.0
 
-    # 综合实测免疫静默评分 (0-100):
-    # - 奖励低 TLR7 (拮抗型 <0.6)、低原代 PBMC IFN-α (<0.6)
-    # - 严厉惩罚任何 TLR8 危险激活 3-mer (max_t8 > 1.2) 与未甲基化 CpG / G4
+    # Composite wet-lab immuno-stealth score (0-100):
+    # - Rewards low TLR7 (antagonistic <0.6) and low primary PBMC IFN-alpha (<0.6)
+    # - Heavily penalizes any TLR8 hyper-activating 3-mer (max_t8 > 1.2), unmethylated CpG, and G4 motifs
     score = 100.0
     score -= max(0.0, mean_t7 - 0.55) * 38.0
     score -= max(0.0, mean_t8 - 0.85) * 28.0
     score -= max(0.0, max_t8 - 1.20) * 25.0
     score -= max(0.0, mean_ifna - 0.55) * 30.0
     score -= cpg_unmeth * 18.0 + g4_pen
-    # 奖励存在强 TLR7/8 拮抗 3-mer (如 mG*mA*mA / mG*mU*mC)
+    # Reward presence of potent TLR7/8 antagonist 3-mers (e.g., mG*mA*mA / mG*mU*mC)
     n_antag = sum(1 for a, b in zip(t7s, t8s) if a < 0.45 and b < 0.65)
     score += min(n_antag * 2.5, 10.0)
     return float(np.clip(score, 0.0, 100.0)), mean_t7, max_t8, mean_ifna
 
 
 # =============================================================================
-# Stage 4: 离散多目标 NSGA-II Pareto 化学优化器 (每个窗口进化 2,000 种方案)
+# Stage 4: Discrete Multi-Objective NSGA-II Pareto Chemistry Optimizer (2,000 designs/window)
 # =============================================================================
-print("\n=== [Stage 4] 离散多目标 NSGA-II 化学修饰 Pareto 优化 ===", flush=True)
+print("\n=== [Stage 4] Discrete Multi-Objective NSGA-II Pareto Chemical Optimization ===", flush=True)
 t3 = time.time()
 
-# 选出综合位阻+特异性排名前 12 的候选窗口，对每个窗口运行完整离散 NSGA-II
+# Select top 12 candidate windows by combined steric efficacy and specificity for full discrete NSGA-II
 for c in win_cands:
     c["pre_score"] = c["eff_d_prox_mix"] * 100.0 + c["allo_dp"] * 25.0 - c["ot_0mm"] * 100.0 - c["ot_1mm"] * 20.0 - c["ot_2mm"] * 1.0
 top_wins = sorted(win_cands, key=lambda x: x["pre_score"], reverse=True)[:12]
 
 def fast_non_dominated_sort(objs: np.ndarray):
-    """最大化多目标 objs (N, M) 的标准 NSGA-II 非支配排序"""
+    """Standard NSGA-II non-dominated sorting maximizing multi-objective matrix objs (N, M)."""
     N = len(objs)
     dom_set = [[] for _ in range(N)]
     dom_cnt = np.zeros(N, dtype=int)
@@ -684,11 +685,11 @@ def crowding_distance(objs: np.ndarray, front):
             dist[order[k]] += (f_objs[order[k + 1], m] - f_objs[order[k - 1], m]) / span_m
     return dist
 
-# 离散位阻 Mixmer 编码: 0='M'(2'-MOE), 1='L'(LNA), 2='O'(2'-OMe) — 全长无 DNA gap，杜绝 RNase H 降解！
+# Discrete steric Mixmer alphabet: 0='M'(2'-MOE), 1='L'(LNA), 2='O'(2'-OMe) -- no DNA gap to prevent RNase H cleavage
 ALPH = np.array(["M", "L", "O"])
 
 def eval_population(cand, pop_codes):
-    """评估一个种群 (P, 18) 的 4 个 Pareto 目标: [LightGBM效价, 占据率加权ΔPAU, 实测TLR7/8安全, 生物物理安全]"""
+    """Evaluate 4 Pareto objectives for population (P, 18): [LightGBM potency, occupancy-weighted dPAU, real TLR7/8 safety, biophysical safety]."""
     P = len(pop_codes)
     aso_dna = cand["aso_dna"]
     ref_pat = "M" * ASO_LEN
@@ -700,17 +701,17 @@ def eval_population(cand, pop_codes):
         pat = "".join(ALPH[pop_codes[k]])
         feats.append(chem_feat_108(aso_dna, pat, is_ps=1.0, dg_self=cand["dg_self"]))
         n_lna = pat.count("L"); n_moe = pat.count("M"); n_ome = pat.count("O")
-        # 精确估算修饰后亲和力与热力学占据率 θ_occ(pat)
+        # Estimate modified duplex affinity and thermodynamic occupancy theta_occ(pat)
         aff_bonus = 0.28 * n_moe + 0.15 * n_ome + 0.85 * n_lna
         dg_net = (cand["dg_dup_base"] - aff_bonus) + cand["dg_open"] - cand["dg_self"]
         k_eq = math.exp(min(-dg_net / RT, 60.0))
         occ = (CONC_M * k_eq) / (1.0 + CONC_M * k_eq)
         eff_dpau = occ * cand["d_prox"]
 
-        # 实测 Nature Immunology 2026 TLR7/8/PBMC 安全打分 (全长 5-mC 甲基化)
+        # Measured Nature Immunology 2026 TLR7/8/PBMC safety score (uniform 5-mC methylation)
         stealth, m_t7, max_t8, m_ifna = eval_tlr78_real_aso(aso_dna, pat, use_5mc=True)
 
-        # 生物物理与 LNA 肝毒性安全 (限制 LNA<=5, 禁止连续>=3 LNA, 优选 Tm 66-82°C)
+        # Biophysical and LNA hepatotoxicity safety (cap LNA<=5, forbid >=3 contiguous LNAs, target Tm 66-82 C)
         consec_lna = sum(1 for j in range(ASO_LEN - 1) if pat[j] == "L" and pat[j + 1] == "L")
         has_lll = 1.0 if "LLL" in pat else 0.0
         tm_est = 2.0 * (aso_dna.count("A") + aso_dna.count("T")) + 4.0 * (aso_dna.count("G") + aso_dna.count("C")) \
@@ -726,7 +727,7 @@ def eval_population(cand, pop_codes):
 
     F_pop = np.stack(feats)
     F_ref = np.repeat(f_ref.reshape(1, -1), P, axis=0)
-    # 反对称 LightGBM 相对胜率 (对比全 2'-MOE 基准)
+    # Antisymmetric LightGBM pairwise win rate vs. uniform 2'-MOE reference
     p_fwd = lgb_model.predict_proba(np.concatenate([F_pop - F_ref, F_pop + F_ref], axis=1))[:, 1]
     p_rev = lgb_model.predict_proba(np.concatenate([F_ref - F_pop, F_ref + F_pop], axis=1))[:, 1]
     lgb_win = 0.5 * (p_fwd + (1.0 - p_rev))
@@ -737,19 +738,19 @@ def eval_population(cand, pop_codes):
     return objs, lgb_win, meta
 
 def run_nsga2_window(cand, pop_size=80, n_gen=25):
-    # 初始化：混合纯 2'-MOE、间隔 LNA Mixmer 和随机 2'-MOE/LNA/2'-OMe 组合
+    # Initialize with uniform 2'-MOE, periodic LNA Mixmers, and random 2'-MOE/LNA/2'-OMe combinations
     pop = np.zeros((pop_size, ASO_LEN), dtype=np.int32)
     for k in range(pop_size):
         if k == 0:
-            pop[k] = 0  # 纯 2'-MOE
+            pop[k] = 0  # Uniform 2'-MOE
         elif k < 15:
-            pop[k] = 0; pop[k, k % 3::4] = 1  # 周期间隔 LNA Mixmer
+            pop[k] = 0; pop[k, k % 3::4] = 1  # Periodic spaced LNA Mixmer
         else:
             pop[k] = np.random.choice([0, 1, 2], size=ASO_LEN, p=[0.62, 0.20, 0.18])
     objs, lgb_w, meta = eval_population(cand, pop)
 
     for _ in range(n_gen):
-        # 锦标赛 + 单点/均匀交叉 + 位点变异
+        # Tournament selection + uniform crossover + position-wise mutation
         children = np.empty_like(pop)
         for k in range(0, pop_size, 2):
             i1, i2 = np.random.randint(0, pop_size, 2)
@@ -766,7 +767,7 @@ def run_nsga2_window(cand, pop_size=80, n_gen=25):
             if k + 1 < pop_size: children[k + 1] = c2
 
         comb_pop = np.vstack([pop, children])
-        # 去重以保持 Pareto 多样性
+        # Deduplicate to preserve Pareto diversity
         _, uniq_idx = np.unique(comb_pop, axis=0, return_index=True)
         comb_pop = comb_pop[np.sort(uniq_idx)]
         comb_objs, comb_lgb, comb_meta = eval_population(cand, comb_pop)
@@ -788,7 +789,7 @@ def run_nsga2_window(cand, pop_size=80, n_gen=25):
     return pop, objs, lgb_w, meta
 
 def format_synthesis_order(aso_dna: str, chem_pat: str) -> str:
-    """生成可直接发给 IDT / 金斯瑞 的标准合成修饰写法 (全长 5-mC + 交替 PS/PO 骨架)"""
+    """Format standard IDT / GenScript synthesis notation (uniform 5-mC + alternating PS/PO backbone)."""
     toks = []
     for k, (b, c) in enumerate(zip(aso_dna, chem_pat)):
         b_sym = "5mC" if b == "C" else b
@@ -796,7 +797,7 @@ def format_synthesis_order(aso_dna: str, chem_pat: str) -> str:
         elif c == "M": t = f"m2e{b_sym}"
         else: t = f"m{b_sym}"
         toks.append(t)
-    # 5' 前 5 键 + 3' 后 5 键用 PS (*)，中间交替 PS/PO 降低非特异性蛋白结合毒性
+    # Use PS (*) for first 5 and last 5 linkages, alternating PS/PO in the middle to reduce non-specific protein binding toxicity
     out = []
     for k, t in enumerate(toks):
         out.append(t)
@@ -814,7 +815,7 @@ for wi, cand in enumerate(top_wins):
     pf = fronts[0]
     if wi == 0:
         pareto_trace_best_win = (cand, objs, pf, meta)
-    # 从每个窗口的 Pareto 前沿中挑出综合评分最高且无脱靶风险的代表方案
+    # Select the highest-scoring representative design from each window's Pareto frontier with clean off-target profile
     best_j = max(pf, key=lambda j: 0.32 * objs[j, 0] + 0.30 * (objs[j, 1] / 0.35) + 0.22 * objs[j, 2] + 0.16 * objs[j, 3])
     pat, occ, eff_dpau, stealth, m_t7, max_t8, m_ifna, bio_safe, tm_est, n_lna, n_moe, n_ome = meta[best_j]
     total_v2 = (
@@ -841,9 +842,9 @@ all_pareto_records.sort(key=lambda x: x["total_v2_score"], reverse=True)
 for r_idx, rec in enumerate(all_pareto_records, 1):
     rec["rank"] = r_idx
 
-print(f"NSGA-II 优化完成 ({len(top_wins)} 个靶窗 × 2,000 方案 = {len(top_wins)*2000:,} 次评估, {time.time()-t3:.1f}s)\n", flush=True)
+print(f"NSGA-II optimization complete ({len(top_wins)} windows x 2,000 designs = {len(top_wins)*2000:,} evaluations, {time.time()-t3:.1f}s)\n", flush=True)
 
-# 导出 Top 10 可直接下单的 v2.0 候选单
+# Export Top 10 ready-to-order v2.0 candidates
 gene_slug = TARGET_GENE.lower()
 csv_path = os.path.join(OUT_DIR, f"v2_{gene_slug}_ready_to_order_asos.csv")
 cols_out = [
@@ -863,12 +864,12 @@ for rec in all_pareto_records[:5]:
     print(f"  #{rec['rank']} [pos {rec['pos_rel']:+d}nt] {rec['aso_dna']} | {rec['chem_pat']} (LNA={rec['n_lna']}, MOE={rec['n_moe']}, Tm={rec['tm_est']:.1f}°C)", flush=True)
     print(f"     ΔPAU={rec['d_prox']:.3f} × θ_occ={rec['occ']:.2f} => EffΔPAU={rec['eff_dpau']:.3f} | AlloΔp={rec['allo_dp']:.3f} | OT(0/1/2mm)={rec['ot_0mm']}/{rec['ot_1mm']}/{rec['ot_2mm']}", flush=True)
     print(f"     LGB={rec['lgb_potency']:.3f} | Stealth_v2={rec['stealth_v2']:.1f}/100 (hTLR7={rec['pred_hTLR7']:.2f}, maxTLR8={rec['pred_max_hTLR8']:.2f}, PBMC_IFNa={rec['pred_PBMC_IFNa']:.2f})", flush=True)
-    print(f"     阻断RBP: {rec['disrupted_rbps']}", flush=True)
-    print(f"     下单格式: {rec['synthesis_order']}", flush=True)
+    print(f"     Displaced RBPs: {rec['disrupted_rbps']}", flush=True)
+    print(f"     Synthesis order: {rec['synthesis_order']}", flush=True)
 
 
 # =============================================================================
-# 绘制 ImmunoASO-Design v2.0 端到端四联旗舰报告图
+# Plot ImmunoASO-Design v2.0 End-to-End 4-Panel Summary Report Figure
 # =============================================================================
 fig, axes = plt.subplots(2, 2, figsize=(15.5, 10.5), dpi=180)
 top1 = all_pareto_records[0]
@@ -958,5 +959,5 @@ plt.suptitle("ImmunoASO-Design v2.0: 126-RBP + Allosteric Refolding + LightGBM +
 plt.tight_layout()
 fig_path = os.path.join(OUT_DIR, f"v2_e2e_{gene_slug}_report.png")
 plt.savefig(fig_path, bbox_inches="tight")
-print(f"\n>>> v2.0 端到端报告图已保存: {fig_path}", flush=True)
-print(f">>> v2.0 可下单候选表已保存: {csv_path}", flush=True)
+print(f"\n>>> v2.0 end-to-end report figure saved: {fig_path}", flush=True)
+print(f">>> v2.0 ready-to-order candidate table saved: {csv_path}", flush=True)
