@@ -87,11 +87,7 @@ from immunoaso.models.aso_operator import (
     evaluate_aso_on_locus,
     rc,
 )
-from immunoaso.models.causal_apa_v2 import (
-    CausalAPAv2Endogenous,
-    CausalAPAv2Interventional,
-    CisEncoderV2,
-)
+from immunoaso.models.causal_apa_v2 import ImmunoASOUnified
 from immunoaso.models.rbp_encoder import RBPFoundationEncoder1024
 from immunoaso.models.safety_chem import TLR78SafetyScorer
 from immunoaso.twobit import open_twobit
@@ -102,10 +98,8 @@ P2_H5 = ROOT / "data" / "causal_v2" / "phase2_pack" / "phase2_endogenous_loci.h5
 P2_META = ROOT / "data" / "causal_v2" / "phase2_pack" / "phase2_endogenous_meta.json"
 PHARMA_CACHE_V10 = ROOT / "results" / "pharma_grade_upgrade_v10_1.json"
 
-CKPT_FCIS = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_fcis_v2_best_ema.pt"
+CKPT_UNIFIED = ROOT / "checkpoints" / "causal_v2" / "immunoaso_unified_best_ema.pt"
 CKPT_RBP = ROOT / "checkpoints" / "v2_production" / "rbp126_v3_1024nt_backbone.pt"
-CKPT_P2 = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_phase2_best_ema.pt"
-CKPT_P3 = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_phase3_best_ema.pt"
 CKPT_TLR78 = ROOT / "checkpoints" / "v2_production" / "tlr78_real_model.pkl"
 CSV_TLR78 = ROOT / "data" / "tlr78_real" / "natimmunol2026_tlr78_180_clean.csv"
 
@@ -154,7 +148,7 @@ GENE_TIERS = {
     "MAPK8": ("Secondary_Target", "Secondary Target (JNK1 Inflammatory Kinase, chr10)"),
 }
 
-DEFAULT_PANEL_5 = ["IFNAR1", "MAPK1", "UBE2L3", "PRDM1", "MAP3K7"]
+DEFAULT_PANEL_5 = ["IFNAR1", "RUNX1", "UBE2L3", "PRDM1", "MAP3K7"]
 
 _WORKER_TB = None
 
@@ -601,7 +595,7 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     device = select_inference_device(device_arg)
-    print(f"=== [Wave 4 Phase 2: HPC GPU Scoring | CausalAPA-v2 Phase 3 (B_NAIVE) + TLR7/8 | device={device} | mask={mask_mode}] ===", flush=True)
+    print(f"=== [ImmunoASO Unified Phase 2: HPC GPU Scoring | ImmunoASOUnified (B_NAIVE) + TLR7/8 | device={device} | mask={mask_mode}] ===", flush=True)
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     qual_loci = manifest["qualifying_loci"]
@@ -615,9 +609,10 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
     rbp126 = list(meta2["rbp_126_names"])
     wb_idx = meta2["gtex_tissues"].index("Whole_Blood")
 
-    ck_fc = torch.load(CKPT_FCIS, map_location="cpu", weights_only=False)
-    fcis = CisEncoderV2(**ck_fc["config"]).to(device, dtype=torch.float32).eval()
-    fcis.load_state_dict(ck_fc["model_state_dict"], strict=True)
+    ck_u = torch.load(CKPT_UNIFIED, map_location="cpu", weights_only=False)
+    unified = ImmunoASOUnified(**ck_u["config"]).to(device, dtype=torch.float32).eval()
+    unified.load_state_dict(ck_u["model_state_dict"], strict=True)
+    assert unified.use_h1kb is False
 
     ck_rbp = torch.load(CKPT_RBP, map_location="cpu", weights_only=False)
     rbp = RBPFoundationEncoder1024(
@@ -627,19 +622,10 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
     ).to(device, dtype=torch.float32).eval()
     rbp.load_state_dict(ck_rbp["model"], strict=True)
 
-    ck_p2 = torch.load(CKPT_P2, map_location="cpu", weights_only=False)
-    p2 = CausalAPAv2Endogenous(**ck_p2["config"]).to(device, dtype=torch.float32).eval()
-    p2.load_state_dict(ck_p2["model_state_dict"], strict=True)
-
-    ck_p3 = torch.load(CKPT_P3, map_location="cpu", weights_only=False)
-    p3 = CausalAPAv2Interventional(**ck_p3["config"]).to(device, dtype=torch.float32).eval()
-    p3.load_state_dict(ck_p3["model_state_dict"], strict=True)
-
     tlr_scorer = TLR78SafetyScorer(CKPT_TLR78, clean_csv=CSV_TLR78)
 
     # Primary Human B_NAIVE state (im_state = 2) anchored on GTEx Whole_Blood
-    a_b2, gl_b2 = p2.get_immune_activity(torch.tensor([2], device=device), gtex_rbp_z[wb_idx], use_delta=True)
-    a_b3, gl_b3 = p3.get_immune_activity(torch.tensor([2], device=device), gtex_rbp_z[wb_idx], use_delta=True)
+    a_b, gl_b = unified.get_immune_activity(torch.tensor([2], device=device), gtex_rbp_z[wb_idx], use_delta=True)
 
     tb = open_twobit(str(HG38_2BIT))
 
@@ -701,30 +687,24 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
                 aso_seq_5to3=aso_seq,
                 aso_s0=s0,
                 aso_e0=e0,
-                fcis_model=fcis,
                 rbp_model=rbp,
-                p2_model=p2,
-                p3_model=p3,
+                unified_model=unified,
                 ap2_model=None,
                 polya_model=None,
-                state_a_p2=a_b2,
-                state_gl_p2=gl_b2,
-                state_a_p3=a_b3,
-                state_gl_p3=gl_b3,
+                state_a_unified=a_b,
+                state_gl_unified=gl_b,
                 rbp_names=rbp126,
                 thermo=th_obj,
                 device=device,
                 mask_mode=mask_mode,
             )
 
-            p3_m = ev["models"]["phase3_causal_apa_v2"]
-            p2_m = ev["models"]["phase2_causal_apa_v2"]
-            m0 = p3_m["M0_raw_seq_mask"]
-            m1 = p3_m["M1_duplex_weighted_mask"]
-            m2 = p3_m["M2_thermo_opening"]
-            m3 = p3_m["M3_pure_neural_rbp_evict"]
-            m3b = p3_m["M3b_plus_masked_h1kb"]
-            p1 = ev["models"]["phase1_fcis_thermo"]
+            u_m = ev["models"]["immunoaso_unified"]
+            m0 = u_m["M0_raw_seq_mask"]
+            m1 = u_m["M1_duplex_weighted_mask"]
+            m2 = u_m["M2_thermo_opening"]
+            m3 = u_m["M3_pure_neural_rbp_evict"]
+            u_cis = ev["models"]["immunoaso_cis_only_thermo"]
             th = ev["thermo"]
 
             roche_t20, sweet_t20 = compute_roche_true20(
@@ -769,7 +749,7 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
                 "p3_in_roche_sweet_spot_true20": sweet_t20,
                 "high_affinity_offtarget_warning": overbind_warn,
                 "thermo_gate_pass": thermo_gate_pass,
-                # Wave 3 Pure-Neural Phase 3 (B_NAIVE) causal APA ablation ladder (ZERO asymmetric ds_refold!)
+                # Unified ImmunoASO (B_NAIVE, use_h1kb=False, pure-neural MC16, ZERO asymmetric ds_refold!)
                 "p3_bnaive_wt_target_pau": m3["wt_target_pau"],
                 "p3_bnaive_wt_wui": m3["wt_wui"],
                 "p3_bnaive_m0_pau_drop": m0["target_pau_drop"],
@@ -778,13 +758,9 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
                 "p3_bnaive_m3_pau_drop": m3["target_pau_drop"],
                 "p3_bnaive_m3_logit_drop": m3["target_logit_drop"],
                 "p3_bnaive_m3_delta_wui": m3["delta_wui"],
-                "p3_bnaive_m3b_pau_drop": m3b["target_pau_drop"],
-                "p3_bnaive_m3b_delta_wui": m3b["delta_wui"],
-                # Phase 2 & Phase 1 cross-model confirmation
-                "p2_bnaive_m3_pau_drop": p2_m["M3_pure_neural_rbp_evict"]["target_pau_drop"],
-                "p2_bnaive_m3_delta_wui": p2_m["M3_pure_neural_rbp_evict"]["delta_wui"],
-                "p1_fcis_strength_drop": p1["target_strength_drop"],
-                "p1_fcis_delta_wui": p1["delta_wui"],
+                # Internal cis-only ablation confirmation from the SAME unified checkpoint
+                "p1_fcis_strength_drop": u_cis["target_strength_drop"],
+                "p1_fcis_delta_wui": u_cis["delta_wui"],
                 "p3_top_evicted_rbps": "; ".join(f"{r}(-{v:.2f})" for r, v in ev["top_evicted_rbps"][:3]) or "Core_CPA_Steric",
                 # Real 2026 Nature Immunology TLR7/8/PBMC IFN-a Safety Scorer
                 "tlr78_stealth_v2": tlr_rep.stealth_v2,
@@ -867,8 +843,8 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
     out_payload = {
         "meta": {
             "phase": "gpu",
-            "model": "CausalAPA-v2 Phase 3 (causal_apa_v2_phase3_best_ema.pt, Wave 2 frozen)",
-            "operator": "Wave 3 aso_operator.py (M0..M3b, 37C PHYSICAL_RT_37C_KCAL=0.61632, fc.pf() dg_open_kcal, pure neural MC16 RBP eviction, ZERO asymmetric ds_refold)",
+            "model": f"ImmunoASOUnified (checkpoints/causal_v2/immunoaso_unified_best_ema.pt, {unified.count_parameters():,} params, use_h1kb=False, geo_uses_rbp={unified.geo_uses_rbp})",
+            "operator": "aso_operator.py (M0..M3, 37C PHYSICAL_RT_37C_KCAL=0.61632, fc.pf() dg_open_kcal, pure neural MC16 RBP eviction, h_1kb=None, ZERO asymmetric ds_refold)",
             "safety_scorer": "TLR78SafetyScorer (2026 Nature Immunology PMC13043311, 2'-MOE + 5mC)",
             "device": str(device),
             "mask_mode": mask_mode,
@@ -1240,10 +1216,6 @@ def run_phase_finalize(
                 "p3_bnaive_m3_pau_drop": c["p3_bnaive_m3_pau_drop"],
                 "p3_bnaive_m3_logit_drop": c["p3_bnaive_m3_logit_drop"],
                 "p3_bnaive_m3_delta_wui": c["p3_bnaive_m3_delta_wui"],
-                "p3_bnaive_m3b_pau_drop": c["p3_bnaive_m3b_pau_drop"],
-                "p3_bnaive_m3b_delta_wui": c["p3_bnaive_m3b_delta_wui"],
-                "p2_bnaive_m3_pau_drop": c["p2_bnaive_m3_pau_drop"],
-                "p2_bnaive_m3_delta_wui": c["p2_bnaive_m3_delta_wui"],
                 "p1_fcis_strength_drop": c["p1_fcis_strength_drop"],
                 "dg_duplex_kcal": c["dg_duplex_kcal"],
                 "p3_dg_open_true20_kcal": c["p3_dg_open_true20_kcal"],
@@ -1323,10 +1295,6 @@ def run_phase_finalize(
             "p3_bnaive_m3_pau_drop": 0.0,
             "p3_bnaive_m3_logit_drop": 0.0,
             "p3_bnaive_m3_delta_wui": 0.0,
-            "p3_bnaive_m3b_pau_drop": 0.0,
-            "p3_bnaive_m3b_delta_wui": 0.0,
-            "p2_bnaive_m3_pau_drop": 0.0,
-            "p2_bnaive_m3_delta_wui": 0.0,
             "p1_fcis_strength_drop": 0.0,
             "dg_duplex_kcal": None,
             "p3_dg_open_true20_kcal": 0.0,
@@ -1403,10 +1371,6 @@ def run_phase_finalize(
         "p3_bnaive_m3_pau_drop": 0.0,
         "p3_bnaive_m3_logit_drop": 0.0,
         "p3_bnaive_m3_delta_wui": 0.0,
-        "p3_bnaive_m3b_pau_drop": 0.0,
-        "p3_bnaive_m3b_delta_wui": 0.0,
-        "p2_bnaive_m3_pau_drop": 0.0,
-        "p2_bnaive_m3_delta_wui": 0.0,
         "p1_fcis_strength_drop": 0.0,
         "dg_duplex_kcal": None,
         "p3_dg_open_true20_kcal": 0.0,

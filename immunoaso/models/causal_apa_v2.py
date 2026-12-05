@@ -1093,3 +1093,647 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
             + 5e-3 * ((self.cpa_feat_w ** 2).mean() + (self.cpa_pos_w ** 2).mean())
             + 5e-2 * (self.cpa_global_len ** 2).sum()  # per-subunit ridge forces Core-CPA biophysical features to carry rank!
         )
+
+
+# ==============================================================================
+# Unified End-to-End Model: `ImmunoASOUnified` (Fusion Stage 1)
+# ==============================================================================
+class ImmunoASOUnified(nn.Module):
+    """
+    ImmunoASO Unified End-to-End Causal APA Model (Single Checkpoint).
+
+    Bundles `self.cis_encoder` (`CisEncoderV2`) + monotonicity-safe endogenous multi-PAS
+    geometry (`use_h1kb=False`) + identifiable 126-RBP trans-activity + true Pearl
+    `do(RBP_r = 0)` counterfactual knockdown & 10 Core-CPA biophysical operators into ONE
+    end-to-end jointly-trained model saved in a single checkpoint.
+
+    Structural Guarantees:
+      1. `use_h1kb = False` permanently: eliminates opaque 1,280-dim `h_1kb` SNP-noise branch.
+         All 1,024-nt sequence information enters strictly through interpretable 126-RBP
+         binding probabilities (`rbp_loc`, `rbp_wid`).
+      2. Exact Monotonicity-Safe Decomposition:
+           `term1_cis = alpha_cis * f_cis + alpha_band * f_cis_band`
+         with `alpha_cis = softplus(theta_cis) > 0` and `alpha_band = softplus(theta_band) > 0`
+         applied strictly pointwise OUTSIDE cross-PAS attention (`geo_blocks`), so perturbing
+         PAS `k`'s cis strength mathematically CANNOT corrupt or flip relative logits of
+         unperturbed PASs `j1, j2 != k`.
+      3. Two clean ablation configs for `term2_geo`:
+         - Config B (`geo_uses_rbp=False`): `geo_blocks` receives strictly `[geo (9), bio (8)]`
+           + exact `int64` `dist_bp` pairwise attention bias (100% of 126-RBP effects flow
+           exclusively through `term3`).
+         - Config A (`geo_uses_rbp=True`): `geo_blocks` receives
+           `[geo (9), bio (8), tanh(rbp_geo_gate) * 0.25 * rbp_geo_proj(rbp_loc, rbp_wid)]`.
+      4. All Wave-2 P0 Causal Guarantees Preserved:
+         - Exact `int64` coordinate subtraction (`0.0 bp` error at 249-Mb coordinates).
+         - Decoupled observational tissue global-length head `obs_global_len_w` (ZERO KD
+           gradients into `obs_global_len_w` or `gamma_rbp`, protecting `CPSF6` against
+           Simpson's Paradox).
+         - True Pearl `do(RBP_r = 0)` removal `(-k_g * (rbp_base_alpha[r] + a_c[c, r])) * phi_r`
+           with ZERO universal shortening bias (no `kd_univ_pos_slope`).
+         - Seen-RBP calibration residuals (`kd_res_pos/loc/wid/gl`) strictly `0.0` on all 20
+           held-out unseen RBPs and per-RBP `.sum()` L2-regularized.
+         - Deconfounded `eclip_aff_head` & `cpa_aff_head` (NO `gini_comp` / TPM / span / n_pas).
+    """
+
+    def __init__(
+        self,
+        cis_config: dict | None = None,
+        geo_uses_rbp: bool = False,
+        d_rbp_geo: int = 32,
+        n_rbps: int = 126,
+        d_geo: int = 128,
+        n_geo_layers: int = 2,
+        n_heads: int = 4,
+        dropout: float = 0.15,
+        n_gtex_tissues: int = 50,
+        n_ps_tissues: int = 53,
+        n_im_states: int = 3,
+        n_kd_cells: int = 3,
+        n_core_cpa: int = 10,
+        cpa_partner_indices: tuple[int, ...] = (11, 12, 13, 76),
+    ):
+        super().__init__()
+        self.use_h1kb = False
+        self.geo_uses_rbp = bool(geo_uses_rbp)
+        self.d_rbp_geo = int(d_rbp_geo)
+        self.n_rbps = int(n_rbps)
+        self.d_geo = int(d_geo)
+        self.n_kd_cells = int(n_kd_cells)
+        self.n_core_cpa = int(n_core_cpa)
+        self.cpa_partner_indices = tuple(int(i) for i in cpa_partner_indices)
+        self.d_cpa_feat = 2 + 8 + 1 + 2 * len(self.cpa_partner_indices)  # 19 biophysical features
+
+        # ---- Bundled Live Cis Encoder (205-nt Pure-Local Shift-Equivariant ResNet) ----
+        default_cis_cfg = {
+            "in_channels": 4,
+            "channels": 128,
+            "dilations": [1, 1, 2, 2, 4, 4, 8, 8, 4, 2],
+            "kernel_size": 3,
+            "dropout": 0.05,
+            "n_libraries": 12,
+            "seq_len": 205,
+        }
+        if cis_config is not None:
+            default_cis_cfg.update(cis_config)
+        self.cis_config = default_cis_cfg
+        self.cis_encoder = CisEncoderV2(**self.cis_config)
+
+        # ---- Term 1: Strictly Pointwise Monotonic Cis Anchor (OUTSIDE cross-PAS attention!) ----
+        # softplus(0.5413) = 1.0; softplus(-2.2) ≈ 0.105 (small positive secondary band calibration)
+        self.theta_cis = nn.Parameter(torch.tensor(0.5413))
+        self.theta_band = nn.Parameter(torch.tensor(-2.2))
+
+        # ---- Term 2: Endogenous Multi-PAS Geometry (NO h_1kb, NO f_cis in attention!) ----
+        if self.geo_uses_rbp:
+            self.rbp_geo_proj = nn.Sequential(
+                nn.LayerNorm(self.n_rbps * 2),
+                nn.Dropout(0.20),
+                nn.Linear(self.n_rbps * 2, self.d_rbp_geo),
+                nn.LayerNorm(self.d_rbp_geo),
+                nn.GELU(),
+                nn.Dropout(0.15),
+            )
+            # Bounded small gate: tanh(rbp_geo_gate) * 0.25 (initialized ~0.05)
+            self.rbp_geo_gate = nn.Parameter(torch.tensor(0.2))
+            node_in_dim = 9 + 8 + self.d_rbp_geo
+        else:
+            self.rbp_geo_proj = None
+            self.rbp_geo_gate = None
+            node_in_dim = 9 + 8
+
+        self.geo_in = nn.Sequential(
+            nn.Linear(node_in_dim, self.d_geo),
+            nn.LayerNorm(self.d_geo),
+            nn.GELU(),
+        )
+        self.geo_blocks = nn.ModuleList([
+            GeoCompetitiveAttentionBlock(d_model=self.d_geo, n_heads=n_heads, dropout=dropout)
+            for _ in range(n_geo_layers)
+        ])
+        self.geo_head = nn.Sequential(
+            nn.LayerNorm(self.d_geo),
+            nn.Linear(self.d_geo, self.d_geo // 2),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(self.d_geo // 2, 1),
+        )
+
+        # ---- Term 3: Identifiable 126-RBP Trans Activity x Sequence-Derived Binding ----
+        self.w_rbp_loc_raw = nn.Parameter(torch.full((self.n_rbps,), -0.5))
+        self.w_rbp_wid_raw = nn.Parameter(torch.full((self.n_rbps,), -1.2))
+        self.eta_rbp_pos = nn.Parameter(torch.zeros(self.n_rbps))
+        self.rbp_base_alpha = nn.Parameter(torch.zeros(self.n_rbps))
+        self.gamma_rbp = nn.Parameter(torch.zeros(self.n_rbps))
+
+        self.delta_gtex = nn.Embedding(n_gtex_tissues, self.n_rbps)
+        self.delta_ps = nn.Embedding(n_ps_tissues, self.n_rbps)
+        self.delta_im = nn.Embedding(n_im_states, self.n_rbps)
+        nn.init.zeros_(self.delta_gtex.weight)
+        nn.init.zeros_(self.delta_ps.weight)
+        nn.init.zeros_(self.delta_im.weight)
+
+        # Decoupled observational tissue global-length head (ZERO KD gradients!)
+        self.obs_global_len_w = nn.Parameter(torch.zeros(self.n_rbps))
+        self.global_len_gtex = nn.Embedding(n_gtex_tissues, 1)
+        self.global_len_ps = nn.Embedding(n_ps_tissues, 1)
+        self.global_len_im = nn.Embedding(n_im_states, 1)
+        nn.init.zeros_(self.global_len_gtex.weight)
+        nn.init.zeros_(self.global_len_ps.weight)
+        nn.init.zeros_(self.global_len_im.weight)
+
+        # Monotonic 2-Parameter Assay Calibration (Latent WUI -> DaPars2 PDUI)
+        self.cal_gtex_kappa = nn.Parameter(torch.tensor(0.5413))
+        self.cal_gtex_beta = nn.Parameter(torch.tensor(0.0))
+        self.cal_im_kappa = nn.Parameter(torch.tensor(0.5413))
+        self.cal_im_beta = nn.Parameter(torch.tensor(0.0))
+
+        # ---- Pearl do(RBP_r = 0) Counterfactual Knockdown & Core-CPA Operators ----
+        self.delta_kd_cell = nn.Embedding(self.n_kd_cells, self.n_rbps)
+        self.global_len_kd_cell = nn.Embedding(self.n_kd_cells, 1)
+        nn.init.zeros_(self.delta_kd_cell.weight)
+        nn.init.zeros_(self.global_len_kd_cell.weight)
+
+        # Strictly positive shared Pearl removal scale (ZERO universal shortening bias!)
+        self.kd_gamma_scale_raw = nn.Parameter(torch.tensor(0.5413))
+
+        # Seen-RBP calibration residuals (strictly 0.0 on heldout_20_rbps; per-RBP .sum() L2!)
+        self.kd_res_loc = nn.Parameter(torch.zeros(self.n_rbps))
+        self.kd_res_wid = nn.Parameter(torch.zeros(self.n_rbps))
+        self.kd_res_pos = nn.Parameter(torch.zeros(self.n_rbps))
+        self.kd_res_gl = nn.Parameter(torch.zeros(self.n_rbps))
+
+        # 10 Core CPA Subunit Biophysical Interventional Operators
+        self.cpa_feat_w = nn.Parameter(torch.zeros(self.n_core_cpa, self.d_cpa_feat))
+        self.cpa_pos_w = nn.Parameter(torch.zeros(self.n_core_cpa, self.d_cpa_feat))
+        self.cpa_global_len = nn.Parameter(torch.zeros(self.n_core_cpa))
+
+        # Strictly Perturbation-Response Covariate-Deconfounded Affected-Gene Heads (NO gini_comp!)
+        self.eclip_aff_head = nn.Sequential(
+            nn.Linear(6, 32),
+            nn.SiLU(),
+            nn.Linear(32, 1),
+        )
+        self.cpa_aff_head = nn.Sequential(
+            nn.Linear(6, 32),
+            nn.SiLU(),
+            nn.Linear(32, 1),
+        )
+        self.kd_trend_mag_raw = nn.Parameter(torch.tensor(1.5))
+        self.kd_labrat_mag_raw = nn.Parameter(torch.tensor(0.5))
+        self.kd_dir_temp_raw = nn.Parameter(torch.tensor(2.5))
+
+    def set_cis_bn_eval(self) -> None:
+        """Freeze BatchNorm1d running stats inside `cis_encoder` during joint fine-tuning (affine weights stay trainable)."""
+        for m in self.cis_encoder.modules():
+            if isinstance(m, nn.BatchNorm1d):
+                m.eval()
+
+    def forward_cis_mpra(
+        self,
+        x_oh: torch.Tensor,
+        lib_ids: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Run bundled `CisEncoderV2` for MPRA training/evaluation (pass `lib_ids=None` for variant/human scoring)."""
+        return self.cis_encoder(x_oh.float(), lib_ids=lib_ids)
+
+    def encode_cis_205(self, x_oh: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """
+        Library-free intrinsic cis encoding from (N, 4, 205) one-hot DNA -> (f_cis, f_cis_band).
+        Uses logsumexp difference for numerically exact float32 gradients matching log(p_band/(1-p_band)).
+        """
+        oc = self.cis_encoder(x_oh.float(), lib_ids=None)
+        f_cis = oc["f_cis"].float()
+        l206 = oc["logits_206"].float()
+        lse_in = torch.logsumexp(l206[:, 77:127], dim=-1)
+        lse_out = torch.logsumexp(torch.cat([l206[:, :77], l206[:, 127:]], dim=-1), dim=-1)
+        # Matches log(clamp(p_band, 1e-7, 1-1e-7) / (1 - clamp(p_band, ...))) to float32 precision
+        f_cis_band = (lse_in - lse_out).clamp(-16.118095, 16.118095)
+        return f_cis, f_cis_band
+
+    def encode_cis_loci(
+        self,
+        pas_205_u8: torch.Tensor,   # (B, K, 205) uint8/long
+        valid_mask: torch.Tensor,   # (B, K) bool
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Pack ONLY valid PAS sites -> live `self.cis_encoder` -> scatter back to padded (B, K) tensors."""
+        B, K = valid_mask.shape
+        dev = pas_205_u8.device
+        flat_idx = valid_mask.reshape(-1).nonzero(as_tuple=False).squeeze(-1)
+        if flat_idx.numel() == 0:
+            z = torch.zeros((B, K), device=dev, dtype=torch.float32)
+            return z, z
+        u8_v = pas_205_u8.reshape(-1, pas_205_u8.size(-1))[flat_idx]
+        oh_v = F.one_hot(u8_v.long().clamp(0, 4), num_classes=5)[..., :4].permute(0, 2, 1).contiguous().float()
+        fc_v, fcb_v = self.encode_cis_205(oh_v)
+        f_cis = torch.zeros(B * K, device=dev, dtype=torch.float32).scatter(0, flat_idx, fc_v).view(B, K)
+        f_cis_band = torch.zeros(B * K, device=dev, dtype=torch.float32).scatter(0, flat_idx, fcb_v).view(B, K)
+        return f_cis, f_cis_band
+
+    def build_pair_features(
+        self,
+        pas_coords: torch.Tensor,  # (B, K) int/float
+        rel_pos: torch.Tensor,     # (B, K) float in [0, 1]
+    ) -> torch.Tensor:
+        B, K = pas_coords.shape
+        idx = torch.arange(K, device=pas_coords.device)
+        diff_idx = idx.unsqueeze(0) - idx.unsqueeze(1)  # (K, K): j - i
+        sgn = torch.sign(diff_idx).float().unsqueeze(0).expand(B, -1, -1)
+        adj_next = (diff_idx == 1).float().unsqueeze(0).expand(B, -1, -1)
+        adj_prev = (diff_idx == -1).float().unsqueeze(0).expand(B, -1, -1)
+        # Exact int64 coordinate subtraction -> 0.0 bp error at 249-Mb chromosome coordinates!
+        dist_bp = (pas_coords.to(torch.int64).unsqueeze(1) - pas_coords.to(torch.int64).unsqueeze(2)).abs().float()
+        log_dist = torch.log1p(dist_bp) / 10.0
+        rel_diff = (rel_pos.unsqueeze(1) - rel_pos.unsqueeze(2)).abs()
+        return torch.stack([sgn, log_dist, rel_diff, adj_next, adj_prev], dim=-1)  # (B, K, K, 5)
+
+    def compute_locus_base_terms(
+        self,
+        f_cis: torch.Tensor,                    # (B, K)
+        f_cis_band: torch.Tensor,               # (B, K)
+        geo: torch.Tensor,                      # (B, K, 9)
+        bio: torch.Tensor,                      # (B, K, 8)
+        h_1kb: torch.Tensor | None = None,      # IGNORED (use_h1kb=False); kept for caller compatibility
+        rbp_loc: torch.Tensor | None = None,    # (B, K, 126) in [0, 1]
+        rbp_wid: torch.Tensor | None = None,    # (B, K, 126) in [0, 1]
+        pas_coords: torch.Tensor | None = None, # (B, K)
+        valid_mask: torch.Tensor | None = None, # (B, K) bool
+    ) -> dict[str, torch.Tensor]:
+        """Compute tissue-independent Term 1 (pointwise cis), Term 2 (h_1kb-free geo), and RBP map Phi."""
+        _ = h_1kb  # Explicitly ignored: use_h1kb == False
+        if rbp_loc is None or rbp_wid is None or pas_coords is None or valid_mask is None:
+            raise ValueError("rbp_loc, rbp_wid, pas_coords, and valid_mask must be provided")
+
+        vm = valid_mask.float()
+        n_valid = vm.sum(dim=-1, keepdim=True).clamp_min(1.0)
+        rel_pos = geo[..., 0].float()
+
+        # ---- Term 1: Strictly Pointwise Monotonic Cis Anchor (OUTSIDE cross-PAS attention!) ----
+        alpha_cis = F.softplus(self.theta_cis)
+        alpha_band = F.softplus(self.theta_band)
+        term1_cis = (alpha_cis * f_cis.float() + alpha_band * f_cis_band.float()) * vm
+
+        # ---- Term 2: Competitive Locus Geometry (ZERO h_1kb, ZERO f_cis cross-PAS coupling!) ----
+        if self.geo_uses_rbp and self.rbp_geo_proj is not None and self.rbp_geo_gate is not None:
+            rbp_cat = torch.cat([rbp_loc.float(), rbp_wid.float()], dim=-1)
+            gate_eff = torch.tanh(self.rbp_geo_gate) * 0.25
+            h_rbp_geo = self.rbp_geo_proj(rbp_cat) * gate_eff
+            node_in = torch.cat([geo.float(), bio.float(), h_rbp_geo], dim=-1)
+        else:
+            node_in = torch.cat([geo.float(), bio.float()], dim=-1)
+
+        h = self.geo_in(node_in) * vm.unsqueeze(-1)
+        pair_f = self.build_pair_features(pas_coords, rel_pos)
+        for blk in self.geo_blocks:
+            h = blk(h, pair_f, valid_mask)
+        g_geo_raw = self.geo_head(h).squeeze(-1) * vm
+        g_geo_mean = g_geo_raw.sum(dim=-1, keepdim=True) / n_valid
+        term2_geo = (g_geo_raw - g_geo_mean) * vm
+
+        # ---- Term 3 Basis: Non-Negative Identifiable 126-RBP Binding Map Phi (B, K, 126) ----
+        w_loc = F.softplus(self.w_rbp_loc_raw).view(1, 1, -1)
+        w_wid = F.softplus(self.w_rbp_wid_raw).view(1, 1, -1)
+        pos_mod = 1.0 + 0.5 * torch.tanh(self.eta_rbp_pos.view(1, 1, -1) * (rel_pos.unsqueeze(-1) - 0.5))
+        phi_rbp = (w_loc * rbp_loc.float() + w_wid * rbp_wid.float()) * pos_mod * vm.unsqueeze(-1)
+        term3_base = torch.einsum("bkr,r->bk", phi_rbp, self.rbp_base_alpha.float()) * vm
+
+        return {
+            "alpha_cis": alpha_cis,
+            "alpha_band": alpha_band,
+            "term1_cis": term1_cis,
+            "term2_geo": term2_geo,
+            "term3_base": term3_base,
+            "phi_rbp": phi_rbp,
+            "rel_pos": rel_pos,
+        }
+
+    def compose_state_logits(
+        self,
+        base: dict[str, torch.Tensor],
+        valid_mask: torch.Tensor,
+        wui_weights: torch.Tensor,
+        a_rbp: torch.Tensor | None = None,
+        global_len: torch.Tensor | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Combine Term 1 + Term 2 + Term 3 for 1 state (B, R) or T states (B, T, R) in strict float32."""
+        s_base = (base["term1_cis"] + base["term2_geo"] + base["term3_base"]).float()
+        phi = base["phi_rbp"].float()
+        rel_pos = base["rel_pos"].float()
+        wui_w = wui_weights.float()
+
+        if a_rbp is None:
+            logits = s_base.masked_fill(~valid_mask, -1e9)
+            probs = F.softmax(logits, dim=-1)
+            wui = (probs * wui_w).sum(dim=-1)
+            return {"logits": logits, "probs": probs, "wui": wui}
+
+        if a_rbp.ndim == 2:
+            t3 = torch.einsum("bkr,br->bk", phi, a_rbp.float())
+            if global_len is not None:
+                t3 = t3 + global_len.float().unsqueeze(-1) * (rel_pos - 0.5)
+            logits = (s_base + t3).masked_fill(~valid_mask, -1e9)
+            probs = F.softmax(logits, dim=-1)
+            wui = (probs * wui_w).sum(dim=-1)
+            return {"logits": logits, "probs": probs, "wui": wui, "term3_state": t3}
+        else:
+            t3 = torch.einsum("bkr,btr->btk", phi, a_rbp.float())
+            if global_len is not None:
+                t3 = t3 + global_len.float().unsqueeze(-1) * (rel_pos.unsqueeze(1) - 0.5)
+            logits = (s_base.unsqueeze(1) + t3).masked_fill(~valid_mask.unsqueeze(1), -1e9)
+            probs = F.softmax(logits, dim=-1)
+            wui = (probs * wui_w.unsqueeze(1)).sum(dim=-1)
+            return {"logits": logits, "probs": probs, "wui": wui, "term3_state": t3}
+
+    def get_gtex_activity(
+        self,
+        rbp_z: torch.Tensor,
+        tissue_ids: torch.Tensor | None = None,
+        use_delta: bool = True,
+        delta_drop_p: float = 0.0,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        a = rbp_z.float() * self.gamma_rbp.float()
+        gl = torch.matmul(rbp_z.float(), self.obs_global_len_w.float())
+        if use_delta and tissue_ids is not None:
+            d_a = self.delta_gtex(tissue_ids.long()).float()
+            d_g = self.global_len_gtex(tissue_ids.long()).squeeze(-1).float()
+            if self.training and delta_drop_p > 0.0:
+                keep = (torch.rand(d_a.shape[:-1], device=d_a.device) >= delta_drop_p).float()
+                d_a = d_a * keep.unsqueeze(-1)
+                d_g = d_g * keep
+            a = a + d_a
+            gl = gl + d_g
+        return a, gl
+
+    def get_ps_activity(
+        self,
+        ps_tissue_ids: torch.Tensor,
+        gtex_rbp_z_table: torch.Tensor,
+        ps_to_gtex_idx: torch.Tensor,
+        use_delta: bool = True,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        g_idx = ps_to_gtex_idx[ps_tissue_ids.long()]
+        has_g = (g_idx >= 0)
+        safe_g = g_idx.clamp_min(0).long()
+        e_z = gtex_rbp_z_table[safe_g].float() * has_g.float().unsqueeze(-1)
+        a = e_z * self.gamma_rbp.float()
+        gl = torch.matmul(e_z, self.obs_global_len_w.float())
+        if use_delta:
+            a = a + self.delta_ps(ps_tissue_ids.long()).float()
+            gl = gl + self.global_len_ps(ps_tissue_ids.long()).squeeze(-1).float()
+        return a, gl
+
+    def get_immune_activity(
+        self,
+        im_state_ids: torch.Tensor,
+        whole_blood_rbp_z: torch.Tensor,
+        use_delta: bool = True,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        e_z = whole_blood_rbp_z.float().unsqueeze(0).expand(im_state_ids.size(0), -1)
+        a = e_z * self.gamma_rbp.float()
+        gl = torch.matmul(e_z, self.obs_global_len_w.float())
+        if use_delta:
+            a = a + self.delta_im(im_state_ids.long()).float()
+            gl = gl + self.global_len_im(im_state_ids.long()).squeeze(-1).float()
+        return a, gl
+
+    def get_kd_cell_ctrl_activity(self, cell_ids: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return baseline (a_ctrl, gl_ctrl) for KD assay cell lines (ZERO obs_global_len_w / gamma_rbp!)."""
+        c = cell_ids.long()
+        return self.delta_kd_cell(c).float(), self.global_len_kd_cell(c).squeeze(-1).float()
+
+    def calibrate_wui_to_pdui(self, wui: torch.Tensor, assay: str) -> torch.Tensor:
+        w_cl = wui.float().clamp(1e-5, 1.0 - 1e-5)
+        lw = torch.log(w_cl / (1.0 - w_cl))
+        if assay == "gtex":
+            kappa = F.softplus(self.cal_gtex_kappa).to(w_cl.device)
+            beta = self.cal_gtex_beta.to(w_cl.device)
+            return torch.sigmoid(kappa * lw + beta)
+        elif assay == "immune":
+            kappa = F.softplus(self.cal_im_kappa).to(w_cl.device)
+            beta = self.cal_im_beta.to(w_cl.device)
+            return torch.sigmoid(kappa * lw + beta)
+        raise ValueError(assay)
+
+    def build_cpa_biophysical_features(
+        self,
+        f_cis: torch.Tensor,
+        f_cis_band: torch.Tensor,
+        bio: torch.Tensor,
+        rel_pos: torch.Tensor,
+        rbp_loc: torch.Tensor,
+        rbp_wid: torch.Tensor,
+    ) -> torch.Tensor:
+        p_idx = list(self.cpa_partner_indices)
+        return torch.cat([
+            (f_cis.float() * 0.25).unsqueeze(-1),
+            (f_cis_band.float() * 0.25).unsqueeze(-1),
+            bio.float(),
+            (rel_pos.float() - 0.5).unsqueeze(-1),
+            rbp_loc[..., p_idx].float(),
+            rbp_wid[..., p_idx].float(),
+        ], dim=-1)  # (B, K, 19)
+
+    def predict_eclip_kd(
+        self,
+        base: dict[str, torch.Tensor],
+        rbp_loc: torch.Tensor,
+        rbp_wid: torch.Tensor,
+        valid_mask: torch.Tensor,
+        wui_weights: torch.Tensor,
+        r_idx: torch.Tensor,
+        cell_ids: torch.Tensor,
+        use_res: bool = True,
+        res_drop_p: float = 0.0,
+    ) -> dict[str, torch.Tensor]:
+        """Exact Pearl do(RBP_r = 0) counterfactual intervention (ZERO universal shortening bias, ZERO gamma_rbp/obs_gl grad!)."""
+        dev = base["term1_cis"].device
+        B = r_idx.size(0)
+        ar = torch.arange(B, device=dev)
+        r = r_idx.long().to(dev)
+        vm = valid_mask.to(dev)
+        vm_f = vm.float()
+        wui_w = wui_weights.float().to(dev)
+        rel_pos = base["rel_pos"].float()
+        u_c = rel_pos - 0.5
+
+        a_c, gl_c = self.get_kd_cell_ctrl_activity(cell_ids.to(self.delta_kd_cell.weight.device))
+        a_c_dev = a_c.to(dev)
+        gl_c_dev = gl_c.to(dev)
+        o_ctrl = self.compose_state_logits(base, vm, wui_w, a_c_dev, gl_c_dev)
+        s_ctrl = o_ctrl["logits"]
+        p_ctrl = o_ctrl["probs"]
+        wui_ctrl = o_ctrl["wui"]
+
+        phi_r = base["phi_rbp"][ar, :, r].float() * vm_f
+        bloc_r = rbp_loc.to(dev)[ar, :, r].float() * vm_f
+        bwid_r = rbp_wid.to(dev)[ar, :, r].float() * vm_f
+
+        k_g = F.softplus(self.kd_gamma_scale_raw).to(dev)
+        a_c_r = a_c_dev[ar, r].float()
+        w_eff_r = self.rbp_base_alpha.to(dev)[r].float() + a_c_r
+        ds_kd = (-k_g * w_eff_r).unsqueeze(-1) * phi_r
+
+        if use_res:
+            m_res = torch.ones(B, device=dev)
+            if self.training and res_drop_p > 0.0:
+                m_res = (torch.rand(B, device=dev) >= res_drop_p).float()
+            r_loc = m_res * self.kd_res_loc.to(dev)[r].float()
+            r_wid = m_res * self.kd_res_wid.to(dev)[r].float()
+            r_pos = m_res * self.kd_res_pos.to(dev)[r].float()
+            r_gl = m_res * self.kd_res_gl.to(dev)[r].float()
+            ds_kd = ds_kd + (
+                r_pos.unsqueeze(-1) * phi_r * u_c
+                + r_loc.unsqueeze(-1) * bloc_r
+                + r_wid.unsqueeze(-1) * bwid_r
+                + r_gl.unsqueeze(-1) * u_c
+            )
+
+        ds_kd = ds_kd * vm_f
+        s_kd = (s_ctrl + ds_kd).masked_fill(~vm, -1e9)
+        p_kd = F.softmax(s_kd, dim=-1)
+        wui_kd = (p_kd * wui_w).sum(dim=-1)
+        delta_wui = wui_kd - wui_ctrl
+
+        log_p_kd = F.log_softmax(s_kd, dim=-1)
+        log_p_ctrl = F.log_softmax(s_ctrl, dim=-1)
+        kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
+        kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
+
+        max_abs_dpau = (torch.sqrt((p_kd - p_ctrl) ** 2 + 1e-8) * vm_f).max(dim=-1).values
+        p_sqrt = torch.sqrt(p_ctrl.clamp_min(0.0) + 1e-6) * vm_f
+        bloc_max = (p_sqrt * bloc_r).max(dim=-1).values
+        bwid_max = (p_sqrt * bwid_r).max(dim=-1).values
+        bloc_mean = (p_ctrl * bloc_r * vm_f).sum(dim=-1)
+
+        sens_x = torch.stack([
+            torch.sqrt(delta_wui ** 2 + 1e-8) * 5.0,
+            kl_shift.clamp_max(5.0) * 5.0,
+            max_abs_dpau * 5.0,
+            bloc_max,
+            bwid_max,
+            bloc_mean,
+        ], dim=-1)
+        head_dev = next(self.eclip_aff_head.parameters()).device
+        aff_logit = self.eclip_aff_head(sens_x.to(head_dev)).squeeze(-1).to(dev)
+
+        return {
+            "delta_wui": delta_wui,
+            "kl_shift": kl_shift,
+            "aff_logit": aff_logit,
+            "p_ctrl": p_ctrl,
+            "p_kd": p_kd,
+            "max_abs_dpau": max_abs_dpau,
+            "bloc_max": bloc_max,
+            "bloc_mean": bloc_mean,
+        }
+
+    def predict_cpa_kd(
+        self,
+        base: dict[str, torch.Tensor],
+        f_cis: torch.Tensor,
+        f_cis_band: torch.Tensor,
+        bio: torch.Tensor,
+        rbp_loc: torch.Tensor,
+        rbp_wid: torch.Tensor,
+        valid_mask: torch.Tensor,
+        wui_weights: torch.Tensor,
+        cpa_idx: torch.Tensor,
+        cell_ids: torch.Tensor,
+    ) -> dict[str, torch.Tensor]:
+        """Biophysical interventional operator for the 10 recovered non-eCLIP Core CPA subunits."""
+        dev = base["term1_cis"].device
+        c_i = cpa_idx.long().to(dev)
+        vm = valid_mask.to(dev)
+        vm_f = vm.float()
+        wui_w = wui_weights.float().to(dev)
+        rel_pos = base["rel_pos"].float()
+        u_c = rel_pos - 0.5
+
+        a_c, gl_c = self.get_kd_cell_ctrl_activity(cell_ids.to(self.delta_kd_cell.weight.device))
+        o_ctrl = self.compose_state_logits(base, vm, wui_w, a_c.to(dev), gl_c.to(dev))
+        s_ctrl = o_ctrl["logits"]
+        p_ctrl = o_ctrl["probs"]
+        wui_ctrl = o_ctrl["wui"]
+
+        z_cpa = self.build_cpa_biophysical_features(
+            f_cis.to(dev), f_cis_band.to(dev), bio.to(dev), rel_pos, rbp_loc.to(dev), rbp_wid.to(dev)
+        )
+        w_f = self.cpa_feat_w.to(dev)[c_i]
+        w_p = self.cpa_pos_w.to(dev)[c_i]
+        gl_m = self.cpa_global_len.to(dev)[c_i]
+
+        ds_feat = torch.einsum("bkd,bd->bk", z_cpa, w_f)
+        ds_pos = torch.einsum("bkd,bd->bk", z_cpa, w_p) * u_c
+        ds_kd = (ds_feat + ds_pos + gl_m.unsqueeze(-1) * u_c) * vm_f
+
+        s_kd = (s_ctrl + ds_kd).masked_fill(~vm, -1e9)
+        p_kd = F.softmax(s_kd, dim=-1)
+        wui_kd = (p_kd * wui_w).sum(dim=-1)
+        delta_wui = wui_kd - wui_ctrl
+        log_p_kd = F.log_softmax(s_kd, dim=-1)
+        log_p_ctrl = F.log_softmax(s_ctrl, dim=-1)
+        kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
+        kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
+
+        max_abs_dpau = (torch.sqrt((p_kd - p_ctrl) ** 2 + 1e-8) * vm_f).max(dim=-1).values
+        ds_mean = (p_ctrl * ds_kd * vm_f).sum(dim=-1, keepdim=True)
+        ds_std = torch.sqrt((p_ctrl * (ds_kd - ds_mean) ** 2 * vm_f).sum(dim=-1) + 1e-6)
+        tgta_act = (
+            p_ctrl
+            * (bio.to(dev)[..., 1].float() + rbp_loc.to(dev)[..., self.cpa_partner_indices[0]].float())
+            * vm_f
+        ).sum(dim=-1)
+        partner_loc_mean = (
+            p_ctrl * rbp_loc.to(dev)[..., list(self.cpa_partner_indices)].float().mean(dim=-1) * vm_f
+        ).sum(dim=-1)
+
+        sens_x = torch.stack([
+            torch.sqrt(delta_wui ** 2 + 1e-8) * 5.0,
+            kl_shift.clamp_max(5.0) * 5.0,
+            max_abs_dpau * 5.0,
+            ds_std,
+            tgta_act,
+            partner_loc_mean,
+        ], dim=-1)
+        head_dev = next(self.cpa_aff_head.parameters()).device
+        aff_logit = self.cpa_aff_head(sens_x.to(head_dev)).squeeze(-1).to(dev)
+
+        return {
+            "delta_wui": delta_wui,
+            "kl_shift": kl_shift,
+            "aff_logit": aff_logit,
+            "p_ctrl": p_ctrl,
+            "p_kd": p_kd,
+            "max_abs_dpau": max_abs_dpau,
+        }
+
+    def unified_regularization_loss(self) -> torch.Tensor:
+        """
+        Parsimony & anti-overfitting ridge regularization across state deltas, observational
+        global-length head, per-RBP `.sum()` KD residuals, Core-CPA global slopes, and optional
+        Config A RBP-in-Geo gate.
+        """
+        reg = (
+            1e-2 * (self.delta_gtex.weight ** 2).mean()
+            + 5e-3 * (self.delta_ps.weight ** 2).mean()
+            + 5e-3 * (self.delta_im.weight ** 2).mean()
+            + 2e-2 * (self.delta_kd_cell.weight ** 2).mean()
+            + 2e-3 * (self.gamma_rbp ** 2).mean()
+            + 2e-3 * (self.rbp_base_alpha ** 2).mean()
+            + 5e-2 * (self.obs_global_len_w ** 2).mean()
+            + 1e-2 * (F.softplus(self.theta_band) ** 2)
+            + 2e-3 * (
+                (self.kd_res_loc ** 2).sum()
+                + (self.kd_res_wid ** 2).sum()
+                + (self.kd_res_pos ** 2).sum()
+            )
+            + 5e-2 * (self.kd_res_gl ** 2).sum()
+            + 5e-3 * ((self.cpa_feat_w ** 2).mean() + (self.cpa_pos_w ** 2).mean())
+            + 5e-2 * (self.cpa_global_len ** 2).sum()
+        )
+        if self.geo_uses_rbp and self.rbp_geo_gate is not None:
+            reg = reg + 2e-2 * (self.rbp_geo_gate ** 2)
+        return reg
+
+    def count_parameters(self) -> int:
+        return sum(p.numel() for p in self.parameters())
+

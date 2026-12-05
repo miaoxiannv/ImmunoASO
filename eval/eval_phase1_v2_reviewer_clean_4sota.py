@@ -19,6 +19,7 @@ Re-evaluates Phase 1 v2 (`CisEncoderV2`) vs. ALL 3 External SOTAs after Wave 3 r
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import time
@@ -34,8 +35,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from immunoaso.device import phase4_device
-from immunoaso.models.causal_apa_v2 import CisEncoderV2
+from immunoaso.device import phase4_device, select_inference_device
+from immunoaso.models.causal_apa_v2 import CisEncoderV2, ImmunoASOUnified
 from immunoaso.models.external_sota import (
     ExactAPARENT2,
     ExactPolyaStrength,
@@ -48,7 +49,7 @@ V2_QTL_DIR = ROOT / "data" / "public_benchmarks" / "bcell_3aqtl" / "v2_clean"
 SOTA_DIR = ROOT / "data" / "public_benchmarks" / "external_sota"
 AP2_H5 = ROOT / "data" / "public_benchmarks" / "aparent2_official" / "aparent_all_libs_resnet_no_clinvar_wt_ep_5_var_batch_size_inference_mode_no_drop.h5"
 PS_H5 = SOTA_DIR / "PolyaStrength.h5"
-FCIS_CKPT = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_fcis_v2_best_ema.pt"
+UNIFIED_CKPT = ROOT / "checkpoints" / "causal_v2" / "immunoaso_unified_best_ema.pt"
 BORZOI_JSON = ROOT / "results" / "borzoi_524kb_qtl_scores.json"
 OUT_JSON = ROOT / "results" / "causal_v2_phase1_v2_reviewer_clean_4sota.json"
 
@@ -485,12 +486,18 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
 
 def main():
     global DEVICE
-    DEVICE = phase4_device()
+    parser = argparse.ArgumentParser(description="ImmunoASO Unified Cis-Encoder vs External SOTAs (MPRA 21,734 + v2_clean 3'aQTL)")
+    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    args = parser.parse_args()
+    DEVICE = phase4_device() if args.device == "auto" else select_inference_device(args.device)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
     t0 = time.time()
-    print(f"=== [Wave 3 Reviewer-Clean Full 4-Way SOTA Re-Evaluation | device={DEVICE} | strict float32 + float64 softmax] ===", flush=True)
-    ck = torch.load(FCIS_CKPT, map_location=DEVICE, weights_only=False)
-    fcis = CisEncoderV2(**ck["config"]).to(DEVICE, dtype=torch.float32).eval()
-    fcis.load_state_dict(ck["model_state_dict"], strict=True)
+    print(f"=== [ImmunoASO Unified Cis-Encoder 4-Way SOTA Evaluation | device={DEVICE} | strict float32 + float64 softmax] ===", flush=True)
+    ck = torch.load(UNIFIED_CKPT, map_location="cpu", weights_only=False)
+    unified = ImmunoASOUnified(**ck["config"]).to(DEVICE, dtype=torch.float32).eval()
+    unified.load_state_dict(ck["model_state_dict"], strict=True)
+    fcis = unified.cis_encoder.eval()
     ap2 = ExactAPARENT2(AP2_H5, lib_idx=11).to(DEVICE, dtype=torch.float32).eval()
     polya = ExactPolyaStrength(PS_H5).to(DEVICE, dtype=torch.float32).eval()
     borzoi_per_loc = json.loads(BORZOI_JSON.read_text(encoding="utf-8"))["per_locus_scores"]
@@ -527,8 +534,12 @@ def main():
 
     payload = {
         "meta": {
-            "audit_version": "wave3_reviewer_clean_100pct_borzoi_unclip_false_f64_softmax",
-            "eval_dtype": "strict_float32_forward_with_float64_softmax",
+            "audit_version": "immunoaso_unified_cis_encoder_100pct_borzoi_unclip_false_f64_softmax",
+            "model_class": "ImmunoASOUnified.cis_encoder",
+            "checkpoint": "checkpoints/causal_v2/immunoaso_unified_best_ema.pt",
+            "n_parameters_unified": int(unified.count_parameters()),
+            "n_parameters_cis_encoder": int(fcis.count_parameters()),
+            "eval_dtype": "strict_float32_tf32_off_with_float64_softmax",
             "post_hoc_sign_flipping": False,
             "borzoi_protocol": "100% paired across all 373/373 lead loci (88 LCL, 227 CD4+ T, 58 Naive B); official calico/borzoi unclip=False + --rc.",
             "naming_fixes": "polyastrength_cal_T05 -> polyastrength_cal_T20 (logit_scale=0.5 == T=2.0); aparent2_wide_77_127.",
@@ -542,7 +553,7 @@ def main():
         "tables_3_4_clean_v2_3aqtl": qtl_results,
     }
     OUT_JSON.write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
-    print(f"\n=== SAVED WAVE 3 REVIEWER-CLEAN FULL 4-WAY SOTA REPORT -> {OUT_JSON} in {payload['meta']['elapsed_s']}s ===", flush=True)
+    print(f"\n=== SAVED IMMUNOASO UNIFIED CIS-ENCODER 4-WAY SOTA REPORT -> {OUT_JSON} in {payload['meta']['elapsed_s']}s ===", flush=True)
 
 
 if __name__ == "__main__":

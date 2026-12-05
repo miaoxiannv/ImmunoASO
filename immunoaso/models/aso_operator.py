@@ -361,12 +361,15 @@ def evaluate_aso_on_locus(
     aso_seq_5to3: str,
     aso_s0: int,
     aso_e0: int,
-    fcis_model,
     rbp_model,
-    p2_model,
-    p3_model,
+    unified_model=None,
+    fcis_model=None,
+    p2_model=None,
+    p3_model=None,
     ap2_model=None,
     polya_model=None,
+    state_a_unified: torch.Tensor | None = None,
+    state_gl_unified: torch.Tensor | None = None,
     state_a_p2: torch.Tensor | None = None,
     state_gl_p2: torch.Tensor | None = None,
     state_a_p3: torch.Tensor | None = None,
@@ -381,13 +384,14 @@ def evaluate_aso_on_locus(
     mc_seed: int = 42,
 ) -> dict[str, Any]:
     """
-    Evaluate ONE ASO on a multi-PAS or single-PAS locus across all five model families under
-    BOTH:
+    Evaluate ONE ASO on a multi-PAS or single-PAS locus using `unified_model` (`ImmunoASOUnified`,
+    `use_h1kb=False`) and/or legacy modular checkpoints (`fcis_model`, `p2_model`, `p3_model`) plus
+    external baselines (`ExactAPARENT2`, `ExactPolyaStrength`) under BOTH:
       1. Pure neural ablation ladder (ZERO unlearned `ds_refold` injected into any model):
-         - Phase 2 & Phase 3:
+         - `ImmunoASOUnified` (`h_1kb=None`, `use_h1kb=False`):
              `M0_raw_seq_mask`, `M1_duplex_weighted_mask`, `M2_thermo_opening`,
-             `M3_pure_neural_rbp_evict` (ZERO legacy 120-nt cap!), `M3b_plus_masked_h1kb`
-         - Pure cis models (`Phase 1 f_cis`, `APARENT2 [80:110]`, `APARENT2 [77:127]`, `PolyaStrength`):
+             `M3_pure_neural_rbp_evict` (ZERO legacy 120-nt cap, ZERO `h_1kb` noise!)
+         - Pure cis models (`ImmunoASO Cis-Only`, `APARENT2 [80:110]`, `APARENT2 [77:127]`, `PolyaStrength`):
              `*_seq_mask` (`theta_seq_only`) & `*_thermo` (`theta_thermo`)
       2. 100% symmetric `+sym_ds_refold` comparison adding the EXACT SAME per-PAS
          `delta_s_refold_per_pas` to ASO logits of EVERY model identically!
@@ -396,6 +400,11 @@ def evaluate_aso_on_locus(
     assert 1 <= K <= 16 and 0 <= target_pas_idx < K
     if mask_mode not in ("mc16", "unif025", "zero"):
         raise ValueError(f"Unsupported mask_mode: {mask_mode}")
+    if unified_model is None and fcis_model is None:
+        raise ValueError("evaluate_aso_on_locus requires `unified_model` and/or `fcis_model`")
+    need_h1k = (p2_model is not None) or (p3_model is not None)
+    if need_h1k and fcis_model is None:
+        raise ValueError("Legacy `p2_model`/`p3_model` require `fcis_model`")
 
     # Exact genomic relative distance WUI weights
     if K == 1:
@@ -511,40 +520,53 @@ def evaluate_aso_on_locus(
     x205_wt = torch.from_numpy(oh205_wt_np).to(device)
     x1024_wt = torch.from_numpy(oh1024_wt_np).to(device).permute(0, 2, 1).contiguous()
 
-    # 3. Frozen Backbone Forward: CisEncoderV2 & RBPFoundationEncoder1024 + On-Manifold bio
-    def _run_fcis(x205):
+    # 3. Backbone Forward: Unified cis_encoder (and/or legacy CisEncoderV2) + RBPFoundationEncoder1024 + On-Manifold bio
+    def _run_fcis_legacy(x205):
         oc = fcis_model.forward(x205, lib_ids=None)
         fc = oc["f_cis"].float()
         pb = oc["cut_probs_206"].float()[:, 77:127].sum(dim=-1).clamp(1e-7, 1.0 - 1e-7)
         fcb = torch.log(pb / (1.0 - pb))
         return fc, fcb
 
-    fc_wt, fcb_wt = _run_fcis(x205_wt)
+    def _compute_cis_ladder(run_fn, x205_mc_in, aff205_in, x205_m0_in, x205_m1_in, x205_m2_in):
+        fc_w, fcb_w = run_fn(x205_wt)
+        if mask_mode == "mc16":
+            fc_o, fcb_o = fc_w.clone(), fcb_w.clone()
+            if x205_mc_in is not None:
+                fc_b, fcb_b = run_fn(x205_mc_in)
+                fc_b = fc_b.view(len(aff205_in), mc_samples).mean(dim=1)
+                fcb_b = fcb_b.view(len(aff205_in), mc_samples).mean(dim=1)
+                for j, k in enumerate(aff205_in):
+                    fc_o[k] = fc_b[j]
+                    fcb_o[k] = fcb_b[j]
+            fc_0 = (1.0 - theta_raw) * fc_w + theta_raw * fc_o
+            fcb_0 = (1.0 - theta_raw) * fcb_w + theta_raw * fcb_o
+            fc_1 = (1.0 - thermo.theta_seq_only) * fc_w + thermo.theta_seq_only * fc_o
+            fcb_1 = (1.0 - thermo.theta_seq_only) * fcb_w + thermo.theta_seq_only * fcb_o
+            fc_2 = (1.0 - thermo.theta_thermo) * fc_w + thermo.theta_thermo * fc_o
+            fcb_2 = (1.0 - thermo.theta_thermo) * fcb_w + thermo.theta_thermo * fcb_o
+        else:
+            fc_0, fcb_0 = run_fn(x205_m0_in)
+            fc_1, fcb_1 = run_fn(x205_m1_in)
+            fc_2, fcb_2 = run_fn(x205_m2_in)
+        return (fc_w, fcb_w, fc_0, fcb_0, fc_1, fcb_1, fc_2, fcb_2)
+
     emb_wt, rloc_wt, rwid_wt = rbp_model.extract_embedding(x1024_wt)
-    h1k_wt = emb_wt[:, :1280].float()
+    h1k_wt = emb_wt[:, :1280].float() if need_h1k else None
     rloc_wt, rwid_wt = rloc_wt.float(), rwid_wt.float()
+
+    x205_mc = None
+    aff205: list[int] = []
+    x205_m0 = x205_m1 = x205_m2 = None
 
     if mask_mode == "mc16":
         aff205, x205_mc, _ = _mc_random_batches(oh205_wt_np, spans205, seed_offset=205)
-        fc_occ, fcb_occ = fc_wt.clone(), fcb_wt.clone()
-        if x205_mc is not None:
-            fc_b, fcb_b = _run_fcis(x205_mc)
-            fc_b = fc_b.view(len(aff205), mc_samples).mean(dim=1)
-            fcb_b = fcb_b.view(len(aff205), mc_samples).mean(dim=1)
-            for j, k in enumerate(aff205):
-                fc_occ[k] = fc_b[j]
-                fcb_occ[k] = fcb_b[j]
-        fc_m0 = (1.0 - theta_raw) * fc_wt + theta_raw * fc_occ
-        fcb_m0 = (1.0 - theta_raw) * fcb_wt + theta_raw * fcb_occ
-        fc_m1 = (1.0 - thermo.theta_seq_only) * fc_wt + thermo.theta_seq_only * fc_occ
-        fcb_m1 = (1.0 - thermo.theta_seq_only) * fcb_wt + thermo.theta_seq_only * fcb_occ
-        fc_m2 = (1.0 - thermo.theta_thermo) * fc_wt + thermo.theta_thermo * fc_occ
-        fcb_m2 = (1.0 - thermo.theta_thermo) * fcb_wt + thermo.theta_thermo * fcb_occ
 
         aff1024, x1024_mc, mc_seqs1024 = _mc_random_batches(
             oh1024_wt_np, spans1024, seed_offset=1024, base_seqs=seqs1024
         )
-        h1k_occ, rloc_occ, rwid_occ = h1k_wt.clone(), rloc_wt.clone(), rwid_wt.clone()
+        h1k_occ = h1k_wt.clone() if need_h1k and h1k_wt is not None else None
+        rloc_occ, rwid_occ = rloc_wt.clone(), rwid_wt.clone()
         bio_occ_np = bio_wt_np.copy()
         if x1024_mc is not None:
             # On-manifold MC16 bio features using EXACT same random A/C/G/T draws (ZERO OOD 'N'-filling!)
@@ -557,14 +579,17 @@ def evaluate_aso_on_locus(
             embs_l, rl_l, rw_l = [], [], []
             for ci in range(0, x1024_mc_nlc.size(0), 32):
                 e_, rl_, rw_ = rbp_model.extract_embedding(x1024_mc_nlc[ci : ci + 32])
-                embs_l.append(e_[:, :1280].float())
+                if need_h1k:
+                    embs_l.append(e_[:, :1280].float())
                 rl_l.append(rl_.float())
                 rw_l.append(rw_.float())
-            h_b = torch.cat(embs_l, dim=0).view(len(aff1024), mc_samples, -1).mean(dim=1)
+            if need_h1k and h1k_occ is not None:
+                h_b = torch.cat(embs_l, dim=0).view(len(aff1024), mc_samples, -1).mean(dim=1)
+                for j, k in enumerate(aff1024):
+                    h1k_occ[k] = h_b[j]
             rl_b = torch.cat(rl_l, dim=0).view(len(aff1024), mc_samples, -1).mean(dim=1)
             rw_b = torch.cat(rw_l, dim=0).view(len(aff1024), mc_samples, -1).mean(dim=1)
             for j, k in enumerate(aff1024):
-                h1k_occ[k] = h_b[j]
                 rloc_occ[k] = rl_b[j]
                 rwid_occ[k] = rw_b[j]
 
@@ -572,7 +597,7 @@ def evaluate_aso_on_locus(
         bio_m1_np = ((1.0 - thermo.theta_seq_only) * bio_wt_np + thermo.theta_seq_only * bio_occ_np).astype(np.float32)
         bio_m2_np = ((1.0 - thermo.theta_thermo) * bio_wt_np + thermo.theta_thermo * bio_occ_np).astype(np.float32)
 
-        h1k_m2 = (1.0 - thermo.theta_thermo) * h1k_wt + thermo.theta_thermo * h1k_occ
+        h1k_m2 = ((1.0 - thermo.theta_thermo) * h1k_wt + thermo.theta_thermo * h1k_occ) if (need_h1k and h1k_wt is not None and h1k_occ is not None) else None
         rloc_m2_raw = (1.0 - thermo.theta_thermo) * rloc_wt + thermo.theta_thermo * rloc_occ
         rwid_m2_raw = (1.0 - thermo.theta_thermo) * rwid_wt + thermo.theta_thermo * rwid_occ
     else:
@@ -608,12 +633,20 @@ def evaluate_aso_on_locus(
         x205_m1 = _build_masked_oh(seqs205, spans205, thermo.theta_seq_only)
         x205_m2 = _build_masked_oh(seqs205, spans205, thermo.theta_thermo)
         x1024_m2 = _build_masked_oh(seqs1024, spans1024, thermo.theta_thermo).permute(0, 2, 1).contiguous()
-        fc_m0, fcb_m0 = _run_fcis(x205_m0)
-        fc_m1, fcb_m1 = _run_fcis(x205_m1)
-        fc_m2, fcb_m2 = _run_fcis(x205_m2)
         emb_m2, rloc_m2_raw, rwid_m2_raw = rbp_model.extract_embedding(x1024_m2)
-        h1k_m2 = emb_m2[:, :1280].float()
+        h1k_m2 = emb_m2[:, :1280].float() if need_h1k else None
         rloc_m2_raw, rwid_m2_raw = rloc_m2_raw.float(), rwid_m2_raw.float()
+
+    unified_cis_ladder = (
+        _compute_cis_ladder(unified_model.encode_cis_205, x205_mc, aff205, x205_m0, x205_m1, x205_m2)
+        if unified_model is not None
+        else None
+    )
+    legacy_cis_ladder = (
+        _compute_cis_ladder(_run_fcis_legacy, x205_mc, aff205, x205_m0, x205_m1, x205_m2)
+        if fcis_model is not None
+        else None
+    )
 
     # Pure neural MC16 RBP occlusion (LEGACY 120-nt blanket hard cap PERMANENTLY REMOVED!)
     rloc_evict = rloc_m2_raw
@@ -627,7 +660,7 @@ def evaluate_aso_on_locus(
             if evict_drop[ri] > 1e-4:
                 top_evicted.append((rbp_names[int(ri)], round(float(evict_drop[ri]), 4)))
 
-    # 4. Helper to score CausalAPA-v2 Phase 2 or Phase 3 (pure neural + symmetric +ds_refold)
+    # 4. Helper to score ImmunoASOUnified (`h_1kb=None`) or legacy Phase 2/3 (pure neural + symmetric +ds_refold)
     def _pad16(t: torch.Tensor) -> torch.Tensor:
         pad_k = 16 - K
         if pad_k == 0:
@@ -644,15 +677,19 @@ def evaluate_aso_on_locus(
     ds_refold_np = np.asarray(thermo.delta_s_refold_per_pas, dtype=np.float64)
     ds_refold16 = _pad16(torch.tensor(thermo.delta_s_refold_per_pas, dtype=torch.float32, device=device))
 
-    def _eval_causal_model(m, a_st, gl_st) -> dict[str, dict[str, float]]:
+    def _eval_causal_model(m, cis_ladder, a_st, gl_st, include_h1kb: bool) -> dict[str, dict[str, float]]:
+        fc_w, fcb_w, fc_0, fcb_0, fc_1, fcb_1, fc_2, fcb_2 = cis_ladder
+        use_h1k = bool(include_h1kb and getattr(m, "use_h1kb", True))
+
         def _run_one(fc, fcb, bio_np: np.ndarray, h1k, rloc, rwid, add_refold: bool):
             bio_t = _pad16(torch.from_numpy(bio_np).to(device))
+            h1k_arg = _pad16(h1k) if (use_h1k and h1k is not None) else None
             base = m.compute_locus_base_terms(
                 _pad16(fc),
                 _pad16(fcb),
                 geo16,
                 bio_t,
-                _pad16(h1k),
+                h1k_arg,
                 _pad16(rloc),
                 _pad16(rwid),
                 coords16,
@@ -672,23 +709,24 @@ def evaluate_aso_on_locus(
                 p_s = _sigmoid_clamped(float(logits[0]))
                 probs = np.array([1.0], dtype=np.float64)
                 wui = float(wui_w[0])
-                # Note: for K=1 softmax prob is identically 1.0, WUI is 1.0; strength drop is logits_wt - logits_aso
                 _ = p_s
             return logits, probs, wui
 
-        l_wt, p_wt, w_wt = _run_one(fc_wt, fcb_wt, bio_wt_np, h1k_wt, rloc_wt, rwid_wt, add_refold=False)
-        modes = {
+        h1k_base = h1k_wt if use_h1k else None
+        l_wt, p_wt, w_wt = _run_one(fc_w, fcb_w, bio_wt_np, h1k_base, rloc_wt, rwid_wt, add_refold=False)
+        modes: dict[str, tuple[np.ndarray, np.ndarray, float]] = {
             # Primary pure-neural ablation ladder (ZERO external unlearned ds_refold!)
-            "M0_raw_seq_mask": _run_one(fc_m0, fcb_m0, bio_m0_np, h1k_wt, rloc_wt, rwid_wt, add_refold=False),
-            "M1_duplex_weighted_mask": _run_one(fc_m1, fcb_m1, bio_m1_np, h1k_wt, rloc_wt, rwid_wt, add_refold=False),
-            "M2_thermo_opening": _run_one(fc_m2, fcb_m2, bio_m2_np, h1k_wt, rloc_wt, rwid_wt, add_refold=False),
-            "M3_pure_neural_rbp_evict": _run_one(fc_m2, fcb_m2, bio_m2_np, h1k_wt, rloc_evict, rwid_evict, add_refold=False),
-            "M3b_plus_masked_h1kb": _run_one(fc_m2, fcb_m2, bio_m2_np, h1k_m2, rloc_evict, rwid_evict, add_refold=False),
+            "M0_raw_seq_mask": _run_one(fc_0, fcb_0, bio_m0_np, h1k_base, rloc_wt, rwid_wt, add_refold=False),
+            "M1_duplex_weighted_mask": _run_one(fc_1, fcb_1, bio_m1_np, h1k_base, rloc_wt, rwid_wt, add_refold=False),
+            "M2_thermo_opening": _run_one(fc_2, fcb_2, bio_m2_np, h1k_base, rloc_wt, rwid_wt, add_refold=False),
+            "M3_pure_neural_rbp_evict": _run_one(fc_2, fcb_2, bio_m2_np, h1k_base, rloc_evict, rwid_evict, add_refold=False),
             # Parallel 100% symmetric +ds_refold comparison (identical per-PAS shift given to ALL models!)
-            "M2_thermo_opening_plus_sym_ds_refold": _run_one(fc_m2, fcb_m2, bio_m2_np, h1k_wt, rloc_wt, rwid_wt, add_refold=True),
-            "M3_pure_neural_rbp_evict_plus_sym_ds_refold": _run_one(fc_m2, fcb_m2, bio_m2_np, h1k_wt, rloc_evict, rwid_evict, add_refold=True),
-            "M3b_plus_masked_h1kb_plus_sym_ds_refold": _run_one(fc_m2, fcb_m2, bio_m2_np, h1k_m2, rloc_evict, rwid_evict, add_refold=True),
+            "M2_thermo_opening_plus_sym_ds_refold": _run_one(fc_2, fcb_2, bio_m2_np, h1k_base, rloc_wt, rwid_wt, add_refold=True),
+            "M3_pure_neural_rbp_evict_plus_sym_ds_refold": _run_one(fc_2, fcb_2, bio_m2_np, h1k_base, rloc_evict, rwid_evict, add_refold=True),
         }
+        if use_h1k and h1k_m2 is not None:
+            modes["M3b_plus_masked_h1kb"] = _run_one(fc_2, fcb_2, bio_m2_np, h1k_m2, rloc_evict, rwid_evict, add_refold=False)
+            modes["M3b_plus_masked_h1kb_plus_sym_ds_refold"] = _run_one(fc_2, fcb_2, bio_m2_np, h1k_m2, rloc_evict, rwid_evict, add_refold=True)
         res = {}
         for mname, (l_a, p_a, w_a) in modes.items():
             res[mname] = {
@@ -702,7 +740,7 @@ def evaluate_aso_on_locus(
             }
         return res
 
-    # 5. Pure cis baselines (Phase 1 f_cis, ExactAPARENT2, ExactPolyaStrength):
+    # 5. Pure cis baselines (ImmunoASO Cis-Only, legacy Phase 1 f_cis, ExactAPARENT2, ExactPolyaStrength):
     #    BOTH pure-neural (no ds_refold) AND 100% symmetric (+ds_refold)!
     def _score_cis_vector(s_wt_np: np.ndarray, s_aso_np: np.ndarray) -> dict[str, float]:
         s_wt64 = np.asarray(s_wt_np, dtype=np.float64)
@@ -728,17 +766,35 @@ def evaluate_aso_on_locus(
             "delta_wui": round(w_a - w_wt, 4),
         }
 
-    fc_wt_np = fc_wt.cpu().numpy().astype(np.float64)
-    fc_m1_np = fc_m1.cpu().numpy().astype(np.float64)
-    fc_m2_np = fc_m2.cpu().numpy().astype(np.float64)
+    out_models: dict[str, Any] = {}
+    if unified_model is not None and unified_cis_ladder is not None:
+        u_fc_wt_np = unified_cis_ladder[0].cpu().numpy().astype(np.float64)
+        u_fc_m1_np = unified_cis_ladder[4].cpu().numpy().astype(np.float64)
+        u_fc_m2_np = unified_cis_ladder[6].cpu().numpy().astype(np.float64)
+        out_models["immunoaso_cis_only_seq_mask"] = _score_cis_vector(u_fc_wt_np, u_fc_m1_np)
+        out_models["immunoaso_cis_only_thermo"] = _score_cis_vector(u_fc_wt_np, u_fc_m2_np)
+        out_models["immunoaso_cis_only_thermo_plus_sym_ds_refold"] = _score_cis_vector(
+            u_fc_wt_np, u_fc_m2_np + ds_refold_np
+        )
+        out_models["immunoaso_unified"] = _eval_causal_model(
+            unified_model, unified_cis_ladder, state_a_unified, state_gl_unified, include_h1kb=False
+        )
 
-    out_models: dict[str, Any] = {
-        "phase1_fcis_seq_mask": _score_cis_vector(fc_wt_np, fc_m1_np),
-        "phase1_fcis_thermo": _score_cis_vector(fc_wt_np, fc_m2_np),
-        "phase1_fcis_thermo_plus_sym_ds_refold": _score_cis_vector(fc_wt_np, fc_m2_np + ds_refold_np),
-        "phase2_causal_apa_v2": _eval_causal_model(p2_model, state_a_p2, state_gl_p2),
-        "phase3_causal_apa_v2": _eval_causal_model(p3_model, state_a_p3, state_gl_p3),
-    }
+    if fcis_model is not None and legacy_cis_ladder is not None:
+        fc_wt_np = legacy_cis_ladder[0].cpu().numpy().astype(np.float64)
+        fc_m1_np = legacy_cis_ladder[4].cpu().numpy().astype(np.float64)
+        fc_m2_np = legacy_cis_ladder[6].cpu().numpy().astype(np.float64)
+        out_models["phase1_fcis_seq_mask"] = _score_cis_vector(fc_wt_np, fc_m1_np)
+        out_models["phase1_fcis_thermo"] = _score_cis_vector(fc_wt_np, fc_m2_np)
+        out_models["phase1_fcis_thermo_plus_sym_ds_refold"] = _score_cis_vector(fc_wt_np, fc_m2_np + ds_refold_np)
+        if p2_model is not None:
+            out_models["phase2_causal_apa_v2"] = _eval_causal_model(
+                p2_model, legacy_cis_ladder, state_a_p2, state_gl_p2, include_h1kb=True
+            )
+        if p3_model is not None:
+            out_models["phase3_causal_apa_v2"] = _eval_causal_model(
+                p3_model, legacy_cis_ladder, state_a_p3, state_gl_p3, include_h1kb=True
+            )
 
     if ap2_model is not None:
         def _ap2_lo(l206, s_lo: int, s_hi: int):

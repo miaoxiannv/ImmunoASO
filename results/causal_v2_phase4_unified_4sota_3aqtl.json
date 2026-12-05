@@ -1,15 +1,20 @@
 {
   "meta": {
-    "task": "Wave 3 Unified 100%-Paired 4-SOTA + CausalAPA-v2 (Phase 1/2/3) v2_clean 3'aQTL Benchmark",
+    "task": "ImmunoASO Unified 100%-Paired 4-External-SOTA v2_clean 3'aQTL Benchmark",
+    "model_class": "ImmunoASOUnified",
+    "checkpoint": "checkpoints/causal_v2/immunoaso_unified_best_ema.pt",
+    "n_parameters": 1333651,
+    "use_h1kb": false,
+    "geo_uses_rbp": true,
     "device": "cuda",
-    "eval_dtype": "strict_float32_forward_with_float64_softmax",
+    "eval_dtype": "strict_float32_tf32_off_with_float64_softmax",
     "post_hoc_sign_flipping": false,
     "borzoi_pairing": "100% paired across all 373/373 v2_clean lead loci (88/88 LCL, 227/227 CD4+ T, 58/58 Naive B); primary Borzoi keys use official calico/borzoi unclip=False + --rc.",
-    "training_overlap_protocol": "Stratified strictly by TRUE chromosome (chr1-17 vs unseen chr18-22 vs chr18-19 vs blind chr20-22) AND ENSG-level Phase 2/3 training membership (never misclassifying chr1-17 genes as unseen).",
+    "training_overlap_protocol": "Stratified strictly by TRUE chromosome (chr1-17 vs unseen chr18-22 vs chr18-19 vs blind chr20-22) AND ENSG-level training membership (never misclassifying chr1-17 genes as unseen).",
     "tandem_vs_ale_protocol": "Stratified by is_strict_tandem_3utr (strict_tandem_3utr vs potential_ALE) across all 3 cohorts and all models.",
     "binom_p_note": "One-sided exact binomial test (H1: directional accuracy > 0.50).",
-    "mcnemar_note": "Exact two-sided binomial test on discordant pairs; both unadjusted `mcnemar_p` and within-cohort Benjamini-Hochberg FDR-adjusted `mcnemar_fdr_bh` reported.",
-    "elapsed_s": 7.6
+    "mcnemar_note": "Exact two-sided binomial test on discordant pairs for primary `immunoaso` vs each external SOTA; both unadjusted `mcnemar_p` and within-cohort Benjamini-Hochberg FDR-adjusted `mcnemar_fdr_bh` reported.",
+    "elapsed_s": 7.5
   },
   "cohorts": {
     "lcl_lead": {
@@ -17,70 +22,18 @@
       "n_borzoi_paired": 88,
       "mode": "tx_pas",
       "metrics_full": {
-        "phase1_fcis": {
+        "immunoaso": {
           "n": 88,
-          "acc": 0.6932,
-          "hits": 61,
-          "binom_p": 0.0001870110074724608,
-          "rho": 0.495,
-          "spearman_p": 9.450033066375337e-07,
-          "n_zero_preds": 0,
-          "topq_n": 22,
-          "topq_hits": 19,
-          "topq_acc": 0.8636,
-          "topq_rho": 0.5471
-        },
-        "phase2_full": {
-          "n": 88,
-          "acc": 0.75,
-          "hits": 66,
-          "binom_p": 1.4396953747683621e-06,
-          "rho": 0.4937,
-          "spearman_p": 1.0214566235236677e-06,
+          "acc": 0.7841,
+          "hits": 69,
+          "binom_p": 3.9183123156734e-08,
+          "rho": 0.5621,
+          "spearman_p": 1.203755699718437e-08,
           "n_zero_preds": 0,
           "topq_n": 22,
           "topq_hits": 18,
           "topq_acc": 0.8182,
-          "topq_rho": 0.6352
-        },
-        "phase3_term12": {
-          "n": 88,
-          "acc": 0.75,
-          "hits": 66,
-          "binom_p": 1.4396953747683621e-06,
-          "rho": 0.5298,
-          "spearman_p": 1.106524327209618e-07,
-          "n_zero_preds": 0,
-          "topq_n": 22,
-          "topq_hits": 18,
-          "topq_acc": 0.8182,
-          "topq_rho": 0.7165
-        },
-        "phase3_full": {
-          "n": 88,
-          "acc": 0.7386,
-          "hits": 65,
-          "binom_p": 4.25055380684516e-06,
-          "rho": 0.5001,
-          "spearman_p": 7.030656243779137e-07,
-          "n_zero_preds": 0,
-          "topq_n": 22,
-          "topq_hits": 18,
-          "topq_acc": 0.8182,
-          "topq_rho": 0.6386
-        },
-        "phase3_ref_h1kb": {
-          "n": 88,
-          "acc": 0.6932,
-          "hits": 61,
-          "binom_p": 0.0001870110074724608,
-          "rho": 0.5208,
-          "spearman_p": 1.9712959096220242e-07,
-          "n_zero_preds": 0,
-          "topq_n": 22,
-          "topq_hits": 18,
-          "topq_acc": 0.8182,
-          "topq_rho": 0.6273
+          "topq_rho": 0.5991
         },
         "aparent2_official_80_110": {
           "n": 88,
@@ -202,49 +155,13 @@
       },
       "training_overlap_full": {
         "chrom_chr1_17_train_region": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 66,
-            "hits": 49,
-            "acc": 0.7424,
-            "binom_p": 5.07385615839943e-05,
-            "rho": 0.5411,
-            "spearman_p": 2.7223087129552702e-06,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 66,
-            "hits": 51,
-            "acc": 0.7727,
-            "binom_p": 5.0480636755567535e-06,
-            "rho": 0.5534,
-            "spearman_p": 1.4438532012080646e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 66,
-            "hits": 51,
-            "acc": 0.7727,
-            "binom_p": 5.0480636755567535e-06,
-            "rho": 0.5504,
-            "spearman_p": 1.6903844265781455e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 66,
-            "hits": 50,
-            "acc": 0.7576,
-            "binom_p": 1.664117508516031e-05,
-            "rho": 0.5193,
-            "spearman_p": 7.891298318744415e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 66,
-            "hits": 47,
-            "acc": 0.7121,
-            "binom_p": 0.00037805353198069603,
-            "rho": 0.5292,
-            "spearman_p": 4.9074982600104076e-06,
+            "hits": 53,
+            "acc": 0.803,
+            "binom_p": 3.618587618708512e-07,
+            "rho": 0.5827,
+            "spearman_p": 2.8472112835712215e-07,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -330,49 +247,13 @@
           }
         },
         "chrom_chr18_22_unseen_all": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 22,
-            "hits": 12,
-            "acc": 0.5455,
-            "binom_p": 0.4159059524536133,
-            "rho": 0.2987,
-            "spearman_p": 0.17691319425141333,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 22,
-            "hits": 15,
-            "acc": 0.6818,
-            "binom_p": 0.06690025329589844,
-            "rho": 0.2185,
-            "spearman_p": 0.3285693596146497,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 22,
-            "hits": 15,
-            "acc": 0.6818,
-            "binom_p": 0.06690025329589844,
-            "rho": 0.406,
-            "spearman_p": 0.06082654541559631,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 22,
-            "hits": 15,
-            "acc": 0.6818,
-            "binom_p": 0.06690025329589844,
-            "rho": 0.3857,
-            "spearman_p": 0.07629273219603601,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 22,
-            "hits": 14,
-            "acc": 0.6364,
-            "binom_p": 0.14313936233520508,
-            "rho": 0.4805,
-            "spearman_p": 0.0235980142596325,
+            "hits": 16,
+            "acc": 0.7273,
+            "binom_p": 0.026239395141601562,
+            "rho": 0.4647,
+            "spearman_p": 0.029329953019594093,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -458,49 +339,13 @@
           }
         },
         "chrom_chr18_19_val": {
-          "phase1_fcis": {
-            "n": 12,
-            "hits": 6,
-            "acc": 0.5,
-            "binom_p": 0.61279296875,
-            "rho": 0.2797,
-            "spearman_p": 0.37856866966230307,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 12,
-            "hits": 9,
-            "acc": 0.75,
-            "binom_p": 0.072998046875,
-            "rho": 0.3287,
-            "spearman_p": 0.2969041156887641,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
+          "immunoaso": {
             "n": 12,
             "hits": 8,
             "acc": 0.6667,
             "binom_p": 0.19384765625,
-            "rho": 0.4755,
-            "spearman_p": 0.118175957013032,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 12,
-            "hits": 8,
-            "acc": 0.6667,
-            "binom_p": 0.19384765625,
-            "rho": 0.3636,
-            "spearman_p": 0.24526500073077723,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 12,
-            "hits": 8,
-            "acc": 0.6667,
-            "binom_p": 0.19384765625,
-            "rho": 0.7063,
-            "spearman_p": 0.010245193941127849,
+            "rho": 0.4266,
+            "spearman_p": 0.16669998762494498,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -586,49 +431,13 @@
           }
         },
         "chrom_chr20_22_blind_test": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 10,
-            "hits": 6,
-            "acc": 0.6,
-            "binom_p": 0.376953125,
-            "rho": 0.1152,
-            "spearman_p": 0.7514196523258485,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 10,
-            "hits": 6,
-            "acc": 0.6,
-            "binom_p": 0.376953125,
-            "rho": -0.1152,
-            "spearman_p": 0.7514196523258485,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 10,
-            "hits": 7,
-            "acc": 0.7,
-            "binom_p": 0.171875,
-            "rho": 0.1394,
-            "spearman_p": 0.7009318849100584,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 10,
-            "hits": 7,
-            "acc": 0.7,
-            "binom_p": 0.171875,
-            "rho": 0.2121,
-            "spearman_p": 0.5563057751029299,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 10,
-            "hits": 6,
-            "acc": 0.6,
-            "binom_p": 0.376953125,
-            "rho": 0.2242,
-            "spearman_p": 0.5334005612725947,
+            "hits": 8,
+            "acc": 0.8,
+            "binom_p": 0.0546875,
+            "rho": 0.297,
+            "spearman_p": 0.40470167127015705,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -714,49 +523,13 @@
           }
         },
         "ensg_in_p2_train": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 64,
-            "hits": 48,
-            "acc": 0.75,
-            "binom_p": 3.866538440643513e-05,
-            "rho": 0.5383,
-            "spearman_p": 4.472691172240572e-06,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 64,
-            "hits": 49,
-            "acc": 0.7656,
-            "binom_p": 1.2182286081466635e-05,
-            "rho": 0.536,
-            "spearman_p": 4.997979443217223e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 64,
-            "hits": 50,
-            "acc": 0.7812,
-            "binom_p": 3.5347437712728393e-06,
-            "rho": 0.5366,
-            "spearman_p": 4.856124182187176e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 64,
-            "hits": 48,
-            "acc": 0.75,
-            "binom_p": 3.866538440643513e-05,
-            "rho": 0.5012,
-            "spearman_p": 2.4562807566479596e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 64,
-            "hits": 45,
-            "acc": 0.7031,
-            "binom_p": 0.0007813946724140139,
-            "rho": 0.5094,
-            "spearman_p": 1.7146690737627775e-05,
+            "hits": 51,
+            "acc": 0.7969,
+            "binom_p": 9.404810782147007e-07,
+            "rho": 0.5655,
+            "spearman_p": 1.1236049405175634e-06,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -842,43 +615,7 @@
           }
         },
         "ensg_not_in_p2_train_chr1_17": {
-          "phase1_fcis": {
-            "n": 2,
-            "hits": 1,
-            "acc": 0.5,
-            "binom_p": 0.75,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 2,
-            "hits": 2,
-            "acc": 1.0,
-            "binom_p": 0.25,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 2,
-            "hits": 1,
-            "acc": 0.5,
-            "binom_p": 0.75,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 2,
-            "hits": 2,
-            "acc": 1.0,
-            "binom_p": 0.25,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
+          "immunoaso": {
             "n": 2,
             "hits": 2,
             "acc": 1.0,
@@ -970,49 +707,13 @@
           }
         },
         "ensg_not_in_p2_train_chr18_22": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 22,
-            "hits": 12,
-            "acc": 0.5455,
-            "binom_p": 0.4159059524536133,
-            "rho": 0.2987,
-            "spearman_p": 0.17691319425141333,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 22,
-            "hits": 15,
-            "acc": 0.6818,
-            "binom_p": 0.06690025329589844,
-            "rho": 0.2185,
-            "spearman_p": 0.3285693596146497,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 22,
-            "hits": 15,
-            "acc": 0.6818,
-            "binom_p": 0.06690025329589844,
-            "rho": 0.406,
-            "spearman_p": 0.06082654541559631,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 22,
-            "hits": 15,
-            "acc": 0.6818,
-            "binom_p": 0.06690025329589844,
-            "rho": 0.3857,
-            "spearman_p": 0.07629273219603601,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 22,
-            "hits": 14,
-            "acc": 0.6364,
-            "binom_p": 0.14313936233520508,
-            "rho": 0.4805,
-            "spearman_p": 0.0235980142596325,
+            "hits": 16,
+            "acc": 0.7273,
+            "binom_p": 0.026239395141601562,
+            "rho": 0.4647,
+            "spearman_p": 0.029329953019594093,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -1098,49 +799,13 @@
           }
         },
         "exact_locus_in_p2_train_ref": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 63,
-            "hits": 47,
-            "acc": 0.746,
-            "binom_p": 5.852770815016152e-05,
-            "rho": 0.541,
-            "spearman_p": 4.691695548500814e-06,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 63,
-            "hits": 48,
-            "acc": 0.7619,
-            "binom_p": 1.8803060662708763e-05,
-            "rho": 0.524,
-            "spearman_p": 1.048299413562051e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 63,
-            "hits": 49,
-            "acc": 0.7778,
-            "binom_p": 5.561511500224511e-06,
-            "rho": 0.5271,
-            "spearman_p": 9.081212191554153e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 63,
-            "hits": 47,
-            "acc": 0.746,
-            "binom_p": 5.852770815016152e-05,
-            "rho": 0.489,
-            "spearman_p": 4.7691396824046395e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 63,
-            "hits": 45,
-            "acc": 0.7143,
-            "binom_p": 0.00044902358933401074,
-            "rho": 0.5132,
-            "spearman_p": 1.700873962875715e-05,
+            "hits": 51,
+            "acc": 0.8095,
+            "binom_p": 3.7298611410823296e-07,
+            "rho": 0.584,
+            "spearman_p": 5.051030426926211e-07,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -1228,49 +893,13 @@
       },
       "tandem_vs_ale_full": {
         "strict_tandem_3utr": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 53,
-            "hits": 36,
-            "acc": 0.6792,
-            "binom_p": 0.006330167901207107,
-            "rho": 0.4757,
-            "spearman_p": 0.0003179725166838605,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 53,
-            "hits": 38,
-            "acc": 0.717,
-            "binom_p": 0.0010950934419460268,
-            "rho": 0.5345,
-            "spearman_p": 3.7448999403904995e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 53,
-            "hits": 41,
-            "acc": 0.7736,
-            "binom_p": 4.0856674996314624e-05,
-            "rho": 0.5944,
-            "spearman_p": 2.6935763150352832e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 53,
-            "hits": 41,
-            "acc": 0.7736,
-            "binom_p": 4.0856674996314624e-05,
-            "rho": 0.5541,
-            "spearman_p": 1.6738959195874253e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 53,
-            "hits": 35,
-            "acc": 0.6604,
-            "binom_p": 0.013504158826861179,
-            "rho": 0.5173,
-            "spearman_p": 7.310635322982446e-05,
+            "hits": 42,
+            "acc": 0.7925,
+            "binom_p": 1.1237797011620643e-05,
+            "rho": 0.581,
+            "spearman_p": 5.0758365556018545e-06,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -1356,49 +985,13 @@
           }
         },
         "potential_ALE": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 35,
-            "hits": 25,
-            "acc": 0.7143,
-            "binom_p": 0.008336923900060357,
-            "rho": 0.4978,
-            "spearman_p": 0.0023454704225946295,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 35,
-            "hits": 28,
-            "acc": 0.8,
-            "binom_p": 0.0002541302237659693,
-            "rho": 0.4367,
-            "spearman_p": 0.008719977188463892,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 35,
-            "hits": 25,
-            "acc": 0.7143,
-            "binom_p": 0.008336923900060357,
-            "rho": 0.4838,
-            "spearman_p": 0.0032378453336590982,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 35,
-            "hits": 24,
-            "acc": 0.6857,
-            "binom_p": 0.020479795755818493,
-            "rho": 0.4227,
-            "spearman_p": 0.01141719464486828,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 35,
-            "hits": 26,
-            "acc": 0.7429,
-            "binom_p": 0.0029940602835267787,
-            "rho": 0.5056,
-            "spearman_p": 0.001946332256999395,
+            "hits": 27,
+            "acc": 0.7714,
+            "binom_p": 0.0009391127387061716,
+            "rho": 0.5325,
+            "spearman_p": 0.00099176768582584,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -1485,35 +1078,11 @@
         }
       },
       "zones_full": {
-        "phase1_fcis": {
+        "immunoaso": {
           "core_n": 70,
-          "core_acc": 0.7429,
+          "core_acc": 0.8,
           "far_n": 18,
-          "far_acc": 0.5
-        },
-        "phase2_full": {
-          "core_n": 70,
-          "core_acc": 0.7714,
-          "far_n": 18,
-          "far_acc": 0.6667
-        },
-        "phase3_term12": {
-          "core_n": 70,
-          "core_acc": 0.7286,
-          "far_n": 18,
-          "far_acc": 0.8333
-        },
-        "phase3_full": {
-          "core_n": 70,
-          "core_acc": 0.7286,
-          "far_n": 18,
-          "far_acc": 0.7778
-        },
-        "phase3_ref_h1kb": {
-          "core_n": 70,
-          "core_acc": 0.7143,
-          "far_n": 18,
-          "far_acc": 0.6111
+          "far_acc": 0.7222
         },
         "aparent2_official_80_110": {
           "core_n": 70,
@@ -1571,110 +1140,332 @@
         }
       },
       "mcnemar_full": {
-        "p3_full_vs_phase1_fcis": {
+        "immunoaso_vs_aparent2_official_80_110": {
           "a_only_wins": 12,
-          "b_only_wins": 8,
+          "b_only_wins": 7,
+          "n_discordant": 19,
+          "mcnemar_p": 0.359283447265625,
+          "mcnemar_fdr_bh": 0.632790564093739
+        },
+        "immunoaso_vs_aparent2_wide_77_127": {
+          "a_only_wins": 10,
+          "b_only_wins": 5,
+          "n_discordant": 15,
+          "mcnemar_p": 0.30175781249999994,
+          "mcnemar_fdr_bh": 0.632790564093739
+        },
+        "immunoaso_vs_polyastrength_cal_T20": {
+          "a_only_wins": 11,
+          "b_only_wins": 9,
           "n_discordant": 20,
-          "mcnemar_p": 0.5034446716308594,
-          "mcnemar_fdr_bh": 1.0
+          "mcnemar_p": 0.8238029479980469,
+          "mcnemar_fdr_bh": 0.8238029479980469
         },
-        "p3_full_vs_phase2_full": {
-          "a_only_wins": 5,
-          "b_only_wins": 6,
-          "n_discordant": 11,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_aparent2_official_80_110": {
-          "a_only_wins": 12,
-          "b_only_wins": 11,
-          "n_discordant": 23,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_aparent2_wide_77_127": {
+        "immunoaso_vs_polyastrength_raw_T10": {
           "a_only_wins": 11,
-          "b_only_wins": 10,
-          "n_discordant": 21,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
+          "b_only_wins": 9,
+          "n_discordant": 20,
+          "mcnemar_p": 0.8238029479980469,
+          "mcnemar_fdr_bh": 0.8238029479980469
         },
-        "p3_full_vs_polyastrength_cal_T20": {
-          "a_only_wins": 11,
-          "b_only_wins": 13,
-          "n_discordant": 24,
-          "mcnemar_p": 0.8388197422027588,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_polyastrength_raw_T10": {
-          "a_only_wins": 11,
-          "b_only_wins": 13,
-          "n_discordant": 24,
-          "mcnemar_p": 0.8388197422027588,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_borzoi_524kb_immune_rna": {
-          "a_only_wins": 15,
-          "b_only_wins": 14,
+        "immunoaso_vs_borzoi_524kb_immune_rna": {
+          "a_only_wins": 17,
+          "b_only_wins": 12,
           "n_discordant": 29,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
+          "mcnemar_p": 0.45825831964612007,
+          "mcnemar_fdr_bh": 0.6415616475045681
         },
-        "p3_full_vs_borzoi_524kb_all_rna": {
-          "a_only_wins": 16,
-          "b_only_wins": 14,
+        "immunoaso_vs_borzoi_524kb_all_rna": {
+          "a_only_wins": 18,
+          "b_only_wins": 12,
           "n_discordant": 30,
-          "mcnemar_p": 0.8555355519056321,
-          "mcnemar_fdr_bh": 1.0
+          "mcnemar_p": 0.36159460805356514,
+          "mcnemar_fdr_bh": 0.632790564093739
         },
-        "p3_full_vs_borzoi_524kb_immune_pertrack_log": {
-          "a_only_wins": 16,
-          "b_only_wins": 14,
+        "immunoaso_vs_borzoi_524kb_immune_pertrack_log": {
+          "a_only_wins": 18,
+          "b_only_wins": 12,
           "n_discordant": 30,
-          "mcnemar_p": 0.8555355519056321,
-          "mcnemar_fdr_bh": 1.0
+          "mcnemar_p": 0.36159460805356514,
+          "mcnemar_fdr_bh": 0.632790564093739
+        }
+      },
+      "ablations": {
+        "metrics_full": {
+          "immunoaso_cis_only": {
+            "n": 88,
+            "acc": 0.7386,
+            "hits": 65,
+            "binom_p": 4.25055380684516e-06,
+            "rho": 0.5605,
+            "spearman_p": 1.3547487584187862e-08,
+            "n_zero_preds": 0,
+            "topq_n": 22,
+            "topq_hits": 19,
+            "topq_acc": 0.8636,
+            "topq_rho": 0.6364
+          },
+          "immunoaso_term12": {
+            "n": 88,
+            "acc": 0.7727,
+            "hits": 68,
+            "binom_p": 1.385132828504049e-07,
+            "rho": 0.5739,
+            "spearman_p": 5.0737402976753615e-09,
+            "n_zero_preds": 0,
+            "topq_n": 22,
+            "topq_hits": 19,
+            "topq_acc": 0.8636,
+            "topq_rho": 0.6036
+          }
         },
-        "p3_t12_vs_aparent2": {
-          "a_only_wins": 12,
-          "b_only_wins": 10,
-          "n_discordant": 22,
-          "mcnemar_p": 0.8318119049072266,
-          "mcnemar_fdr_bh": 1.0
+        "training_overlap_full": {
+          "chrom_chr1_17_train_region": {
+            "immunoaso_cis_only": {
+              "n": 66,
+              "hits": 52,
+              "acc": 0.7879,
+              "binom_p": 1.4110091156811278e-06,
+              "rho": 0.6031,
+              "spearman_p": 8.348418191140043e-08,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 66,
+              "hits": 52,
+              "acc": 0.7879,
+              "binom_p": 1.4110091156811278e-06,
+              "rho": 0.5893,
+              "spearman_p": 1.9331639673278495e-07,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr18_22_unseen_all": {
+            "immunoaso_cis_only": {
+              "n": 22,
+              "hits": 13,
+              "acc": 0.5909,
+              "binom_p": 0.2617335319519043,
+              "rho": 0.4128,
+              "spearman_p": 0.05624424552757312,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 22,
+              "hits": 16,
+              "acc": 0.7273,
+              "binom_p": 0.026239395141601562,
+              "rho": 0.4749,
+              "spearman_p": 0.025531919822233972,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr18_19_val": {
+            "immunoaso_cis_only": {
+              "n": 12,
+              "hits": 6,
+              "acc": 0.5,
+              "binom_p": 0.61279296875,
+              "rho": 0.3497,
+              "spearman_p": 0.26523878689278996,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 12,
+              "hits": 8,
+              "acc": 0.6667,
+              "binom_p": 0.19384765625,
+              "rho": 0.4685,
+              "spearman_p": 0.12445479118883407,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr20_22_blind_test": {
+            "immunoaso_cis_only": {
+              "n": 10,
+              "hits": 7,
+              "acc": 0.7,
+              "binom_p": 0.171875,
+              "rho": 0.3091,
+              "spearman_p": 0.38484123026128353,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 10,
+              "hits": 8,
+              "acc": 0.8,
+              "binom_p": 0.0546875,
+              "rho": 0.297,
+              "spearman_p": 0.40470167127015705,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_in_p2_train": {
+            "immunoaso_cis_only": {
+              "n": 64,
+              "hits": 50,
+              "acc": 0.7812,
+              "binom_p": 3.5347437712728393e-06,
+              "rho": 0.5877,
+              "spearman_p": 3.3009740735403197e-07,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 64,
+              "hits": 50,
+              "acc": 0.7812,
+              "binom_p": 3.5347437712728393e-06,
+              "rho": 0.5719,
+              "spearman_p": 7.962566850722805e-07,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_not_in_p2_train_chr1_17": {
+            "immunoaso_cis_only": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0,
+              "binom_p": 0.25,
+              "rho": 0.0,
+              "spearman_p": 1.0,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0,
+              "binom_p": 0.25,
+              "rho": 0.0,
+              "spearman_p": 1.0,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_not_in_p2_train_chr18_22": {
+            "immunoaso_cis_only": {
+              "n": 22,
+              "hits": 13,
+              "acc": 0.5909,
+              "binom_p": 0.2617335319519043,
+              "rho": 0.4128,
+              "spearman_p": 0.05624424552757312,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 22,
+              "hits": 16,
+              "acc": 0.7273,
+              "binom_p": 0.026239395141601562,
+              "rho": 0.4749,
+              "spearman_p": 0.025531919822233972,
+              "n_zero_preds": 0
+            }
+          },
+          "exact_locus_in_p2_train_ref": {
+            "immunoaso_cis_only": {
+              "n": 63,
+              "hits": 50,
+              "acc": 0.7937,
+              "binom_p": 1.5079760423211688e-06,
+              "rho": 0.6057,
+              "spearman_p": 1.447767433039238e-07,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 63,
+              "hits": 50,
+              "acc": 0.7937,
+              "binom_p": 1.5079760423211688e-06,
+              "rho": 0.5907,
+              "spearman_p": 3.470094568890508e-07,
+              "n_zero_preds": 0
+            }
+          }
         },
-        "p3_t12_vs_polya_T20": {
-          "a_only_wins": 12,
-          "b_only_wins": 13,
-          "n_discordant": 25,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
+        "tandem_vs_ale_full": {
+          "strict_tandem_3utr": {
+            "immunoaso_cis_only": {
+              "n": 53,
+              "hits": 41,
+              "acc": 0.7736,
+              "binom_p": 4.0856674996314624e-05,
+              "rho": 0.5949,
+              "spearman_p": 2.6311788357468386e-06,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 53,
+              "hits": 42,
+              "acc": 0.7925,
+              "binom_p": 1.1237797011620643e-05,
+              "rho": 0.6052,
+              "spearman_p": 1.5811934796579184e-06,
+              "n_zero_preds": 0
+            }
+          },
+          "potential_ALE": {
+            "immunoaso_cis_only": {
+              "n": 35,
+              "hits": 24,
+              "acc": 0.6857,
+              "binom_p": 0.020479795755818493,
+              "rho": 0.5059,
+              "spearman_p": 0.0019332508867706784,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 35,
+              "hits": 26,
+              "acc": 0.7429,
+              "binom_p": 0.0029940602835267787,
+              "rho": 0.5454,
+              "spearman_p": 0.0007036008346631188,
+              "n_zero_preds": 0
+            }
+          }
         },
-        "p3_t12_vs_borzoi_immune": {
-          "a_only_wins": 15,
-          "b_only_wins": 13,
-          "n_discordant": 28,
-          "mcnemar_p": 0.8505540192127228,
-          "mcnemar_fdr_bh": 1.0
+        "zones_full": {
+          "immunoaso_cis_only": {
+            "core_n": 70,
+            "core_acc": 0.8143,
+            "far_n": 18,
+            "far_acc": 0.4444
+          },
+          "immunoaso_term12": {
+            "core_n": 70,
+            "core_acc": 0.8,
+            "far_n": 18,
+            "far_acc": 0.6667
+          }
         },
-        "p3_refh_vs_borzoi_immune": {
-          "a_only_wins": 16,
-          "b_only_wins": 19,
-          "n_discordant": 35,
-          "mcnemar_p": 0.735878800856881,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p1_fcis_vs_borzoi_immune": {
-          "a_only_wins": 13,
-          "b_only_wins": 16,
-          "n_discordant": 29,
-          "mcnemar_p": 0.711071103811264,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p1_fcis_vs_aparent2": {
-          "a_only_wins": 7,
-          "b_only_wins": 10,
-          "n_discordant": 17,
-          "mcnemar_p": 0.629058837890625,
-          "mcnemar_fdr_bh": 1.0
+        "mcnemar": {
+          "immunoaso_vs_immunoaso_cis_only": {
+            "a_only_wins": 10,
+            "b_only_wins": 6,
+            "n_discordant": 16,
+            "mcnemar_p": 0.454498291015625,
+            "mcnemar_fdr_bh": 1.0
+          },
+          "immunoaso_vs_immunoaso_term12": {
+            "a_only_wins": 1,
+            "b_only_wins": 0,
+            "n_discordant": 1,
+            "mcnemar_p": 1.0,
+            "mcnemar_fdr_bh": 1.0
+          },
+          "immunoaso_cis_only_vs_borzoi_immune": {
+            "a_only_wins": 13,
+            "b_only_wins": 12,
+            "n_discordant": 25,
+            "mcnemar_p": 1.0,
+            "mcnemar_fdr_bh": 1.0
+          },
+          "immunoaso_term12_vs_borzoi_immune": {
+            "a_only_wins": 16,
+            "b_only_wins": 12,
+            "n_discordant": 28,
+            "mcnemar_p": 0.5715881884098053,
+            "mcnemar_fdr_bh": 1.0
+          }
         }
       },
       "borzoi_exact_paired_subset": {
@@ -1682,49 +1473,13 @@
         "pairing_coverage_pct": 100.0,
         "training_overlap": {
           "chrom_chr1_17_train_region": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 66,
-              "hits": 49,
-              "acc": 0.7424,
-              "binom_p": 5.07385615839943e-05,
-              "rho": 0.5411,
-              "spearman_p": 2.7223087129552702e-06,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 66,
-              "hits": 51,
-              "acc": 0.7727,
-              "binom_p": 5.0480636755567535e-06,
-              "rho": 0.5534,
-              "spearman_p": 1.4438532012080646e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 66,
-              "hits": 51,
-              "acc": 0.7727,
-              "binom_p": 5.0480636755567535e-06,
-              "rho": 0.5504,
-              "spearman_p": 1.6903844265781455e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 66,
-              "hits": 50,
-              "acc": 0.7576,
-              "binom_p": 1.664117508516031e-05,
-              "rho": 0.5193,
-              "spearman_p": 7.891298318744415e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 66,
-              "hits": 47,
-              "acc": 0.7121,
-              "binom_p": 0.00037805353198069603,
-              "rho": 0.5292,
-              "spearman_p": 4.9074982600104076e-06,
+              "hits": 53,
+              "acc": 0.803,
+              "binom_p": 3.618587618708512e-07,
+              "rho": 0.5827,
+              "spearman_p": 2.8472112835712215e-07,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -1810,49 +1565,13 @@
             }
           },
           "chrom_chr18_22_unseen_all": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 22,
-              "hits": 12,
-              "acc": 0.5455,
-              "binom_p": 0.4159059524536133,
-              "rho": 0.2987,
-              "spearman_p": 0.17691319425141333,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 22,
-              "hits": 15,
-              "acc": 0.6818,
-              "binom_p": 0.06690025329589844,
-              "rho": 0.2185,
-              "spearman_p": 0.3285693596146497,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 22,
-              "hits": 15,
-              "acc": 0.6818,
-              "binom_p": 0.06690025329589844,
-              "rho": 0.406,
-              "spearman_p": 0.06082654541559631,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 22,
-              "hits": 15,
-              "acc": 0.6818,
-              "binom_p": 0.06690025329589844,
-              "rho": 0.3857,
-              "spearman_p": 0.07629273219603601,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 22,
-              "hits": 14,
-              "acc": 0.6364,
-              "binom_p": 0.14313936233520508,
-              "rho": 0.4805,
-              "spearman_p": 0.0235980142596325,
+              "hits": 16,
+              "acc": 0.7273,
+              "binom_p": 0.026239395141601562,
+              "rho": 0.4647,
+              "spearman_p": 0.029329953019594093,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -1938,49 +1657,13 @@
             }
           },
           "chrom_chr18_19_val": {
-            "phase1_fcis": {
-              "n": 12,
-              "hits": 6,
-              "acc": 0.5,
-              "binom_p": 0.61279296875,
-              "rho": 0.2797,
-              "spearman_p": 0.37856866966230307,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 12,
-              "hits": 9,
-              "acc": 0.75,
-              "binom_p": 0.072998046875,
-              "rho": 0.3287,
-              "spearman_p": 0.2969041156887641,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
+            "immunoaso": {
               "n": 12,
               "hits": 8,
               "acc": 0.6667,
               "binom_p": 0.19384765625,
-              "rho": 0.4755,
-              "spearman_p": 0.118175957013032,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 12,
-              "hits": 8,
-              "acc": 0.6667,
-              "binom_p": 0.19384765625,
-              "rho": 0.3636,
-              "spearman_p": 0.24526500073077723,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 12,
-              "hits": 8,
-              "acc": 0.6667,
-              "binom_p": 0.19384765625,
-              "rho": 0.7063,
-              "spearman_p": 0.010245193941127849,
+              "rho": 0.4266,
+              "spearman_p": 0.16669998762494498,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -2066,49 +1749,13 @@
             }
           },
           "chrom_chr20_22_blind_test": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 10,
-              "hits": 6,
-              "acc": 0.6,
-              "binom_p": 0.376953125,
-              "rho": 0.1152,
-              "spearman_p": 0.7514196523258485,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 10,
-              "hits": 6,
-              "acc": 0.6,
-              "binom_p": 0.376953125,
-              "rho": -0.1152,
-              "spearman_p": 0.7514196523258485,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 10,
-              "hits": 7,
-              "acc": 0.7,
-              "binom_p": 0.171875,
-              "rho": 0.1394,
-              "spearman_p": 0.7009318849100584,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 10,
-              "hits": 7,
-              "acc": 0.7,
-              "binom_p": 0.171875,
-              "rho": 0.2121,
-              "spearman_p": 0.5563057751029299,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 10,
-              "hits": 6,
-              "acc": 0.6,
-              "binom_p": 0.376953125,
-              "rho": 0.2242,
-              "spearman_p": 0.5334005612725947,
+              "hits": 8,
+              "acc": 0.8,
+              "binom_p": 0.0546875,
+              "rho": 0.297,
+              "spearman_p": 0.40470167127015705,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -2194,49 +1841,13 @@
             }
           },
           "ensg_in_p2_train": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 64,
-              "hits": 48,
-              "acc": 0.75,
-              "binom_p": 3.866538440643513e-05,
-              "rho": 0.5383,
-              "spearman_p": 4.472691172240572e-06,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 64,
-              "hits": 49,
-              "acc": 0.7656,
-              "binom_p": 1.2182286081466635e-05,
-              "rho": 0.536,
-              "spearman_p": 4.997979443217223e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 64,
-              "hits": 50,
-              "acc": 0.7812,
-              "binom_p": 3.5347437712728393e-06,
-              "rho": 0.5366,
-              "spearman_p": 4.856124182187176e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 64,
-              "hits": 48,
-              "acc": 0.75,
-              "binom_p": 3.866538440643513e-05,
-              "rho": 0.5012,
-              "spearman_p": 2.4562807566479596e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 64,
-              "hits": 45,
-              "acc": 0.7031,
-              "binom_p": 0.0007813946724140139,
-              "rho": 0.5094,
-              "spearman_p": 1.7146690737627775e-05,
+              "hits": 51,
+              "acc": 0.7969,
+              "binom_p": 9.404810782147007e-07,
+              "rho": 0.5655,
+              "spearman_p": 1.1236049405175634e-06,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -2322,43 +1933,7 @@
             }
           },
           "ensg_not_in_p2_train_chr1_17": {
-            "phase1_fcis": {
-              "n": 2,
-              "hits": 1,
-              "acc": 0.5,
-              "binom_p": 0.75,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 2,
-              "hits": 2,
-              "acc": 1.0,
-              "binom_p": 0.25,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 2,
-              "hits": 1,
-              "acc": 0.5,
-              "binom_p": 0.75,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 2,
-              "hits": 2,
-              "acc": 1.0,
-              "binom_p": 0.25,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
+            "immunoaso": {
               "n": 2,
               "hits": 2,
               "acc": 1.0,
@@ -2450,49 +2025,13 @@
             }
           },
           "ensg_not_in_p2_train_chr18_22": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 22,
-              "hits": 12,
-              "acc": 0.5455,
-              "binom_p": 0.4159059524536133,
-              "rho": 0.2987,
-              "spearman_p": 0.17691319425141333,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 22,
-              "hits": 15,
-              "acc": 0.6818,
-              "binom_p": 0.06690025329589844,
-              "rho": 0.2185,
-              "spearman_p": 0.3285693596146497,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 22,
-              "hits": 15,
-              "acc": 0.6818,
-              "binom_p": 0.06690025329589844,
-              "rho": 0.406,
-              "spearman_p": 0.06082654541559631,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 22,
-              "hits": 15,
-              "acc": 0.6818,
-              "binom_p": 0.06690025329589844,
-              "rho": 0.3857,
-              "spearman_p": 0.07629273219603601,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 22,
-              "hits": 14,
-              "acc": 0.6364,
-              "binom_p": 0.14313936233520508,
-              "rho": 0.4805,
-              "spearman_p": 0.0235980142596325,
+              "hits": 16,
+              "acc": 0.7273,
+              "binom_p": 0.026239395141601562,
+              "rho": 0.4647,
+              "spearman_p": 0.029329953019594093,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -2578,49 +2117,13 @@
             }
           },
           "exact_locus_in_p2_train_ref": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 63,
-              "hits": 47,
-              "acc": 0.746,
-              "binom_p": 5.852770815016152e-05,
-              "rho": 0.541,
-              "spearman_p": 4.691695548500814e-06,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 63,
-              "hits": 48,
-              "acc": 0.7619,
-              "binom_p": 1.8803060662708763e-05,
-              "rho": 0.524,
-              "spearman_p": 1.048299413562051e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 63,
-              "hits": 49,
-              "acc": 0.7778,
-              "binom_p": 5.561511500224511e-06,
-              "rho": 0.5271,
-              "spearman_p": 9.081212191554153e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 63,
-              "hits": 47,
-              "acc": 0.746,
-              "binom_p": 5.852770815016152e-05,
-              "rho": 0.489,
-              "spearman_p": 4.7691396824046395e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 63,
-              "hits": 45,
-              "acc": 0.7143,
-              "binom_p": 0.00044902358933401074,
-              "rho": 0.5132,
-              "spearman_p": 1.700873962875715e-05,
+              "hits": 51,
+              "acc": 0.8095,
+              "binom_p": 3.7298611410823296e-07,
+              "rho": 0.584,
+              "spearman_p": 5.051030426926211e-07,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -2708,49 +2211,13 @@
         },
         "tandem_vs_ale": {
           "strict_tandem_3utr": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 53,
-              "hits": 36,
-              "acc": 0.6792,
-              "binom_p": 0.006330167901207107,
-              "rho": 0.4757,
-              "spearman_p": 0.0003179725166838605,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 53,
-              "hits": 38,
-              "acc": 0.717,
-              "binom_p": 0.0010950934419460268,
-              "rho": 0.5345,
-              "spearman_p": 3.7448999403904995e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 53,
-              "hits": 41,
-              "acc": 0.7736,
-              "binom_p": 4.0856674996314624e-05,
-              "rho": 0.5944,
-              "spearman_p": 2.6935763150352832e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 53,
-              "hits": 41,
-              "acc": 0.7736,
-              "binom_p": 4.0856674996314624e-05,
-              "rho": 0.5541,
-              "spearman_p": 1.6738959195874253e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 53,
-              "hits": 35,
-              "acc": 0.6604,
-              "binom_p": 0.013504158826861179,
-              "rho": 0.5173,
-              "spearman_p": 7.310635322982446e-05,
+              "hits": 42,
+              "acc": 0.7925,
+              "binom_p": 1.1237797011620643e-05,
+              "rho": 0.581,
+              "spearman_p": 5.0758365556018545e-06,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -2836,49 +2303,13 @@
             }
           },
           "potential_ALE": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 35,
-              "hits": 25,
-              "acc": 0.7143,
-              "binom_p": 0.008336923900060357,
-              "rho": 0.4978,
-              "spearman_p": 0.0023454704225946295,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 35,
-              "hits": 28,
-              "acc": 0.8,
-              "binom_p": 0.0002541302237659693,
-              "rho": 0.4367,
-              "spearman_p": 0.008719977188463892,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 35,
-              "hits": 25,
-              "acc": 0.7143,
-              "binom_p": 0.008336923900060357,
-              "rho": 0.4838,
-              "spearman_p": 0.0032378453336590982,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 35,
-              "hits": 24,
-              "acc": 0.6857,
-              "binom_p": 0.020479795755818493,
-              "rho": 0.4227,
-              "spearman_p": 0.01141719464486828,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 35,
-              "hits": 26,
-              "acc": 0.7429,
-              "binom_p": 0.0029940602835267787,
-              "rho": 0.5056,
-              "spearman_p": 0.001946332256999395,
+              "hits": 27,
+              "acc": 0.7714,
+              "binom_p": 0.0009391127387061716,
+              "rho": 0.5325,
+              "spearman_p": 0.00099176768582584,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -2965,70 +2396,18 @@
           }
         },
         "metrics": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 88,
-            "acc": 0.6932,
-            "hits": 61,
-            "binom_p": 0.0001870110074724608,
-            "rho": 0.495,
-            "spearman_p": 9.450033066375337e-07,
-            "n_zero_preds": 0,
-            "topq_n": 22,
-            "topq_hits": 19,
-            "topq_acc": 0.8636,
-            "topq_rho": 0.5471
-          },
-          "phase2_full": {
-            "n": 88,
-            "acc": 0.75,
-            "hits": 66,
-            "binom_p": 1.4396953747683621e-06,
-            "rho": 0.4937,
-            "spearman_p": 1.0214566235236677e-06,
+            "acc": 0.7841,
+            "hits": 69,
+            "binom_p": 3.9183123156734e-08,
+            "rho": 0.5621,
+            "spearman_p": 1.203755699718437e-08,
             "n_zero_preds": 0,
             "topq_n": 22,
             "topq_hits": 18,
             "topq_acc": 0.8182,
-            "topq_rho": 0.6352
-          },
-          "phase3_term12": {
-            "n": 88,
-            "acc": 0.75,
-            "hits": 66,
-            "binom_p": 1.4396953747683621e-06,
-            "rho": 0.5298,
-            "spearman_p": 1.106524327209618e-07,
-            "n_zero_preds": 0,
-            "topq_n": 22,
-            "topq_hits": 18,
-            "topq_acc": 0.8182,
-            "topq_rho": 0.7165
-          },
-          "phase3_full": {
-            "n": 88,
-            "acc": 0.7386,
-            "hits": 65,
-            "binom_p": 4.25055380684516e-06,
-            "rho": 0.5001,
-            "spearman_p": 7.030656243779137e-07,
-            "n_zero_preds": 0,
-            "topq_n": 22,
-            "topq_hits": 18,
-            "topq_acc": 0.8182,
-            "topq_rho": 0.6386
-          },
-          "phase3_ref_h1kb": {
-            "n": 88,
-            "acc": 0.6932,
-            "hits": 61,
-            "binom_p": 0.0001870110074724608,
-            "rho": 0.5208,
-            "spearman_p": 1.9712959096220242e-07,
-            "n_zero_preds": 0,
-            "topq_n": 22,
-            "topq_hits": 18,
-            "topq_acc": 0.8182,
-            "topq_rho": 0.6273
+            "topq_rho": 0.5991
           },
           "aparent2_official_80_110": {
             "n": 88,
@@ -3149,35 +2528,11 @@
           }
         },
         "zones": {
-          "phase1_fcis": {
+          "immunoaso": {
             "core_n": 70,
-            "core_acc": 0.7429,
+            "core_acc": 0.8,
             "far_n": 18,
-            "far_acc": 0.5
-          },
-          "phase2_full": {
-            "core_n": 70,
-            "core_acc": 0.7714,
-            "far_n": 18,
-            "far_acc": 0.6667
-          },
-          "phase3_term12": {
-            "core_n": 70,
-            "core_acc": 0.7286,
-            "far_n": 18,
-            "far_acc": 0.8333
-          },
-          "phase3_full": {
-            "core_n": 70,
-            "core_acc": 0.7286,
-            "far_n": 18,
-            "far_acc": 0.7778
-          },
-          "phase3_ref_h1kb": {
-            "core_n": 70,
-            "core_acc": 0.7143,
-            "far_n": 18,
-            "far_acc": 0.6111
+            "far_acc": 0.7222
           },
           "aparent2_official_80_110": {
             "core_n": 70,
@@ -3235,110 +2590,54 @@
           }
         },
         "mcnemar": {
-          "p3_full_vs_phase1_fcis": {
+          "immunoaso_vs_aparent2_official_80_110": {
             "a_only_wins": 12,
-            "b_only_wins": 8,
+            "b_only_wins": 7,
+            "n_discordant": 19,
+            "mcnemar_p": 0.359283447265625,
+            "mcnemar_fdr_bh": 0.632790564093739
+          },
+          "immunoaso_vs_aparent2_wide_77_127": {
+            "a_only_wins": 10,
+            "b_only_wins": 5,
+            "n_discordant": 15,
+            "mcnemar_p": 0.30175781249999994,
+            "mcnemar_fdr_bh": 0.632790564093739
+          },
+          "immunoaso_vs_polyastrength_cal_T20": {
+            "a_only_wins": 11,
+            "b_only_wins": 9,
             "n_discordant": 20,
-            "mcnemar_p": 0.5034446716308594,
-            "mcnemar_fdr_bh": 1.0
+            "mcnemar_p": 0.8238029479980469,
+            "mcnemar_fdr_bh": 0.8238029479980469
           },
-          "p3_full_vs_phase2_full": {
-            "a_only_wins": 5,
-            "b_only_wins": 6,
-            "n_discordant": 11,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_aparent2_official_80_110": {
-            "a_only_wins": 12,
-            "b_only_wins": 11,
-            "n_discordant": 23,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_aparent2_wide_77_127": {
+          "immunoaso_vs_polyastrength_raw_T10": {
             "a_only_wins": 11,
-            "b_only_wins": 10,
-            "n_discordant": 21,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
+            "b_only_wins": 9,
+            "n_discordant": 20,
+            "mcnemar_p": 0.8238029479980469,
+            "mcnemar_fdr_bh": 0.8238029479980469
           },
-          "p3_full_vs_polyastrength_cal_T20": {
-            "a_only_wins": 11,
-            "b_only_wins": 13,
-            "n_discordant": 24,
-            "mcnemar_p": 0.8388197422027588,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_polyastrength_raw_T10": {
-            "a_only_wins": 11,
-            "b_only_wins": 13,
-            "n_discordant": 24,
-            "mcnemar_p": 0.8388197422027588,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_borzoi_524kb_immune_rna": {
-            "a_only_wins": 15,
-            "b_only_wins": 14,
+          "immunoaso_vs_borzoi_524kb_immune_rna": {
+            "a_only_wins": 17,
+            "b_only_wins": 12,
             "n_discordant": 29,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
+            "mcnemar_p": 0.45825831964612007,
+            "mcnemar_fdr_bh": 0.6415616475045681
           },
-          "p3_full_vs_borzoi_524kb_all_rna": {
-            "a_only_wins": 16,
-            "b_only_wins": 14,
+          "immunoaso_vs_borzoi_524kb_all_rna": {
+            "a_only_wins": 18,
+            "b_only_wins": 12,
             "n_discordant": 30,
-            "mcnemar_p": 0.8555355519056321,
-            "mcnemar_fdr_bh": 1.0
+            "mcnemar_p": 0.36159460805356514,
+            "mcnemar_fdr_bh": 0.632790564093739
           },
-          "p3_full_vs_borzoi_524kb_immune_pertrack_log": {
-            "a_only_wins": 16,
-            "b_only_wins": 14,
+          "immunoaso_vs_borzoi_524kb_immune_pertrack_log": {
+            "a_only_wins": 18,
+            "b_only_wins": 12,
             "n_discordant": 30,
-            "mcnemar_p": 0.8555355519056321,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_t12_vs_aparent2": {
-            "a_only_wins": 12,
-            "b_only_wins": 10,
-            "n_discordant": 22,
-            "mcnemar_p": 0.8318119049072266,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_t12_vs_polya_T20": {
-            "a_only_wins": 12,
-            "b_only_wins": 13,
-            "n_discordant": 25,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_t12_vs_borzoi_immune": {
-            "a_only_wins": 15,
-            "b_only_wins": 13,
-            "n_discordant": 28,
-            "mcnemar_p": 0.8505540192127228,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_refh_vs_borzoi_immune": {
-            "a_only_wins": 16,
-            "b_only_wins": 19,
-            "n_discordant": 35,
-            "mcnemar_p": 0.735878800856881,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p1_fcis_vs_borzoi_immune": {
-            "a_only_wins": 13,
-            "b_only_wins": 16,
-            "n_discordant": 29,
-            "mcnemar_p": 0.711071103811264,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p1_fcis_vs_aparent2": {
-            "a_only_wins": 7,
-            "b_only_wins": 10,
-            "n_discordant": 17,
-            "mcnemar_p": 0.629058837890625,
-            "mcnemar_fdr_bh": 1.0
+            "mcnemar_p": 0.36159460805356514,
+            "mcnemar_fdr_bh": 0.632790564093739
           }
         }
       }
@@ -3348,70 +2647,18 @@
       "n_borzoi_paired": 227,
       "mode": "wui",
       "metrics_full": {
-        "phase1_fcis": {
+        "immunoaso": {
           "n": 227,
-          "acc": 0.5859,
-          "hits": 133,
-          "binom_p": 0.005749448076152915,
-          "rho": 0.3202,
-          "spearman_p": 8.273129692107069e-07,
-          "n_zero_preds": 0,
-          "topq_n": 57,
-          "topq_hits": 44,
-          "topq_acc": 0.7719,
-          "topq_rho": 0.6036
-        },
-        "phase2_full": {
-          "n": 227,
-          "acc": 0.5815,
-          "hits": 132,
-          "binom_p": 0.008342657972123968,
-          "rho": 0.2728,
-          "spearman_p": 3.085067465372964e-05,
+          "acc": 0.6035,
+          "hits": 137,
+          "binom_p": 0.0010971412718985831,
+          "rho": 0.3126,
+          "spearman_p": 1.5535928882050873e-06,
           "n_zero_preds": 0,
           "topq_n": 57,
           "topq_hits": 45,
           "topq_acc": 0.7895,
-          "topq_rho": 0.5948
-        },
-        "phase3_term12": {
-          "n": 227,
-          "acc": 0.6079,
-          "hits": 138,
-          "binom_p": 0.0006949324296384073,
-          "rho": 0.279,
-          "spearman_p": 1.99406833842514e-05,
-          "n_zero_preds": 0,
-          "topq_n": 57,
-          "topq_hits": 45,
-          "topq_acc": 0.7895,
-          "topq_rho": 0.6562
-        },
-        "phase3_full": {
-          "n": 227,
-          "acc": 0.5947,
-          "hits": 135,
-          "binom_p": 0.0025977857292371967,
-          "rho": 0.3075,
-          "spearman_p": 2.3374732596030715e-06,
-          "n_zero_preds": 0,
-          "topq_n": 57,
-          "topq_hits": 41,
-          "topq_acc": 0.7193,
-          "topq_rho": 0.5563
-        },
-        "phase3_ref_h1kb": {
-          "n": 227,
-          "acc": 0.6388,
-          "hits": 145,
-          "binom_p": 1.7378216491601818e-05,
-          "rho": 0.3302,
-          "spearman_p": 3.574934527855633e-07,
-          "n_zero_preds": 0,
-          "topq_n": 57,
-          "topq_hits": 44,
-          "topq_acc": 0.7719,
-          "topq_rho": 0.5804
+          "topq_rho": 0.552
         },
         "aparent2_official_80_110": {
           "n": 227,
@@ -3520,49 +2767,13 @@
       },
       "training_overlap_full": {
         "chrom_chr1_17_train_region": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 200,
-            "hits": 115,
-            "acc": 0.575,
-            "binom_p": 0.020018595806699777,
-            "rho": 0.3526,
-            "spearman_p": 3.051052219232554e-07,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 200,
-            "hits": 116,
-            "acc": 0.58,
-            "binom_p": 0.014062703616463173,
-            "rho": 0.2667,
-            "spearman_p": 0.00013511698228851825,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 200,
-            "hits": 122,
-            "acc": 0.61,
-            "binom_p": 0.0011397192509028649,
-            "rho": 0.2928,
-            "spearman_p": 2.584847016196677e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 200,
-            "hits": 119,
-            "acc": 0.595,
-            "binom_p": 0.00436125062372357,
-            "rho": 0.3195,
-            "spearman_p": 3.995108893545656e-06,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 200,
-            "hits": 132,
-            "acc": 0.66,
-            "binom_p": 3.5432628792995017e-06,
-            "rho": 0.3586,
-            "spearman_p": 1.8418342683343668e-07,
+            "hits": 123,
+            "acc": 0.615,
+            "binom_p": 0.0007008452893978968,
+            "rho": 0.3312,
+            "spearman_p": 1.6593375045950318e-06,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -3639,49 +2850,13 @@
           }
         },
         "chrom_chr18_22_unseen_all": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 27,
-            "hits": 18,
-            "acc": 0.6667,
-            "binom_p": 0.06103906035423279,
-            "rho": 0.0085,
-            "spearman_p": 0.9662510076498706,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 27,
-            "hits": 16,
-            "acc": 0.5926,
-            "binom_p": 0.22103416919708252,
-            "rho": 0.2637,
-            "spearman_p": 0.18376701967948664,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 27,
-            "hits": 16,
-            "acc": 0.5926,
-            "binom_p": 0.22103416919708252,
-            "rho": 0.13,
-            "spearman_p": 0.5179742160880177,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 27,
-            "hits": 16,
-            "acc": 0.5926,
-            "binom_p": 0.22103416919708252,
-            "rho": 0.1966,
-            "spearman_p": 0.3257231639600008,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 27,
-            "hits": 13,
-            "acc": 0.4815,
-            "binom_p": 0.6494459807872772,
-            "rho": 0.1166,
-            "spearman_p": 0.562446243701679,
+            "hits": 14,
+            "acc": 0.5185,
+            "binom_p": 0.5,
+            "rho": 0.2149,
+            "spearman_p": 0.2817329509112752,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -3758,49 +2933,13 @@
           }
         },
         "chrom_chr18_19_val": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 17,
-            "hits": 11,
-            "acc": 0.6471,
-            "binom_p": 0.1661529541015625,
-            "rho": -0.0245,
-            "spearman_p": 0.9256077760199252,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 17,
-            "hits": 9,
-            "acc": 0.5294,
-            "binom_p": 0.5,
-            "rho": 0.1789,
-            "spearman_p": 0.4920209629048917,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 17,
-            "hits": 9,
-            "acc": 0.5294,
-            "binom_p": 0.5,
-            "rho": 0.0711,
-            "spearman_p": 0.7863266619781205,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 17,
-            "hits": 9,
-            "acc": 0.5294,
-            "binom_p": 0.5,
-            "rho": 0.0637,
-            "spearman_p": 0.808021077411703,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 17,
-            "hits": 6,
-            "acc": 0.3529,
-            "binom_p": 0.9282684326171875,
-            "rho": -0.1446,
-            "spearman_p": 0.5797547992794123,
+            "hits": 7,
+            "acc": 0.4118,
+            "binom_p": 0.8338470458984375,
+            "rho": 0.0123,
+            "spearman_p": 0.9627675753886974,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -3877,49 +3016,13 @@
           }
         },
         "chrom_chr20_22_blind_test": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 10,
             "hits": 7,
             "acc": 0.7,
             "binom_p": 0.171875,
-            "rho": -0.0909,
-            "spearman_p": 0.8027717312071619,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 10,
-            "hits": 7,
-            "acc": 0.7,
-            "binom_p": 0.171875,
-            "rho": 0.4545,
-            "spearman_p": 0.18690481034933196,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 10,
-            "hits": 7,
-            "acc": 0.7,
-            "binom_p": 0.171875,
-            "rho": 0.3212,
-            "spearman_p": 0.36546831043867045,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 10,
-            "hits": 7,
-            "acc": 0.7,
-            "binom_p": 0.171875,
-            "rho": 0.503,
-            "spearman_p": 0.13833369839449194,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 10,
-            "hits": 7,
-            "acc": 0.7,
-            "binom_p": 0.171875,
-            "rho": 0.6121,
-            "spearman_p": 0.05997214247725527,
+            "rho": 0.5273,
+            "spearman_p": 0.11730806555020232,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -3996,49 +3099,13 @@
           }
         },
         "ensg_in_p2_train": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 194,
-            "hits": 111,
-            "acc": 0.5722,
-            "binom_p": 0.026141558836680977,
-            "rho": 0.334,
-            "spearman_p": 1.9358569727208985e-06,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 194,
-            "hits": 112,
-            "acc": 0.5773,
-            "binom_p": 0.01853095702391306,
-            "rho": 0.258,
-            "spearman_p": 0.00028091262279853125,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 194,
-            "hits": 120,
-            "acc": 0.6186,
-            "binom_p": 0.0005889699561435798,
-            "rho": 0.29,
-            "spearman_p": 4.0940312561203845e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 194,
-            "hits": 116,
-            "acc": 0.5979,
-            "binom_p": 0.0038672551302506197,
-            "rho": 0.3083,
-            "spearman_p": 1.225630006354154e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 194,
-            "hits": 129,
-            "acc": 0.6649,
-            "binom_p": 2.5278113519784573e-06,
-            "rho": 0.3471,
-            "spearman_p": 7.12079065910461e-07,
+            "hits": 119,
+            "acc": 0.6134,
+            "binom_p": 0.000971741800494627,
+            "rho": 0.327,
+            "spearman_p": 3.255136811372558e-06,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -4115,49 +3182,13 @@
           }
         },
         "ensg_not_in_p2_train_chr1_17": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 6,
             "hits": 4,
             "acc": 0.6667,
             "binom_p": 0.34375,
-            "rho": 0.9429,
-            "spearman_p": 0.004804664723032055,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 6,
-            "hits": 4,
-            "acc": 0.6667,
-            "binom_p": 0.34375,
-            "rho": 0.6571,
-            "spearman_p": 0.1561749271137024,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 6,
-            "hits": 2,
-            "acc": 0.3333,
-            "binom_p": 0.890625,
-            "rho": 0.6,
-            "spearman_p": 0.208,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 6,
-            "hits": 3,
-            "acc": 0.5,
-            "binom_p": 0.65625,
-            "rho": 0.6571,
-            "spearman_p": 0.1561749271137024,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 6,
-            "hits": 3,
-            "acc": 0.5,
-            "binom_p": 0.65625,
-            "rho": 0.8286,
-            "spearman_p": 0.04156268221574335,
+            "rho": 0.4857,
+            "spearman_p": 0.3287230320699708,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -4234,49 +3265,13 @@
           }
         },
         "ensg_not_in_p2_train_chr18_22": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 27,
-            "hits": 18,
-            "acc": 0.6667,
-            "binom_p": 0.06103906035423279,
-            "rho": 0.0085,
-            "spearman_p": 0.9662510076498706,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 27,
-            "hits": 16,
-            "acc": 0.5926,
-            "binom_p": 0.22103416919708252,
-            "rho": 0.2637,
-            "spearman_p": 0.18376701967948664,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 27,
-            "hits": 16,
-            "acc": 0.5926,
-            "binom_p": 0.22103416919708252,
-            "rho": 0.13,
-            "spearman_p": 0.5179742160880177,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 27,
-            "hits": 16,
-            "acc": 0.5926,
-            "binom_p": 0.22103416919708252,
-            "rho": 0.1966,
-            "spearman_p": 0.3257231639600008,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 27,
-            "hits": 13,
-            "acc": 0.4815,
-            "binom_p": 0.6494459807872772,
-            "rho": 0.1166,
-            "spearman_p": 0.562446243701679,
+            "hits": 14,
+            "acc": 0.5185,
+            "binom_p": 0.5,
+            "rho": 0.2149,
+            "spearman_p": 0.2817329509112752,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -4353,49 +3348,13 @@
           }
         },
         "exact_locus_in_p2_train_ref": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 193,
-            "hits": 110,
-            "acc": 0.5699,
-            "binom_p": 0.03049607843058435,
-            "rho": 0.3291,
-            "spearman_p": 2.95563762555239e-06,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 193,
-            "hits": 112,
-            "acc": 0.5803,
-            "binom_p": 0.015274874805048345,
-            "rho": 0.2654,
-            "spearman_p": 0.00019132429452495004,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 193,
-            "hits": 119,
-            "acc": 0.6166,
-            "binom_p": 0.0007369487619493989,
-            "rho": 0.2839,
-            "spearman_p": 6.316817214799484e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 193,
-            "hits": 115,
-            "acc": 0.5959,
-            "binom_p": 0.004691036857422667,
-            "rho": 0.3028,
-            "spearman_p": 1.861680691142313e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 193,
-            "hits": 128,
-            "acc": 0.6632,
-            "binom_p": 3.385781608995128e-06,
-            "rho": 0.3415,
-            "spearman_p": 1.168852016152645e-06,
+            "hits": 118,
+            "acc": 0.6114,
+            "binom_p": 0.001206534839039857,
+            "rho": 0.3223,
+            "spearman_p": 4.8570001815272585e-06,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -4474,49 +3433,13 @@
       },
       "tandem_vs_ale_full": {
         "strict_tandem_3utr": {
-          "phase1_fcis": {
-            "n": 140,
-            "hits": 83,
-            "acc": 0.5929,
-            "binom_p": 0.01711783093659769,
-            "rho": 0.3263,
-            "spearman_p": 8.32496261501344e-05,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 140,
-            "hits": 88,
-            "acc": 0.6286,
-            "binom_p": 0.0014793501165971151,
-            "rho": 0.3199,
-            "spearman_p": 0.00011655043452884925,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 140,
-            "hits": 87,
-            "acc": 0.6214,
-            "binom_p": 0.0025512784049148813,
-            "rho": 0.3032,
-            "spearman_p": 0.0002708855991290408,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 140,
-            "hits": 85,
-            "acc": 0.6071,
-            "binom_p": 0.00697866706242122,
-            "rho": 0.3275,
-            "spearman_p": 7.813973157859423e-05,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
+          "immunoaso": {
             "n": 140,
             "hits": 86,
             "acc": 0.6143,
             "binom_p": 0.0042782739805379,
-            "rho": 0.3162,
-            "spearman_p": 0.0001410216247614855,
+            "rho": 0.337,
+            "spearman_p": 4.679957717185372e-05,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -4593,49 +3516,13 @@
           }
         },
         "potential_ALE": {
-          "phase1_fcis": {
-            "n": 87,
-            "hits": 50,
-            "acc": 0.5747,
-            "binom_p": 0.09898957033625876,
-            "rho": 0.306,
-            "spearman_p": 0.0039527521775033735,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 87,
-            "hits": 44,
-            "acc": 0.5057,
-            "binom_p": 0.5000000000000002,
-            "rho": 0.2106,
-            "spearman_p": 0.05021924664161774,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
+          "immunoaso": {
             "n": 87,
             "hits": 51,
             "acc": 0.5862,
             "binom_p": 0.06645094259773095,
-            "rho": 0.2415,
-            "spearman_p": 0.02422676419664401,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 87,
-            "hits": 50,
-            "acc": 0.5747,
-            "binom_p": 0.09898957033625876,
-            "rho": 0.2663,
-            "spearman_p": 0.012657409018235184,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 87,
-            "hits": 59,
-            "acc": 0.6782,
-            "binom_p": 0.0005843187487191624,
-            "rho": 0.3502,
-            "spearman_p": 0.0008841209024102123,
+            "rho": 0.2726,
+            "spearman_p": 0.01064676355128059,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -4713,33 +3600,9 @@
         }
       },
       "zones_full": {
-        "phase1_fcis": {
+        "immunoaso": {
           "core_n": 153,
-          "core_acc": 0.6732,
-          "far_n": 74,
-          "far_acc": 0.4054
-        },
-        "phase2_full": {
-          "core_n": 153,
-          "core_acc": 0.6275,
-          "far_n": 74,
-          "far_acc": 0.4865
-        },
-        "phase3_term12": {
-          "core_n": 153,
-          "core_acc": 0.634,
-          "far_n": 74,
-          "far_acc": 0.5541
-        },
-        "phase3_full": {
-          "core_n": 153,
-          "core_acc": 0.634,
-          "far_n": 74,
-          "far_acc": 0.5135
-        },
-        "phase3_ref_h1kb": {
-          "core_n": 153,
-          "core_acc": 0.6667,
+          "core_acc": 0.6144,
           "far_n": 74,
           "far_acc": 0.5811
         },
@@ -4793,110 +3656,332 @@
         }
       },
       "mcnemar_full": {
-        "p3_full_vs_phase1_fcis": {
-          "a_only_wins": 35,
-          "b_only_wins": 33,
-          "n_discordant": 68,
-          "mcnemar_p": 0.9035973456835127,
-          "mcnemar_fdr_bh": 0.979512468302625
-        },
-        "p3_full_vs_phase2_full": {
-          "a_only_wins": 14,
-          "b_only_wins": 11,
-          "n_discordant": 25,
-          "mcnemar_p": 0.6900379657745361,
-          "mcnemar_fdr_bh": 0.979512468302625
-        },
-        "p3_full_vs_aparent2_official_80_110": {
+        "immunoaso_vs_aparent2_official_80_110": {
           "a_only_wins": 40,
-          "b_only_wins": 41,
-          "n_discordant": 81,
+          "b_only_wins": 39,
+          "n_discordant": 79,
           "mcnemar_p": 1.0,
           "mcnemar_fdr_bh": 1.0
         },
-        "p3_full_vs_aparent2_wide_77_127": {
+        "immunoaso_vs_aparent2_wide_77_127": {
           "a_only_wins": 39,
-          "b_only_wins": 41,
-          "n_discordant": 80,
-          "mcnemar_p": 0.9110721212260928,
-          "mcnemar_fdr_bh": 0.979512468302625
-        },
-        "p3_full_vs_polyastrength_cal_T20": {
-          "a_only_wins": 48,
-          "b_only_wins": 43,
-          "n_discordant": 91,
-          "mcnemar_p": 0.675222459916057,
-          "mcnemar_fdr_bh": 0.979512468302625
-        },
-        "p3_full_vs_polyastrength_raw_T10": {
-          "a_only_wins": 49,
-          "b_only_wins": 43,
-          "n_discordant": 92,
-          "mcnemar_p": 0.6024122776961507,
-          "mcnemar_fdr_bh": 0.979512468302625
-        },
-        "p3_full_vs_borzoi_524kb_immune_rna": {
-          "a_only_wins": 31,
-          "b_only_wins": 54,
-          "n_discordant": 85,
-          "mcnemar_p": 0.016508822028535212,
-          "mcnemar_fdr_bh": 0.09593304330073489
-        },
-        "p3_full_vs_borzoi_524kb_all_rna": {
-          "a_only_wins": 33,
-          "b_only_wins": 56,
-          "n_discordant": 89,
-          "mcnemar_p": 0.01918660866014698,
-          "mcnemar_fdr_bh": 0.09593304330073489
-        },
-        "p3_full_vs_borzoi_524kb_immune_pertrack_log": {
-          "a_only_wins": 37,
-          "b_only_wins": 50,
-          "n_discordant": 87,
-          "mcnemar_p": 0.1979791406725175,
-          "mcnemar_fdr_bh": 0.4949478516812938
-        },
-        "p3_t12_vs_aparent2": {
-          "a_only_wins": 44,
-          "b_only_wins": 42,
-          "n_discordant": 86,
-          "mcnemar_p": 0.91421163708245,
-          "mcnemar_fdr_bh": 0.979512468302625
-        },
-        "p3_t12_vs_polya_T20": {
-          "a_only_wins": 50,
-          "b_only_wins": 42,
-          "n_discordant": 92,
-          "mcnemar_p": 0.46570744577306245,
-          "mcnemar_fdr_bh": 0.979512468302625
-        },
-        "p3_t12_vs_borzoi_immune": {
-          "a_only_wins": 29,
-          "b_only_wins": 49,
+          "b_only_wins": 39,
           "n_discordant": 78,
-          "mcnemar_p": 0.030786495821399938,
-          "mcnemar_fdr_bh": 0.11544935933024977
+          "mcnemar_p": 1.0,
+          "mcnemar_fdr_bh": 1.0
         },
-        "p3_refh_vs_borzoi_immune": {
-          "a_only_wins": 33,
-          "b_only_wins": 46,
-          "n_discordant": 79,
-          "mcnemar_p": 0.17661055306016424,
-          "mcnemar_fdr_bh": 0.4949478516812938
+        "immunoaso_vs_polyastrength_cal_T20": {
+          "a_only_wins": 48,
+          "b_only_wins": 41,
+          "n_discordant": 89,
+          "mcnemar_p": 0.5250147872924267,
+          "mcnemar_fdr_bh": 0.7350207022093974
         },
-        "p1_fcis_vs_borzoi_immune": {
+        "immunoaso_vs_polyastrength_raw_T10": {
+          "a_only_wins": 48,
+          "b_only_wins": 40,
+          "n_discordant": 88,
+          "mcnemar_p": 0.45574127943791237,
+          "mcnemar_fdr_bh": 0.7350207022093974
+        },
+        "immunoaso_vs_borzoi_524kb_immune_rna": {
           "a_only_wins": 31,
-          "b_only_wins": 56,
-          "n_discordant": 87,
-          "mcnemar_p": 0.009673218547269866,
-          "mcnemar_fdr_bh": 0.09593304330073489
+          "b_only_wins": 52,
+          "n_discordant": 83,
+          "mcnemar_p": 0.027534178012294533,
+          "mcnemar_fdr_bh": 0.10996338581846138
         },
-        "p1_fcis_vs_aparent2": {
-          "a_only_wins": 29,
-          "b_only_wins": 32,
-          "n_discordant": 61,
-          "mcnemar_p": 0.7981526273057179,
-          "mcnemar_fdr_bh": 0.979512468302625
+        "immunoaso_vs_borzoi_524kb_all_rna": {
+          "a_only_wins": 33,
+          "b_only_wins": 54,
+          "n_discordant": 87,
+          "mcnemar_p": 0.03141811023384611,
+          "mcnemar_fdr_bh": 0.10996338581846138
+        },
+        "immunoaso_vs_borzoi_524kb_immune_pertrack_log": {
+          "a_only_wins": 34,
+          "b_only_wins": 45,
+          "n_discordant": 79,
+          "mcnemar_p": 0.2604255258972435,
+          "mcnemar_fdr_bh": 0.6076595604269015
+        }
+      },
+      "ablations": {
+        "metrics_full": {
+          "immunoaso_cis_only": {
+            "n": 227,
+            "acc": 0.6256,
+            "hits": 142,
+            "binom_p": 9.395770758090145e-05,
+            "rho": 0.3346,
+            "spearman_p": 2.4285782205003803e-07,
+            "n_zero_preds": 0,
+            "topq_n": 57,
+            "topq_hits": 42,
+            "topq_acc": 0.7368,
+            "topq_rho": 0.5904
+          },
+          "immunoaso_term12": {
+            "n": 227,
+            "acc": 0.6123,
+            "hits": 139,
+            "binom_p": 0.00043262231512089614,
+            "rho": 0.3213,
+            "spearman_p": 7.549122506122547e-07,
+            "n_zero_preds": 0,
+            "topq_n": 57,
+            "topq_hits": 46,
+            "topq_acc": 0.807,
+            "topq_rho": 0.6149
+          }
+        },
+        "training_overlap_full": {
+          "chrom_chr1_17_train_region": {
+            "immunoaso_cis_only": {
+              "n": 200,
+              "hits": 125,
+              "acc": 0.625,
+              "binom_p": 0.00024971324320887615,
+              "rho": 0.3654,
+              "spearman_p": 1.0319909015862777e-07,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 200,
+              "hits": 125,
+              "acc": 0.625,
+              "binom_p": 0.00024971324320887615,
+              "rho": 0.3423,
+              "spearman_p": 6.983522319372464e-07,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr18_22_unseen_all": {
+            "immunoaso_cis_only": {
+              "n": 27,
+              "hits": 17,
+              "acc": 0.6296,
+              "binom_p": 0.12389428168535233,
+              "rho": -0.0031,
+              "spearman_p": 0.987943843640947,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 27,
+              "hits": 14,
+              "acc": 0.5185,
+              "binom_p": 0.5,
+              "rho": 0.1886,
+              "spearman_p": 0.34601762398909014,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr18_19_val": {
+            "immunoaso_cis_only": {
+              "n": 17,
+              "hits": 11,
+              "acc": 0.6471,
+              "binom_p": 0.1661529541015625,
+              "rho": -0.0343,
+              "spearman_p": 0.8959808104551742,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 17,
+              "hits": 7,
+              "acc": 0.4118,
+              "binom_p": 0.8338470458984375,
+              "rho": -0.0123,
+              "spearman_p": 0.9627675753886974,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr20_22_blind_test": {
+            "immunoaso_cis_only": {
+              "n": 10,
+              "hits": 6,
+              "acc": 0.6,
+              "binom_p": 0.376953125,
+              "rho": -0.0061,
+              "spearman_p": 0.9867429111949892,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 10,
+              "hits": 7,
+              "acc": 0.7,
+              "binom_p": 0.171875,
+              "rho": 0.5879,
+              "spearman_p": 0.07387770688865808,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_in_p2_train": {
+            "immunoaso_cis_only": {
+              "n": 194,
+              "hits": 121,
+              "acc": 0.6237,
+              "binom_p": 0.00034973755342417474,
+              "rho": 0.3481,
+              "spearman_p": 6.549935446364867e-07,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 194,
+              "hits": 122,
+              "acc": 0.6289,
+              "binom_p": 0.0002034301335792489,
+              "rho": 0.3456,
+              "spearman_p": 7.970906840796935e-07,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_not_in_p2_train_chr1_17": {
+            "immunoaso_cis_only": {
+              "n": 6,
+              "hits": 4,
+              "acc": 0.6667,
+              "binom_p": 0.34375,
+              "rho": 0.9429,
+              "spearman_p": 0.004804664723032055,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 6,
+              "hits": 3,
+              "acc": 0.5,
+              "binom_p": 0.65625,
+              "rho": 0.4286,
+              "spearman_p": 0.3965014577259473,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_not_in_p2_train_chr18_22": {
+            "immunoaso_cis_only": {
+              "n": 27,
+              "hits": 17,
+              "acc": 0.6296,
+              "binom_p": 0.12389428168535233,
+              "rho": -0.0031,
+              "spearman_p": 0.987943843640947,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 27,
+              "hits": 14,
+              "acc": 0.5185,
+              "binom_p": 0.5,
+              "rho": 0.1886,
+              "spearman_p": 0.34601762398909014,
+              "n_zero_preds": 0
+            }
+          },
+          "exact_locus_in_p2_train_ref": {
+            "immunoaso_cis_only": {
+              "n": 193,
+              "hits": 120,
+              "acc": 0.6218,
+              "binom_p": 0.00044099115033776053,
+              "rho": 0.3438,
+              "spearman_p": 9.820920005732713e-07,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 193,
+              "hits": 121,
+              "acc": 0.6269,
+              "binom_p": 0.0002584839565105859,
+              "rho": 0.3407,
+              "spearman_p": 1.245221426855123e-06,
+              "n_zero_preds": 0
+            }
+          }
+        },
+        "tandem_vs_ale_full": {
+          "strict_tandem_3utr": {
+            "immunoaso_cis_only": {
+              "n": 140,
+              "hits": 89,
+              "acc": 0.6357,
+              "binom_p": 0.0008337569429512146,
+              "rho": 0.3486,
+              "spearman_p": 2.4310304041886387e-05,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 140,
+              "hits": 87,
+              "acc": 0.6214,
+              "binom_p": 0.0025512784049148813,
+              "rho": 0.3254,
+              "spearman_p": 8.734590218300105e-05,
+              "n_zero_preds": 0
+            }
+          },
+          "potential_ALE": {
+            "immunoaso_cis_only": {
+              "n": 87,
+              "hits": 53,
+              "acc": 0.6092,
+              "binom_p": 0.026501556505481114,
+              "rho": 0.3126,
+              "spearman_p": 0.0031978648518396512,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 87,
+              "hits": 52,
+              "acc": 0.5977,
+              "binom_p": 0.04284448717958332,
+              "rho": 0.3143,
+              "spearman_p": 0.0030261114966502398,
+              "n_zero_preds": 0
+            }
+          }
+        },
+        "zones_full": {
+          "immunoaso_cis_only": {
+            "core_n": 153,
+            "core_acc": 0.6732,
+            "far_n": 74,
+            "far_acc": 0.527
+          },
+          "immunoaso_term12": {
+            "core_n": 153,
+            "core_acc": 0.6144,
+            "far_n": 74,
+            "far_acc": 0.6081
+          }
+        },
+        "mcnemar": {
+          "immunoaso_vs_immunoaso_cis_only": {
+            "a_only_wins": 34,
+            "b_only_wins": 39,
+            "n_discordant": 73,
+            "mcnemar_p": 0.6399729317539425,
+            "mcnemar_fdr_bh": 0.8505540192127228
+          },
+          "immunoaso_vs_immunoaso_term12": {
+            "a_only_wins": 13,
+            "b_only_wins": 15,
+            "n_discordant": 28,
+            "mcnemar_p": 0.8505540192127228,
+            "mcnemar_fdr_bh": 0.8505540192127228
+          },
+          "immunoaso_cis_only_vs_borzoi_immune": {
+            "a_only_wins": 32,
+            "b_only_wins": 48,
+            "n_discordant": 80,
+            "mcnemar_p": 0.09291188222054622,
+            "mcnemar_fdr_bh": 0.18582376444109244
+          },
+          "immunoaso_term12_vs_borzoi_immune": {
+            "a_only_wins": 28,
+            "b_only_wins": 47,
+            "n_discordant": 75,
+            "mcnemar_p": 0.0369549040273683,
+            "mcnemar_fdr_bh": 0.1478196161094732
+          }
         }
       },
       "borzoi_exact_paired_subset": {
@@ -4904,49 +3989,13 @@
         "pairing_coverage_pct": 100.0,
         "training_overlap": {
           "chrom_chr1_17_train_region": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 200,
-              "hits": 115,
-              "acc": 0.575,
-              "binom_p": 0.020018595806699777,
-              "rho": 0.3526,
-              "spearman_p": 3.051052219232554e-07,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 200,
-              "hits": 116,
-              "acc": 0.58,
-              "binom_p": 0.014062703616463173,
-              "rho": 0.2667,
-              "spearman_p": 0.00013511698228851825,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 200,
-              "hits": 122,
-              "acc": 0.61,
-              "binom_p": 0.0011397192509028649,
-              "rho": 0.2928,
-              "spearman_p": 2.584847016196677e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 200,
-              "hits": 119,
-              "acc": 0.595,
-              "binom_p": 0.00436125062372357,
-              "rho": 0.3195,
-              "spearman_p": 3.995108893545656e-06,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 200,
-              "hits": 132,
-              "acc": 0.66,
-              "binom_p": 3.5432628792995017e-06,
-              "rho": 0.3586,
-              "spearman_p": 1.8418342683343668e-07,
+              "hits": 123,
+              "acc": 0.615,
+              "binom_p": 0.0007008452893978968,
+              "rho": 0.3312,
+              "spearman_p": 1.6593375045950318e-06,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5023,49 +4072,13 @@
             }
           },
           "chrom_chr18_22_unseen_all": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 27,
-              "hits": 18,
-              "acc": 0.6667,
-              "binom_p": 0.06103906035423279,
-              "rho": 0.0085,
-              "spearman_p": 0.9662510076498706,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 27,
-              "hits": 16,
-              "acc": 0.5926,
-              "binom_p": 0.22103416919708252,
-              "rho": 0.2637,
-              "spearman_p": 0.18376701967948664,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 27,
-              "hits": 16,
-              "acc": 0.5926,
-              "binom_p": 0.22103416919708252,
-              "rho": 0.13,
-              "spearman_p": 0.5179742160880177,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 27,
-              "hits": 16,
-              "acc": 0.5926,
-              "binom_p": 0.22103416919708252,
-              "rho": 0.1966,
-              "spearman_p": 0.3257231639600008,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 27,
-              "hits": 13,
-              "acc": 0.4815,
-              "binom_p": 0.6494459807872772,
-              "rho": 0.1166,
-              "spearman_p": 0.562446243701679,
+              "hits": 14,
+              "acc": 0.5185,
+              "binom_p": 0.5,
+              "rho": 0.2149,
+              "spearman_p": 0.2817329509112752,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5142,49 +4155,13 @@
             }
           },
           "chrom_chr18_19_val": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 17,
-              "hits": 11,
-              "acc": 0.6471,
-              "binom_p": 0.1661529541015625,
-              "rho": -0.0245,
-              "spearman_p": 0.9256077760199252,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 17,
-              "hits": 9,
-              "acc": 0.5294,
-              "binom_p": 0.5,
-              "rho": 0.1789,
-              "spearman_p": 0.4920209629048917,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 17,
-              "hits": 9,
-              "acc": 0.5294,
-              "binom_p": 0.5,
-              "rho": 0.0711,
-              "spearman_p": 0.7863266619781205,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 17,
-              "hits": 9,
-              "acc": 0.5294,
-              "binom_p": 0.5,
-              "rho": 0.0637,
-              "spearman_p": 0.808021077411703,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 17,
-              "hits": 6,
-              "acc": 0.3529,
-              "binom_p": 0.9282684326171875,
-              "rho": -0.1446,
-              "spearman_p": 0.5797547992794123,
+              "hits": 7,
+              "acc": 0.4118,
+              "binom_p": 0.8338470458984375,
+              "rho": 0.0123,
+              "spearman_p": 0.9627675753886974,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5261,49 +4238,13 @@
             }
           },
           "chrom_chr20_22_blind_test": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 10,
               "hits": 7,
               "acc": 0.7,
               "binom_p": 0.171875,
-              "rho": -0.0909,
-              "spearman_p": 0.8027717312071619,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 10,
-              "hits": 7,
-              "acc": 0.7,
-              "binom_p": 0.171875,
-              "rho": 0.4545,
-              "spearman_p": 0.18690481034933196,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 10,
-              "hits": 7,
-              "acc": 0.7,
-              "binom_p": 0.171875,
-              "rho": 0.3212,
-              "spearman_p": 0.36546831043867045,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 10,
-              "hits": 7,
-              "acc": 0.7,
-              "binom_p": 0.171875,
-              "rho": 0.503,
-              "spearman_p": 0.13833369839449194,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 10,
-              "hits": 7,
-              "acc": 0.7,
-              "binom_p": 0.171875,
-              "rho": 0.6121,
-              "spearman_p": 0.05997214247725527,
+              "rho": 0.5273,
+              "spearman_p": 0.11730806555020232,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5380,49 +4321,13 @@
             }
           },
           "ensg_in_p2_train": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 194,
-              "hits": 111,
-              "acc": 0.5722,
-              "binom_p": 0.026141558836680977,
-              "rho": 0.334,
-              "spearman_p": 1.9358569727208985e-06,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 194,
-              "hits": 112,
-              "acc": 0.5773,
-              "binom_p": 0.01853095702391306,
-              "rho": 0.258,
-              "spearman_p": 0.00028091262279853125,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 194,
-              "hits": 120,
-              "acc": 0.6186,
-              "binom_p": 0.0005889699561435798,
-              "rho": 0.29,
-              "spearman_p": 4.0940312561203845e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 194,
-              "hits": 116,
-              "acc": 0.5979,
-              "binom_p": 0.0038672551302506197,
-              "rho": 0.3083,
-              "spearman_p": 1.225630006354154e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 194,
-              "hits": 129,
-              "acc": 0.6649,
-              "binom_p": 2.5278113519784573e-06,
-              "rho": 0.3471,
-              "spearman_p": 7.12079065910461e-07,
+              "hits": 119,
+              "acc": 0.6134,
+              "binom_p": 0.000971741800494627,
+              "rho": 0.327,
+              "spearman_p": 3.255136811372558e-06,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5499,49 +4404,13 @@
             }
           },
           "ensg_not_in_p2_train_chr1_17": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 6,
               "hits": 4,
               "acc": 0.6667,
               "binom_p": 0.34375,
-              "rho": 0.9429,
-              "spearman_p": 0.004804664723032055,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 6,
-              "hits": 4,
-              "acc": 0.6667,
-              "binom_p": 0.34375,
-              "rho": 0.6571,
-              "spearman_p": 0.1561749271137024,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 6,
-              "hits": 2,
-              "acc": 0.3333,
-              "binom_p": 0.890625,
-              "rho": 0.6,
-              "spearman_p": 0.208,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 6,
-              "hits": 3,
-              "acc": 0.5,
-              "binom_p": 0.65625,
-              "rho": 0.6571,
-              "spearman_p": 0.1561749271137024,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 6,
-              "hits": 3,
-              "acc": 0.5,
-              "binom_p": 0.65625,
-              "rho": 0.8286,
-              "spearman_p": 0.04156268221574335,
+              "rho": 0.4857,
+              "spearman_p": 0.3287230320699708,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5618,49 +4487,13 @@
             }
           },
           "ensg_not_in_p2_train_chr18_22": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 27,
-              "hits": 18,
-              "acc": 0.6667,
-              "binom_p": 0.06103906035423279,
-              "rho": 0.0085,
-              "spearman_p": 0.9662510076498706,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 27,
-              "hits": 16,
-              "acc": 0.5926,
-              "binom_p": 0.22103416919708252,
-              "rho": 0.2637,
-              "spearman_p": 0.18376701967948664,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 27,
-              "hits": 16,
-              "acc": 0.5926,
-              "binom_p": 0.22103416919708252,
-              "rho": 0.13,
-              "spearman_p": 0.5179742160880177,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 27,
-              "hits": 16,
-              "acc": 0.5926,
-              "binom_p": 0.22103416919708252,
-              "rho": 0.1966,
-              "spearman_p": 0.3257231639600008,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 27,
-              "hits": 13,
-              "acc": 0.4815,
-              "binom_p": 0.6494459807872772,
-              "rho": 0.1166,
-              "spearman_p": 0.562446243701679,
+              "hits": 14,
+              "acc": 0.5185,
+              "binom_p": 0.5,
+              "rho": 0.2149,
+              "spearman_p": 0.2817329509112752,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5737,49 +4570,13 @@
             }
           },
           "exact_locus_in_p2_train_ref": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 193,
-              "hits": 110,
-              "acc": 0.5699,
-              "binom_p": 0.03049607843058435,
-              "rho": 0.3291,
-              "spearman_p": 2.95563762555239e-06,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 193,
-              "hits": 112,
-              "acc": 0.5803,
-              "binom_p": 0.015274874805048345,
-              "rho": 0.2654,
-              "spearman_p": 0.00019132429452495004,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 193,
-              "hits": 119,
-              "acc": 0.6166,
-              "binom_p": 0.0007369487619493989,
-              "rho": 0.2839,
-              "spearman_p": 6.316817214799484e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 193,
-              "hits": 115,
-              "acc": 0.5959,
-              "binom_p": 0.004691036857422667,
-              "rho": 0.3028,
-              "spearman_p": 1.861680691142313e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 193,
-              "hits": 128,
-              "acc": 0.6632,
-              "binom_p": 3.385781608995128e-06,
-              "rho": 0.3415,
-              "spearman_p": 1.168852016152645e-06,
+              "hits": 118,
+              "acc": 0.6114,
+              "binom_p": 0.001206534839039857,
+              "rho": 0.3223,
+              "spearman_p": 4.8570001815272585e-06,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5858,49 +4655,13 @@
         },
         "tandem_vs_ale": {
           "strict_tandem_3utr": {
-            "phase1_fcis": {
-              "n": 140,
-              "hits": 83,
-              "acc": 0.5929,
-              "binom_p": 0.01711783093659769,
-              "rho": 0.3263,
-              "spearman_p": 8.32496261501344e-05,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 140,
-              "hits": 88,
-              "acc": 0.6286,
-              "binom_p": 0.0014793501165971151,
-              "rho": 0.3199,
-              "spearman_p": 0.00011655043452884925,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 140,
-              "hits": 87,
-              "acc": 0.6214,
-              "binom_p": 0.0025512784049148813,
-              "rho": 0.3032,
-              "spearman_p": 0.0002708855991290408,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 140,
-              "hits": 85,
-              "acc": 0.6071,
-              "binom_p": 0.00697866706242122,
-              "rho": 0.3275,
-              "spearman_p": 7.813973157859423e-05,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
+            "immunoaso": {
               "n": 140,
               "hits": 86,
               "acc": 0.6143,
               "binom_p": 0.0042782739805379,
-              "rho": 0.3162,
-              "spearman_p": 0.0001410216247614855,
+              "rho": 0.337,
+              "spearman_p": 4.679957717185372e-05,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -5977,49 +4738,13 @@
             }
           },
           "potential_ALE": {
-            "phase1_fcis": {
-              "n": 87,
-              "hits": 50,
-              "acc": 0.5747,
-              "binom_p": 0.09898957033625876,
-              "rho": 0.306,
-              "spearman_p": 0.0039527521775033735,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 87,
-              "hits": 44,
-              "acc": 0.5057,
-              "binom_p": 0.5000000000000002,
-              "rho": 0.2106,
-              "spearman_p": 0.05021924664161774,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
+            "immunoaso": {
               "n": 87,
               "hits": 51,
               "acc": 0.5862,
               "binom_p": 0.06645094259773095,
-              "rho": 0.2415,
-              "spearman_p": 0.02422676419664401,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 87,
-              "hits": 50,
-              "acc": 0.5747,
-              "binom_p": 0.09898957033625876,
-              "rho": 0.2663,
-              "spearman_p": 0.012657409018235184,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 87,
-              "hits": 59,
-              "acc": 0.6782,
-              "binom_p": 0.0005843187487191624,
-              "rho": 0.3502,
-              "spearman_p": 0.0008841209024102123,
+              "rho": 0.2726,
+              "spearman_p": 0.01064676355128059,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -6097,70 +4822,18 @@
           }
         },
         "metrics": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 227,
-            "acc": 0.5859,
-            "hits": 133,
-            "binom_p": 0.005749448076152915,
-            "rho": 0.3202,
-            "spearman_p": 8.273129692107069e-07,
-            "n_zero_preds": 0,
-            "topq_n": 57,
-            "topq_hits": 44,
-            "topq_acc": 0.7719,
-            "topq_rho": 0.6036
-          },
-          "phase2_full": {
-            "n": 227,
-            "acc": 0.5815,
-            "hits": 132,
-            "binom_p": 0.008342657972123968,
-            "rho": 0.2728,
-            "spearman_p": 3.085067465372964e-05,
+            "acc": 0.6035,
+            "hits": 137,
+            "binom_p": 0.0010971412718985831,
+            "rho": 0.3126,
+            "spearman_p": 1.5535928882050873e-06,
             "n_zero_preds": 0,
             "topq_n": 57,
             "topq_hits": 45,
             "topq_acc": 0.7895,
-            "topq_rho": 0.5948
-          },
-          "phase3_term12": {
-            "n": 227,
-            "acc": 0.6079,
-            "hits": 138,
-            "binom_p": 0.0006949324296384073,
-            "rho": 0.279,
-            "spearman_p": 1.99406833842514e-05,
-            "n_zero_preds": 0,
-            "topq_n": 57,
-            "topq_hits": 45,
-            "topq_acc": 0.7895,
-            "topq_rho": 0.6562
-          },
-          "phase3_full": {
-            "n": 227,
-            "acc": 0.5947,
-            "hits": 135,
-            "binom_p": 0.0025977857292371967,
-            "rho": 0.3075,
-            "spearman_p": 2.3374732596030715e-06,
-            "n_zero_preds": 0,
-            "topq_n": 57,
-            "topq_hits": 41,
-            "topq_acc": 0.7193,
-            "topq_rho": 0.5563
-          },
-          "phase3_ref_h1kb": {
-            "n": 227,
-            "acc": 0.6388,
-            "hits": 145,
-            "binom_p": 1.7378216491601818e-05,
-            "rho": 0.3302,
-            "spearman_p": 3.574934527855633e-07,
-            "n_zero_preds": 0,
-            "topq_n": 57,
-            "topq_hits": 44,
-            "topq_acc": 0.7719,
-            "topq_rho": 0.5804
+            "topq_rho": 0.552
           },
           "aparent2_official_80_110": {
             "n": 227,
@@ -6268,33 +4941,9 @@
           }
         },
         "zones": {
-          "phase1_fcis": {
+          "immunoaso": {
             "core_n": 153,
-            "core_acc": 0.6732,
-            "far_n": 74,
-            "far_acc": 0.4054
-          },
-          "phase2_full": {
-            "core_n": 153,
-            "core_acc": 0.6275,
-            "far_n": 74,
-            "far_acc": 0.4865
-          },
-          "phase3_term12": {
-            "core_n": 153,
-            "core_acc": 0.634,
-            "far_n": 74,
-            "far_acc": 0.5541
-          },
-          "phase3_full": {
-            "core_n": 153,
-            "core_acc": 0.634,
-            "far_n": 74,
-            "far_acc": 0.5135
-          },
-          "phase3_ref_h1kb": {
-            "core_n": 153,
-            "core_acc": 0.6667,
+            "core_acc": 0.6144,
             "far_n": 74,
             "far_acc": 0.5811
           },
@@ -6348,110 +4997,54 @@
           }
         },
         "mcnemar": {
-          "p3_full_vs_phase1_fcis": {
-            "a_only_wins": 35,
-            "b_only_wins": 33,
-            "n_discordant": 68,
-            "mcnemar_p": 0.9035973456835127,
-            "mcnemar_fdr_bh": 0.979512468302625
-          },
-          "p3_full_vs_phase2_full": {
-            "a_only_wins": 14,
-            "b_only_wins": 11,
-            "n_discordant": 25,
-            "mcnemar_p": 0.6900379657745361,
-            "mcnemar_fdr_bh": 0.979512468302625
-          },
-          "p3_full_vs_aparent2_official_80_110": {
+          "immunoaso_vs_aparent2_official_80_110": {
             "a_only_wins": 40,
-            "b_only_wins": 41,
-            "n_discordant": 81,
+            "b_only_wins": 39,
+            "n_discordant": 79,
             "mcnemar_p": 1.0,
             "mcnemar_fdr_bh": 1.0
           },
-          "p3_full_vs_aparent2_wide_77_127": {
+          "immunoaso_vs_aparent2_wide_77_127": {
             "a_only_wins": 39,
-            "b_only_wins": 41,
-            "n_discordant": 80,
-            "mcnemar_p": 0.9110721212260928,
-            "mcnemar_fdr_bh": 0.979512468302625
-          },
-          "p3_full_vs_polyastrength_cal_T20": {
-            "a_only_wins": 48,
-            "b_only_wins": 43,
-            "n_discordant": 91,
-            "mcnemar_p": 0.675222459916057,
-            "mcnemar_fdr_bh": 0.979512468302625
-          },
-          "p3_full_vs_polyastrength_raw_T10": {
-            "a_only_wins": 49,
-            "b_only_wins": 43,
-            "n_discordant": 92,
-            "mcnemar_p": 0.6024122776961507,
-            "mcnemar_fdr_bh": 0.979512468302625
-          },
-          "p3_full_vs_borzoi_524kb_immune_rna": {
-            "a_only_wins": 31,
-            "b_only_wins": 54,
-            "n_discordant": 85,
-            "mcnemar_p": 0.016508822028535212,
-            "mcnemar_fdr_bh": 0.09593304330073489
-          },
-          "p3_full_vs_borzoi_524kb_all_rna": {
-            "a_only_wins": 33,
-            "b_only_wins": 56,
-            "n_discordant": 89,
-            "mcnemar_p": 0.01918660866014698,
-            "mcnemar_fdr_bh": 0.09593304330073489
-          },
-          "p3_full_vs_borzoi_524kb_immune_pertrack_log": {
-            "a_only_wins": 37,
-            "b_only_wins": 50,
-            "n_discordant": 87,
-            "mcnemar_p": 0.1979791406725175,
-            "mcnemar_fdr_bh": 0.4949478516812938
-          },
-          "p3_t12_vs_aparent2": {
-            "a_only_wins": 44,
-            "b_only_wins": 42,
-            "n_discordant": 86,
-            "mcnemar_p": 0.91421163708245,
-            "mcnemar_fdr_bh": 0.979512468302625
-          },
-          "p3_t12_vs_polya_T20": {
-            "a_only_wins": 50,
-            "b_only_wins": 42,
-            "n_discordant": 92,
-            "mcnemar_p": 0.46570744577306245,
-            "mcnemar_fdr_bh": 0.979512468302625
-          },
-          "p3_t12_vs_borzoi_immune": {
-            "a_only_wins": 29,
-            "b_only_wins": 49,
+            "b_only_wins": 39,
             "n_discordant": 78,
-            "mcnemar_p": 0.030786495821399938,
-            "mcnemar_fdr_bh": 0.11544935933024977
+            "mcnemar_p": 1.0,
+            "mcnemar_fdr_bh": 1.0
           },
-          "p3_refh_vs_borzoi_immune": {
-            "a_only_wins": 33,
-            "b_only_wins": 46,
-            "n_discordant": 79,
-            "mcnemar_p": 0.17661055306016424,
-            "mcnemar_fdr_bh": 0.4949478516812938
+          "immunoaso_vs_polyastrength_cal_T20": {
+            "a_only_wins": 48,
+            "b_only_wins": 41,
+            "n_discordant": 89,
+            "mcnemar_p": 0.5250147872924267,
+            "mcnemar_fdr_bh": 0.7350207022093974
           },
-          "p1_fcis_vs_borzoi_immune": {
+          "immunoaso_vs_polyastrength_raw_T10": {
+            "a_only_wins": 48,
+            "b_only_wins": 40,
+            "n_discordant": 88,
+            "mcnemar_p": 0.45574127943791237,
+            "mcnemar_fdr_bh": 0.7350207022093974
+          },
+          "immunoaso_vs_borzoi_524kb_immune_rna": {
             "a_only_wins": 31,
-            "b_only_wins": 56,
-            "n_discordant": 87,
-            "mcnemar_p": 0.009673218547269866,
-            "mcnemar_fdr_bh": 0.09593304330073489
+            "b_only_wins": 52,
+            "n_discordant": 83,
+            "mcnemar_p": 0.027534178012294533,
+            "mcnemar_fdr_bh": 0.10996338581846138
           },
-          "p1_fcis_vs_aparent2": {
-            "a_only_wins": 29,
-            "b_only_wins": 32,
-            "n_discordant": 61,
-            "mcnemar_p": 0.7981526273057179,
-            "mcnemar_fdr_bh": 0.979512468302625
+          "immunoaso_vs_borzoi_524kb_all_rna": {
+            "a_only_wins": 33,
+            "b_only_wins": 54,
+            "n_discordant": 87,
+            "mcnemar_p": 0.03141811023384611,
+            "mcnemar_fdr_bh": 0.10996338581846138
+          },
+          "immunoaso_vs_borzoi_524kb_immune_pertrack_log": {
+            "a_only_wins": 34,
+            "b_only_wins": 45,
+            "n_discordant": 79,
+            "mcnemar_p": 0.2604255258972435,
+            "mcnemar_fdr_bh": 0.6076595604269015
           }
         }
       }
@@ -6461,70 +5054,18 @@
       "n_borzoi_paired": 58,
       "mode": "wui",
       "metrics_full": {
-        "phase1_fcis": {
+        "immunoaso": {
           "n": 58,
-          "acc": 0.7241,
-          "hits": 42,
-          "binom_p": 0.00043089112027106327,
-          "rho": 0.5308,
-          "spearman_p": 1.8187367257543455e-05,
+          "acc": 0.7586,
+          "hits": 44,
+          "binom_p": 5.0248349634574043e-05,
+          "rho": 0.5754,
+          "spearman_p": 2.3053777584669845e-06,
           "n_zero_preds": 0,
           "topq_n": 15,
           "topq_hits": 13,
           "topq_acc": 0.8667,
-          "topq_rho": 0.7429
-        },
-        "phase2_full": {
-          "n": 58,
-          "acc": 0.6207,
-          "hits": 36,
-          "binom_p": 0.04347444986495551,
-          "rho": 0.3959,
-          "spearman_p": 0.0020952962161877903,
-          "n_zero_preds": 0,
-          "topq_n": 15,
-          "topq_hits": 13,
-          "topq_acc": 0.8667,
-          "topq_rho": 0.7857
-        },
-        "phase3_term12": {
-          "n": 58,
-          "acc": 0.6552,
-          "hits": 38,
-          "binom_p": 0.012373017921220402,
-          "rho": 0.516,
-          "spearman_p": 3.385561133679832e-05,
-          "n_zero_preds": 0,
-          "topq_n": 15,
-          "topq_hits": 13,
-          "topq_acc": 0.8667,
-          "topq_rho": 0.825
-        },
-        "phase3_full": {
-          "n": 58,
-          "acc": 0.6379,
-          "hits": 37,
-          "binom_p": 0.023970162035833492,
-          "rho": 0.4983,
-          "spearman_p": 6.876928861598328e-05,
-          "n_zero_preds": 0,
-          "topq_n": 15,
-          "topq_hits": 13,
-          "topq_acc": 0.8667,
-          "topq_rho": 0.7286
-        },
-        "phase3_ref_h1kb": {
-          "n": 58,
-          "acc": 0.6724,
-          "hits": 39,
-          "binom_p": 0.005964069857881589,
-          "rho": 0.5278,
-          "spearman_p": 2.064204166371476e-05,
-          "n_zero_preds": 0,
-          "topq_n": 15,
-          "topq_hits": 13,
-          "topq_acc": 0.8667,
-          "topq_rho": 0.675
+          "topq_rho": 0.8179
         },
         "aparent2_official_80_110": {
           "n": 58,
@@ -6633,49 +5174,13 @@
       },
       "training_overlap_full": {
         "chrom_chr1_17_train_region": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 47,
-            "hits": 33,
-            "acc": 0.7021,
-            "binom_p": 0.003971363254741787,
-            "rho": 0.4906,
-            "spearman_p": 0.0004631116298721227,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 47,
-            "hits": 27,
-            "acc": 0.5745,
-            "binom_p": 0.19084669883160638,
-            "rho": 0.3276,
-            "spearman_p": 0.024589310511077968,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 47,
-            "hits": 30,
-            "acc": 0.6383,
-            "binom_p": 0.03947034684074423,
-            "rho": 0.5271,
-            "spearman_p": 0.00014110044648399205,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 47,
-            "hits": 28,
-            "acc": 0.5957,
-            "binom_p": 0.12148010864166278,
-            "rho": 0.482,
-            "spearman_p": 0.0006029901968689434,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 47,
-            "hits": 30,
-            "acc": 0.6383,
-            "binom_p": 0.03947034684074423,
-            "rho": 0.5076,
-            "spearman_p": 0.0002704050699569576,
+            "hits": 36,
+            "acc": 0.766,
+            "binom_p": 0.00017300057015745549,
+            "rho": 0.5583,
+            "spearman_p": 4.5489179841944394e-05,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -6752,49 +5257,13 @@
           }
         },
         "chrom_chr18_22_unseen_all": {
-          "phase1_fcis": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.7818,
-            "spearman_p": 0.004473162252783043,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.8273,
-            "spearman_p": 0.0016769738964523809,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
+          "immunoaso": {
             "n": 11,
             "hits": 8,
             "acc": 0.7273,
             "binom_p": 0.11328125,
-            "rho": 0.7818,
-            "spearman_p": 0.004473162252783043,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.8273,
-            "spearman_p": 0.0016769738964523809,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.7455,
-            "spearman_p": 0.008454728885061567,
+            "rho": 0.7545,
+            "spearman_p": 0.007282041008429154,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -6871,47 +5340,11 @@
           }
         },
         "chrom_chr18_19_val": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 5,
-            "hits": 4,
-            "acc": 0.8,
-            "binom_p": 0.1875,
-            "rho": 1.0,
-            "spearman_p": 1.4042654220543602e-24,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 5,
-            "hits": 4,
-            "acc": 0.8,
-            "binom_p": 0.1875,
-            "rho": 0.7,
-            "spearman_p": 0.1881204043741873,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 5,
-            "hits": 4,
-            "acc": 0.8,
-            "binom_p": 0.1875,
-            "rho": 0.7,
-            "spearman_p": 0.1881204043741873,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 5,
-            "hits": 4,
-            "acc": 0.8,
-            "binom_p": 0.1875,
-            "rho": 0.7,
-            "spearman_p": 0.1881204043741873,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 5,
-            "hits": 4,
-            "acc": 0.8,
-            "binom_p": 0.1875,
+            "hits": 3,
+            "acc": 0.6,
+            "binom_p": 0.5,
             "rho": 0.7,
             "spearman_p": 0.1881204043741873,
             "n_zero_preds": 0
@@ -6990,43 +5423,7 @@
           }
         },
         "chrom_chr20_22_blind_test": {
-          "phase1_fcis": {
-            "n": 6,
-            "hits": 5,
-            "acc": 0.8333,
-            "binom_p": 0.109375,
-            "rho": 0.9429,
-            "spearman_p": 0.004804664723032055,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 6,
-            "hits": 5,
-            "acc": 0.8333,
-            "binom_p": 0.109375,
-            "rho": 0.8857,
-            "spearman_p": 0.01884548104956266,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 6,
-            "hits": 4,
-            "acc": 0.6667,
-            "binom_p": 0.34375,
-            "rho": 0.8286,
-            "spearman_p": 0.04156268221574335,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 6,
-            "hits": 5,
-            "acc": 0.8333,
-            "binom_p": 0.109375,
-            "rho": 0.8857,
-            "spearman_p": 0.01884548104956266,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
+          "immunoaso": {
             "n": 6,
             "hits": 5,
             "acc": 0.8333,
@@ -7109,49 +5506,13 @@
           }
         },
         "ensg_in_p2_train": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 45,
-            "hits": 31,
-            "acc": 0.6889,
-            "binom_p": 0.008047180015637421,
-            "rho": 0.4573,
-            "spearman_p": 0.0015871067473243123,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 45,
-            "hits": 26,
-            "acc": 0.5778,
-            "binom_p": 0.1856490172355052,
-            "rho": 0.3327,
-            "spearman_p": 0.025557278469815214,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 45,
-            "hits": 29,
-            "acc": 0.6444,
-            "binom_p": 0.03622713008127221,
-            "rho": 0.5298,
-            "spearman_p": 0.00018222456020295765,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 45,
-            "hits": 26,
-            "acc": 0.5778,
-            "binom_p": 0.1856490172355052,
-            "rho": 0.4556,
-            "spearman_p": 0.0016612011738267307,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 45,
-            "hits": 28,
-            "acc": 0.6222,
-            "binom_p": 0.0675782254228352,
-            "rho": 0.4689,
-            "spearman_p": 0.001158116057940552,
+            "hits": 35,
+            "acc": 0.7778,
+            "binom_p": 0.00012354389230040397,
+            "rho": 0.5664,
+            "spearman_p": 4.998100905686136e-05,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -7228,47 +5589,11 @@
           }
         },
         "ensg_not_in_p2_train_chr1_17": {
-          "phase1_fcis": {
-            "n": 2,
-            "hits": 2,
-            "acc": 1.0,
-            "binom_p": 0.25,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
+          "immunoaso": {
             "n": 2,
             "hits": 1,
             "acc": 0.5,
             "binom_p": 0.75,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 2,
-            "hits": 1,
-            "acc": 0.5,
-            "binom_p": 0.75,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 2,
-            "hits": 2,
-            "acc": 1.0,
-            "binom_p": 0.25,
-            "rho": 0.0,
-            "spearman_p": 1.0,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 2,
-            "hits": 2,
-            "acc": 1.0,
-            "binom_p": 0.25,
             "rho": 0.0,
             "spearman_p": 1.0,
             "n_zero_preds": 0
@@ -7347,49 +5672,13 @@
           }
         },
         "ensg_not_in_p2_train_chr18_22": {
-          "phase1_fcis": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.7818,
-            "spearman_p": 0.004473162252783043,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.8273,
-            "spearman_p": 0.0016769738964523809,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
+          "immunoaso": {
             "n": 11,
             "hits": 8,
             "acc": 0.7273,
             "binom_p": 0.11328125,
-            "rho": 0.7818,
-            "spearman_p": 0.004473162252783043,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.8273,
-            "spearman_p": 0.0016769738964523809,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 11,
-            "hits": 9,
-            "acc": 0.8182,
-            "binom_p": 0.03271484375,
-            "rho": 0.7455,
-            "spearman_p": 0.008454728885061567,
+            "rho": 0.7545,
+            "spearman_p": 0.007282041008429154,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -7466,49 +5755,13 @@
           }
         },
         "exact_locus_in_p2_train_ref": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 45,
-            "hits": 31,
-            "acc": 0.6889,
-            "binom_p": 0.008047180015637421,
-            "rho": 0.4573,
-            "spearman_p": 0.0015871067473243123,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 45,
-            "hits": 26,
-            "acc": 0.5778,
-            "binom_p": 0.1856490172355052,
-            "rho": 0.3327,
-            "spearman_p": 0.025557278469815214,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 45,
-            "hits": 29,
-            "acc": 0.6444,
-            "binom_p": 0.03622713008127221,
-            "rho": 0.5298,
-            "spearman_p": 0.00018222456020295765,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 45,
-            "hits": 26,
-            "acc": 0.5778,
-            "binom_p": 0.1856490172355052,
-            "rho": 0.4556,
-            "spearman_p": 0.0016612011738267307,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 45,
-            "hits": 28,
-            "acc": 0.6222,
-            "binom_p": 0.0675782254228352,
-            "rho": 0.4689,
-            "spearman_p": 0.001158116057940552,
+            "hits": 35,
+            "acc": 0.7778,
+            "binom_p": 0.00012354389230040397,
+            "rho": 0.5664,
+            "spearman_p": 4.998100905686136e-05,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -7587,49 +5840,13 @@
       },
       "tandem_vs_ale_full": {
         "strict_tandem_3utr": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 34,
-            "hits": 27,
-            "acc": 0.7941,
-            "binom_p": 0.0004106976557523012,
-            "rho": 0.6978,
-            "spearman_p": 4.496144606950003e-06,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 34,
-            "hits": 21,
-            "acc": 0.6176,
-            "binom_p": 0.11474050651304424,
-            "rho": 0.3467,
-            "spearman_p": 0.044577331727946375,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 34,
-            "hits": 23,
-            "acc": 0.6765,
-            "binom_p": 0.028806336456909776,
-            "rho": 0.5789,
-            "spearman_p": 0.00033455094063394034,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 34,
-            "hits": 23,
-            "acc": 0.6765,
-            "binom_p": 0.028806336456909776,
-            "rho": 0.5536,
-            "spearman_p": 0.0006838929179508134,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 34,
-            "hits": 25,
-            "acc": 0.7353,
-            "binom_p": 0.004520592745393515,
-            "rho": 0.593,
-            "spearman_p": 0.00021935563525869663,
+            "hits": 28,
+            "acc": 0.8235,
+            "binom_p": 9.756279177963734e-05,
+            "rho": 0.5976,
+            "spearman_p": 0.00019033818199919498,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -7706,49 +5923,13 @@
           }
         },
         "potential_ALE": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 24,
-            "hits": 15,
-            "acc": 0.625,
-            "binom_p": 0.15372812747955322,
-            "rho": 0.3278,
-            "spearman_p": 0.11785162108888593,
-            "n_zero_preds": 0
-          },
-          "phase2_full": {
-            "n": 24,
-            "hits": 15,
-            "acc": 0.625,
-            "binom_p": 0.15372812747955322,
-            "rho": 0.5104,
-            "spearman_p": 0.010817218599752947,
-            "n_zero_preds": 0
-          },
-          "phase3_term12": {
-            "n": 24,
-            "hits": 15,
-            "acc": 0.625,
-            "binom_p": 0.15372812747955322,
-            "rho": 0.48,
-            "spearman_p": 0.017606488092010337,
-            "n_zero_preds": 0
-          },
-          "phase3_full": {
-            "n": 24,
-            "hits": 14,
-            "acc": 0.5833,
-            "binom_p": 0.27062809467315674,
-            "rho": 0.5009,
-            "spearman_p": 0.012665278925668667,
-            "n_zero_preds": 0
-          },
-          "phase3_ref_h1kb": {
-            "n": 24,
-            "hits": 14,
-            "acc": 0.5833,
-            "binom_p": 0.27062809467315674,
-            "rho": 0.4783,
-            "spearman_p": 0.01808063272650026,
+            "hits": 16,
+            "acc": 0.6667,
+            "binom_p": 0.07579481601715088,
+            "rho": 0.5704,
+            "spearman_p": 0.003607046055332936,
             "n_zero_preds": 0
           },
           "aparent2_official_80_110": {
@@ -7826,35 +6007,11 @@
         }
       },
       "zones_full": {
-        "phase1_fcis": {
+        "immunoaso": {
           "core_n": 45,
-          "core_acc": 0.8444,
+          "core_acc": 0.7333,
           "far_n": 13,
-          "far_acc": 0.3077
-        },
-        "phase2_full": {
-          "core_n": 45,
-          "core_acc": 0.6444,
-          "far_n": 13,
-          "far_acc": 0.5385
-        },
-        "phase3_term12": {
-          "core_n": 45,
-          "core_acc": 0.6889,
-          "far_n": 13,
-          "far_acc": 0.5385
-        },
-        "phase3_full": {
-          "core_n": 45,
-          "core_acc": 0.6667,
-          "far_n": 13,
-          "far_acc": 0.5385
-        },
-        "phase3_ref_h1kb": {
-          "core_n": 45,
-          "core_acc": 0.6667,
-          "far_n": 13,
-          "far_acc": 0.6923
+          "far_acc": 0.8462
         },
         "aparent2_official_80_110": {
           "core_n": 45,
@@ -7906,110 +6063,332 @@
         }
       },
       "mcnemar_full": {
-        "p3_full_vs_phase1_fcis": {
-          "a_only_wins": 5,
-          "b_only_wins": 10,
-          "n_discordant": 15,
-          "mcnemar_p": 0.30175781249999994,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_phase2_full": {
-          "a_only_wins": 3,
-          "b_only_wins": 2,
-          "n_discordant": 5,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_aparent2_official_80_110": {
+        "immunoaso_vs_aparent2_official_80_110": {
           "a_only_wins": 10,
-          "b_only_wins": 13,
-          "n_discordant": 23,
-          "mcnemar_p": 0.6776394844055176,
-          "mcnemar_fdr_bh": 1.0
+          "b_only_wins": 6,
+          "n_discordant": 16,
+          "mcnemar_p": 0.454498291015625,
+          "mcnemar_fdr_bh": 0.636297607421875
         },
-        "p3_full_vs_aparent2_wide_77_127": {
+        "immunoaso_vs_aparent2_wide_77_127": {
           "a_only_wins": 11,
-          "b_only_wins": 13,
-          "n_discordant": 24,
-          "mcnemar_p": 0.8388197422027588,
-          "mcnemar_fdr_bh": 1.0
+          "b_only_wins": 6,
+          "n_discordant": 17,
+          "mcnemar_p": 0.332305908203125,
+          "mcnemar_fdr_bh": 0.6287460327148438
         },
-        "p3_full_vs_polyastrength_cal_T20": {
-          "a_only_wins": 11,
-          "b_only_wins": 12,
-          "n_discordant": 23,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
+        "immunoaso_vs_polyastrength_cal_T20": {
+          "a_only_wins": 13,
+          "b_only_wins": 7,
+          "n_discordant": 20,
+          "mcnemar_p": 0.26317596435546875,
+          "mcnemar_fdr_bh": 0.6287460327148438
         },
-        "p3_full_vs_polyastrength_raw_T10": {
-          "a_only_wins": 12,
-          "b_only_wins": 11,
-          "n_discordant": 23,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
+        "immunoaso_vs_polyastrength_raw_T10": {
+          "a_only_wins": 14,
+          "b_only_wins": 6,
+          "n_discordant": 20,
+          "mcnemar_p": 0.11531829833984375,
+          "mcnemar_fdr_bh": 0.6287460327148438
         },
-        "p3_full_vs_borzoi_524kb_immune_rna": {
-          "a_only_wins": 7,
-          "b_only_wins": 12,
-          "n_discordant": 19,
-          "mcnemar_p": 0.359283447265625,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_borzoi_524kb_all_rna": {
-          "a_only_wins": 7,
-          "b_only_wins": 12,
-          "n_discordant": 19,
-          "mcnemar_p": 0.359283447265625,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_full_vs_borzoi_524kb_immune_pertrack_log": {
-          "a_only_wins": 7,
-          "b_only_wins": 9,
+        "immunoaso_vs_borzoi_524kb_immune_rna": {
+          "a_only_wins": 9,
+          "b_only_wins": 7,
           "n_discordant": 16,
           "mcnemar_p": 0.803619384765625,
-          "mcnemar_fdr_bh": 1.0
+          "mcnemar_fdr_bh": 0.803619384765625
         },
-        "p3_t12_vs_aparent2": {
-          "a_only_wins": 10,
-          "b_only_wins": 12,
-          "n_discordant": 22,
-          "mcnemar_p": 0.8318119049072266,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_t12_vs_polya_T20": {
-          "a_only_wins": 10,
-          "b_only_wins": 10,
-          "n_discordant": 20,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_t12_vs_borzoi_immune": {
-          "a_only_wins": 7,
-          "b_only_wins": 11,
-          "n_discordant": 18,
-          "mcnemar_p": 0.480682373046875,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p3_refh_vs_borzoi_immune": {
-          "a_only_wins": 8,
-          "b_only_wins": 11,
-          "n_discordant": 19,
-          "mcnemar_p": 0.6476058959960938,
-          "mcnemar_fdr_bh": 1.0
-        },
-        "p1_fcis_vs_borzoi_immune": {
-          "a_only_wins": 8,
-          "b_only_wins": 8,
+        "immunoaso_vs_borzoi_524kb_all_rna": {
+          "a_only_wins": 9,
+          "b_only_wins": 7,
           "n_discordant": 16,
-          "mcnemar_p": 1.0,
-          "mcnemar_fdr_bh": 1.0
+          "mcnemar_p": 0.803619384765625,
+          "mcnemar_fdr_bh": 0.803619384765625
         },
-        "p1_fcis_vs_aparent2": {
-          "a_only_wins": 11,
-          "b_only_wins": 9,
-          "n_discordant": 20,
-          "mcnemar_p": 0.8238029479980469,
-          "mcnemar_fdr_bh": 1.0
+        "immunoaso_vs_borzoi_524kb_immune_pertrack_log": {
+          "a_only_wins": 12,
+          "b_only_wins": 7,
+          "n_discordant": 19,
+          "mcnemar_p": 0.359283447265625,
+          "mcnemar_fdr_bh": 0.6287460327148438
+        }
+      },
+      "ablations": {
+        "metrics_full": {
+          "immunoaso_cis_only": {
+            "n": 58,
+            "acc": 0.7241,
+            "hits": 42,
+            "binom_p": 0.00043089112027106327,
+            "rho": 0.5795,
+            "spearman_p": 1.8753161515931805e-06,
+            "n_zero_preds": 0,
+            "topq_n": 15,
+            "topq_hits": 13,
+            "topq_acc": 0.8667,
+            "topq_rho": 0.6893
+          },
+          "immunoaso_term12": {
+            "n": 58,
+            "acc": 0.7586,
+            "hits": 44,
+            "binom_p": 5.0248349634574043e-05,
+            "rho": 0.5655,
+            "spearman_p": 3.7436679306763086e-06,
+            "n_zero_preds": 0,
+            "topq_n": 15,
+            "topq_hits": 13,
+            "topq_acc": 0.8667,
+            "topq_rho": 0.8429
+          }
+        },
+        "training_overlap_full": {
+          "chrom_chr1_17_train_region": {
+            "immunoaso_cis_only": {
+              "n": 47,
+              "hits": 34,
+              "acc": 0.7234,
+              "binom_p": 0.0015438382307593197,
+              "rho": 0.5568,
+              "spearman_p": 4.816295831870516e-05,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 47,
+              "hits": 35,
+              "acc": 0.7447,
+              "binom_p": 0.0005442691032371271,
+              "rho": 0.5534,
+              "spearman_p": 5.465360977588972e-05,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr18_22_unseen_all": {
+            "immunoaso_cis_only": {
+              "n": 11,
+              "hits": 8,
+              "acc": 0.7273,
+              "binom_p": 0.11328125,
+              "rho": 0.7364,
+              "spearman_p": 0.009759535959916904,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 11,
+              "hits": 9,
+              "acc": 0.8182,
+              "binom_p": 0.03271484375,
+              "rho": 0.7909,
+              "spearman_p": 0.003746082953397407,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr18_19_val": {
+            "immunoaso_cis_only": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8,
+              "binom_p": 0.1875,
+              "rho": 1.0,
+              "spearman_p": 1.4042654220543602e-24,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 5,
+              "hits": 4,
+              "acc": 0.8,
+              "binom_p": 0.1875,
+              "rho": 0.7,
+              "spearman_p": 0.1881204043741873,
+              "n_zero_preds": 0
+            }
+          },
+          "chrom_chr20_22_blind_test": {
+            "immunoaso_cis_only": {
+              "n": 6,
+              "hits": 4,
+              "acc": 0.6667,
+              "binom_p": 0.34375,
+              "rho": 0.7714,
+              "spearman_p": 0.07239650145772594,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 6,
+              "hits": 5,
+              "acc": 0.8333,
+              "binom_p": 0.109375,
+              "rho": 0.7714,
+              "spearman_p": 0.07239650145772594,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_in_p2_train": {
+            "immunoaso_cis_only": {
+              "n": 45,
+              "hits": 32,
+              "acc": 0.7111,
+              "binom_p": 0.003304411421140684,
+              "rho": 0.5325,
+              "spearman_p": 0.0001661116008432037,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 45,
+              "hits": 34,
+              "acc": 0.7556,
+              "binom_p": 0.00041204117979987126,
+              "rho": 0.5609,
+              "spearman_p": 6.136793658731254e-05,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_not_in_p2_train_chr1_17": {
+            "immunoaso_cis_only": {
+              "n": 2,
+              "hits": 2,
+              "acc": 1.0,
+              "binom_p": 0.25,
+              "rho": 0.0,
+              "spearman_p": 1.0,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 2,
+              "hits": 1,
+              "acc": 0.5,
+              "binom_p": 0.75,
+              "rho": 0.0,
+              "spearman_p": 1.0,
+              "n_zero_preds": 0
+            }
+          },
+          "ensg_not_in_p2_train_chr18_22": {
+            "immunoaso_cis_only": {
+              "n": 11,
+              "hits": 8,
+              "acc": 0.7273,
+              "binom_p": 0.11328125,
+              "rho": 0.7364,
+              "spearman_p": 0.009759535959916904,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 11,
+              "hits": 9,
+              "acc": 0.8182,
+              "binom_p": 0.03271484375,
+              "rho": 0.7909,
+              "spearman_p": 0.003746082953397407,
+              "n_zero_preds": 0
+            }
+          },
+          "exact_locus_in_p2_train_ref": {
+            "immunoaso_cis_only": {
+              "n": 45,
+              "hits": 32,
+              "acc": 0.7111,
+              "binom_p": 0.003304411421140684,
+              "rho": 0.5325,
+              "spearman_p": 0.0001661116008432037,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 45,
+              "hits": 34,
+              "acc": 0.7556,
+              "binom_p": 0.00041204117979987126,
+              "rho": 0.5609,
+              "spearman_p": 6.136793658731254e-05,
+              "n_zero_preds": 0
+            }
+          }
+        },
+        "tandem_vs_ale_full": {
+          "strict_tandem_3utr": {
+            "immunoaso_cis_only": {
+              "n": 34,
+              "hits": 27,
+              "acc": 0.7941,
+              "binom_p": 0.0004106976557523012,
+              "rho": 0.6929,
+              "spearman_p": 5.585276878998512e-06,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 34,
+              "hits": 27,
+              "acc": 0.7941,
+              "binom_p": 0.0004106976557523012,
+              "rho": 0.5988,
+              "spearman_p": 0.0001832040125454865,
+              "n_zero_preds": 0
+            }
+          },
+          "potential_ALE": {
+            "immunoaso_cis_only": {
+              "n": 24,
+              "hits": 15,
+              "acc": 0.625,
+              "binom_p": 0.15372812747955322,
+              "rho": 0.42,
+              "spearman_p": 0.041019600014112874,
+              "n_zero_preds": 0
+            },
+            "immunoaso_term12": {
+              "n": 24,
+              "hits": 17,
+              "acc": 0.7083,
+              "binom_p": 0.03195732831954956,
+              "rho": 0.5748,
+              "spearman_p": 0.0033043318250364634,
+              "n_zero_preds": 0
+            }
+          }
+        },
+        "zones_full": {
+          "immunoaso_cis_only": {
+            "core_n": 45,
+            "core_acc": 0.8222,
+            "far_n": 13,
+            "far_acc": 0.3846
+          },
+          "immunoaso_term12": {
+            "core_n": 45,
+            "core_acc": 0.7333,
+            "far_n": 13,
+            "far_acc": 0.8462
+          }
+        },
+        "mcnemar": {
+          "immunoaso_vs_immunoaso_cis_only": {
+            "a_only_wins": 7,
+            "b_only_wins": 5,
+            "n_discordant": 12,
+            "mcnemar_p": 0.7744140625,
+            "mcnemar_fdr_bh": 1.0
+          },
+          "immunoaso_vs_immunoaso_term12": {
+            "a_only_wins": 2,
+            "b_only_wins": 2,
+            "n_discordant": 4,
+            "mcnemar_p": 1.0,
+            "mcnemar_fdr_bh": 1.0
+          },
+          "immunoaso_cis_only_vs_borzoi_immune": {
+            "a_only_wins": 10,
+            "b_only_wins": 10,
+            "n_discordant": 20,
+            "mcnemar_p": 1.0,
+            "mcnemar_fdr_bh": 1.0
+          },
+          "immunoaso_term12_vs_borzoi_immune": {
+            "a_only_wins": 9,
+            "b_only_wins": 7,
+            "n_discordant": 16,
+            "mcnemar_p": 0.803619384765625,
+            "mcnemar_fdr_bh": 1.0
+          }
         }
       },
       "borzoi_exact_paired_subset": {
@@ -8017,49 +6396,13 @@
         "pairing_coverage_pct": 100.0,
         "training_overlap": {
           "chrom_chr1_17_train_region": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 47,
-              "hits": 33,
-              "acc": 0.7021,
-              "binom_p": 0.003971363254741787,
-              "rho": 0.4906,
-              "spearman_p": 0.0004631116298721227,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 47,
-              "hits": 27,
-              "acc": 0.5745,
-              "binom_p": 0.19084669883160638,
-              "rho": 0.3276,
-              "spearman_p": 0.024589310511077968,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 47,
-              "hits": 30,
-              "acc": 0.6383,
-              "binom_p": 0.03947034684074423,
-              "rho": 0.5271,
-              "spearman_p": 0.00014110044648399205,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 47,
-              "hits": 28,
-              "acc": 0.5957,
-              "binom_p": 0.12148010864166278,
-              "rho": 0.482,
-              "spearman_p": 0.0006029901968689434,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 47,
-              "hits": 30,
-              "acc": 0.6383,
-              "binom_p": 0.03947034684074423,
-              "rho": 0.5076,
-              "spearman_p": 0.0002704050699569576,
+              "hits": 36,
+              "acc": 0.766,
+              "binom_p": 0.00017300057015745549,
+              "rho": 0.5583,
+              "spearman_p": 4.5489179841944394e-05,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -8136,49 +6479,13 @@
             }
           },
           "chrom_chr18_22_unseen_all": {
-            "phase1_fcis": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.7818,
-              "spearman_p": 0.004473162252783043,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.8273,
-              "spearman_p": 0.0016769738964523809,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
+            "immunoaso": {
               "n": 11,
               "hits": 8,
               "acc": 0.7273,
               "binom_p": 0.11328125,
-              "rho": 0.7818,
-              "spearman_p": 0.004473162252783043,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.8273,
-              "spearman_p": 0.0016769738964523809,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.7455,
-              "spearman_p": 0.008454728885061567,
+              "rho": 0.7545,
+              "spearman_p": 0.007282041008429154,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -8255,47 +6562,11 @@
             }
           },
           "chrom_chr18_19_val": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 5,
-              "hits": 4,
-              "acc": 0.8,
-              "binom_p": 0.1875,
-              "rho": 1.0,
-              "spearman_p": 1.4042654220543602e-24,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 5,
-              "hits": 4,
-              "acc": 0.8,
-              "binom_p": 0.1875,
-              "rho": 0.7,
-              "spearman_p": 0.1881204043741873,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 5,
-              "hits": 4,
-              "acc": 0.8,
-              "binom_p": 0.1875,
-              "rho": 0.7,
-              "spearman_p": 0.1881204043741873,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 5,
-              "hits": 4,
-              "acc": 0.8,
-              "binom_p": 0.1875,
-              "rho": 0.7,
-              "spearman_p": 0.1881204043741873,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 5,
-              "hits": 4,
-              "acc": 0.8,
-              "binom_p": 0.1875,
+              "hits": 3,
+              "acc": 0.6,
+              "binom_p": 0.5,
               "rho": 0.7,
               "spearman_p": 0.1881204043741873,
               "n_zero_preds": 0
@@ -8374,43 +6645,7 @@
             }
           },
           "chrom_chr20_22_blind_test": {
-            "phase1_fcis": {
-              "n": 6,
-              "hits": 5,
-              "acc": 0.8333,
-              "binom_p": 0.109375,
-              "rho": 0.9429,
-              "spearman_p": 0.004804664723032055,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 6,
-              "hits": 5,
-              "acc": 0.8333,
-              "binom_p": 0.109375,
-              "rho": 0.8857,
-              "spearman_p": 0.01884548104956266,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 6,
-              "hits": 4,
-              "acc": 0.6667,
-              "binom_p": 0.34375,
-              "rho": 0.8286,
-              "spearman_p": 0.04156268221574335,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 6,
-              "hits": 5,
-              "acc": 0.8333,
-              "binom_p": 0.109375,
-              "rho": 0.8857,
-              "spearman_p": 0.01884548104956266,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
+            "immunoaso": {
               "n": 6,
               "hits": 5,
               "acc": 0.8333,
@@ -8493,49 +6728,13 @@
             }
           },
           "ensg_in_p2_train": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 45,
-              "hits": 31,
-              "acc": 0.6889,
-              "binom_p": 0.008047180015637421,
-              "rho": 0.4573,
-              "spearman_p": 0.0015871067473243123,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 45,
-              "hits": 26,
-              "acc": 0.5778,
-              "binom_p": 0.1856490172355052,
-              "rho": 0.3327,
-              "spearman_p": 0.025557278469815214,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 45,
-              "hits": 29,
-              "acc": 0.6444,
-              "binom_p": 0.03622713008127221,
-              "rho": 0.5298,
-              "spearman_p": 0.00018222456020295765,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 45,
-              "hits": 26,
-              "acc": 0.5778,
-              "binom_p": 0.1856490172355052,
-              "rho": 0.4556,
-              "spearman_p": 0.0016612011738267307,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 45,
-              "hits": 28,
-              "acc": 0.6222,
-              "binom_p": 0.0675782254228352,
-              "rho": 0.4689,
-              "spearman_p": 0.001158116057940552,
+              "hits": 35,
+              "acc": 0.7778,
+              "binom_p": 0.00012354389230040397,
+              "rho": 0.5664,
+              "spearman_p": 4.998100905686136e-05,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -8612,47 +6811,11 @@
             }
           },
           "ensg_not_in_p2_train_chr1_17": {
-            "phase1_fcis": {
-              "n": 2,
-              "hits": 2,
-              "acc": 1.0,
-              "binom_p": 0.25,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
+            "immunoaso": {
               "n": 2,
               "hits": 1,
               "acc": 0.5,
               "binom_p": 0.75,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 2,
-              "hits": 1,
-              "acc": 0.5,
-              "binom_p": 0.75,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 2,
-              "hits": 2,
-              "acc": 1.0,
-              "binom_p": 0.25,
-              "rho": 0.0,
-              "spearman_p": 1.0,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 2,
-              "hits": 2,
-              "acc": 1.0,
-              "binom_p": 0.25,
               "rho": 0.0,
               "spearman_p": 1.0,
               "n_zero_preds": 0
@@ -8731,49 +6894,13 @@
             }
           },
           "ensg_not_in_p2_train_chr18_22": {
-            "phase1_fcis": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.7818,
-              "spearman_p": 0.004473162252783043,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.8273,
-              "spearman_p": 0.0016769738964523809,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
+            "immunoaso": {
               "n": 11,
               "hits": 8,
               "acc": 0.7273,
               "binom_p": 0.11328125,
-              "rho": 0.7818,
-              "spearman_p": 0.004473162252783043,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.8273,
-              "spearman_p": 0.0016769738964523809,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 11,
-              "hits": 9,
-              "acc": 0.8182,
-              "binom_p": 0.03271484375,
-              "rho": 0.7455,
-              "spearman_p": 0.008454728885061567,
+              "rho": 0.7545,
+              "spearman_p": 0.007282041008429154,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -8850,49 +6977,13 @@
             }
           },
           "exact_locus_in_p2_train_ref": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 45,
-              "hits": 31,
-              "acc": 0.6889,
-              "binom_p": 0.008047180015637421,
-              "rho": 0.4573,
-              "spearman_p": 0.0015871067473243123,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 45,
-              "hits": 26,
-              "acc": 0.5778,
-              "binom_p": 0.1856490172355052,
-              "rho": 0.3327,
-              "spearman_p": 0.025557278469815214,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 45,
-              "hits": 29,
-              "acc": 0.6444,
-              "binom_p": 0.03622713008127221,
-              "rho": 0.5298,
-              "spearman_p": 0.00018222456020295765,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 45,
-              "hits": 26,
-              "acc": 0.5778,
-              "binom_p": 0.1856490172355052,
-              "rho": 0.4556,
-              "spearman_p": 0.0016612011738267307,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 45,
-              "hits": 28,
-              "acc": 0.6222,
-              "binom_p": 0.0675782254228352,
-              "rho": 0.4689,
-              "spearman_p": 0.001158116057940552,
+              "hits": 35,
+              "acc": 0.7778,
+              "binom_p": 0.00012354389230040397,
+              "rho": 0.5664,
+              "spearman_p": 4.998100905686136e-05,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -8971,49 +7062,13 @@
         },
         "tandem_vs_ale": {
           "strict_tandem_3utr": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 34,
-              "hits": 27,
-              "acc": 0.7941,
-              "binom_p": 0.0004106976557523012,
-              "rho": 0.6978,
-              "spearman_p": 4.496144606950003e-06,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 34,
-              "hits": 21,
-              "acc": 0.6176,
-              "binom_p": 0.11474050651304424,
-              "rho": 0.3467,
-              "spearman_p": 0.044577331727946375,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 34,
-              "hits": 23,
-              "acc": 0.6765,
-              "binom_p": 0.028806336456909776,
-              "rho": 0.5789,
-              "spearman_p": 0.00033455094063394034,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 34,
-              "hits": 23,
-              "acc": 0.6765,
-              "binom_p": 0.028806336456909776,
-              "rho": 0.5536,
-              "spearman_p": 0.0006838929179508134,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 34,
-              "hits": 25,
-              "acc": 0.7353,
-              "binom_p": 0.004520592745393515,
-              "rho": 0.593,
-              "spearman_p": 0.00021935563525869663,
+              "hits": 28,
+              "acc": 0.8235,
+              "binom_p": 9.756279177963734e-05,
+              "rho": 0.5976,
+              "spearman_p": 0.00019033818199919498,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -9090,49 +7145,13 @@
             }
           },
           "potential_ALE": {
-            "phase1_fcis": {
+            "immunoaso": {
               "n": 24,
-              "hits": 15,
-              "acc": 0.625,
-              "binom_p": 0.15372812747955322,
-              "rho": 0.3278,
-              "spearman_p": 0.11785162108888593,
-              "n_zero_preds": 0
-            },
-            "phase2_full": {
-              "n": 24,
-              "hits": 15,
-              "acc": 0.625,
-              "binom_p": 0.15372812747955322,
-              "rho": 0.5104,
-              "spearman_p": 0.010817218599752947,
-              "n_zero_preds": 0
-            },
-            "phase3_term12": {
-              "n": 24,
-              "hits": 15,
-              "acc": 0.625,
-              "binom_p": 0.15372812747955322,
-              "rho": 0.48,
-              "spearman_p": 0.017606488092010337,
-              "n_zero_preds": 0
-            },
-            "phase3_full": {
-              "n": 24,
-              "hits": 14,
-              "acc": 0.5833,
-              "binom_p": 0.27062809467315674,
-              "rho": 0.5009,
-              "spearman_p": 0.012665278925668667,
-              "n_zero_preds": 0
-            },
-            "phase3_ref_h1kb": {
-              "n": 24,
-              "hits": 14,
-              "acc": 0.5833,
-              "binom_p": 0.27062809467315674,
-              "rho": 0.4783,
-              "spearman_p": 0.01808063272650026,
+              "hits": 16,
+              "acc": 0.6667,
+              "binom_p": 0.07579481601715088,
+              "rho": 0.5704,
+              "spearman_p": 0.003607046055332936,
               "n_zero_preds": 0
             },
             "aparent2_official_80_110": {
@@ -9210,70 +7229,18 @@
           }
         },
         "metrics": {
-          "phase1_fcis": {
+          "immunoaso": {
             "n": 58,
-            "acc": 0.7241,
-            "hits": 42,
-            "binom_p": 0.00043089112027106327,
-            "rho": 0.5308,
-            "spearman_p": 1.8187367257543455e-05,
+            "acc": 0.7586,
+            "hits": 44,
+            "binom_p": 5.0248349634574043e-05,
+            "rho": 0.5754,
+            "spearman_p": 2.3053777584669845e-06,
             "n_zero_preds": 0,
             "topq_n": 15,
             "topq_hits": 13,
             "topq_acc": 0.8667,
-            "topq_rho": 0.7429
-          },
-          "phase2_full": {
-            "n": 58,
-            "acc": 0.6207,
-            "hits": 36,
-            "binom_p": 0.04347444986495551,
-            "rho": 0.3959,
-            "spearman_p": 0.0020952962161877903,
-            "n_zero_preds": 0,
-            "topq_n": 15,
-            "topq_hits": 13,
-            "topq_acc": 0.8667,
-            "topq_rho": 0.7857
-          },
-          "phase3_term12": {
-            "n": 58,
-            "acc": 0.6552,
-            "hits": 38,
-            "binom_p": 0.012373017921220402,
-            "rho": 0.516,
-            "spearman_p": 3.385561133679832e-05,
-            "n_zero_preds": 0,
-            "topq_n": 15,
-            "topq_hits": 13,
-            "topq_acc": 0.8667,
-            "topq_rho": 0.825
-          },
-          "phase3_full": {
-            "n": 58,
-            "acc": 0.6379,
-            "hits": 37,
-            "binom_p": 0.023970162035833492,
-            "rho": 0.4983,
-            "spearman_p": 6.876928861598328e-05,
-            "n_zero_preds": 0,
-            "topq_n": 15,
-            "topq_hits": 13,
-            "topq_acc": 0.8667,
-            "topq_rho": 0.7286
-          },
-          "phase3_ref_h1kb": {
-            "n": 58,
-            "acc": 0.6724,
-            "hits": 39,
-            "binom_p": 0.005964069857881589,
-            "rho": 0.5278,
-            "spearman_p": 2.064204166371476e-05,
-            "n_zero_preds": 0,
-            "topq_n": 15,
-            "topq_hits": 13,
-            "topq_acc": 0.8667,
-            "topq_rho": 0.675
+            "topq_rho": 0.8179
           },
           "aparent2_official_80_110": {
             "n": 58,
@@ -9381,35 +7348,11 @@
           }
         },
         "zones": {
-          "phase1_fcis": {
+          "immunoaso": {
             "core_n": 45,
-            "core_acc": 0.8444,
+            "core_acc": 0.7333,
             "far_n": 13,
-            "far_acc": 0.3077
-          },
-          "phase2_full": {
-            "core_n": 45,
-            "core_acc": 0.6444,
-            "far_n": 13,
-            "far_acc": 0.5385
-          },
-          "phase3_term12": {
-            "core_n": 45,
-            "core_acc": 0.6889,
-            "far_n": 13,
-            "far_acc": 0.5385
-          },
-          "phase3_full": {
-            "core_n": 45,
-            "core_acc": 0.6667,
-            "far_n": 13,
-            "far_acc": 0.5385
-          },
-          "phase3_ref_h1kb": {
-            "core_n": 45,
-            "core_acc": 0.6667,
-            "far_n": 13,
-            "far_acc": 0.6923
+            "far_acc": 0.8462
           },
           "aparent2_official_80_110": {
             "core_n": 45,
@@ -9461,110 +7404,54 @@
           }
         },
         "mcnemar": {
-          "p3_full_vs_phase1_fcis": {
-            "a_only_wins": 5,
-            "b_only_wins": 10,
-            "n_discordant": 15,
-            "mcnemar_p": 0.30175781249999994,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_phase2_full": {
-            "a_only_wins": 3,
-            "b_only_wins": 2,
-            "n_discordant": 5,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_aparent2_official_80_110": {
+          "immunoaso_vs_aparent2_official_80_110": {
             "a_only_wins": 10,
-            "b_only_wins": 13,
-            "n_discordant": 23,
-            "mcnemar_p": 0.6776394844055176,
-            "mcnemar_fdr_bh": 1.0
+            "b_only_wins": 6,
+            "n_discordant": 16,
+            "mcnemar_p": 0.454498291015625,
+            "mcnemar_fdr_bh": 0.636297607421875
           },
-          "p3_full_vs_aparent2_wide_77_127": {
+          "immunoaso_vs_aparent2_wide_77_127": {
             "a_only_wins": 11,
-            "b_only_wins": 13,
-            "n_discordant": 24,
-            "mcnemar_p": 0.8388197422027588,
-            "mcnemar_fdr_bh": 1.0
+            "b_only_wins": 6,
+            "n_discordant": 17,
+            "mcnemar_p": 0.332305908203125,
+            "mcnemar_fdr_bh": 0.6287460327148438
           },
-          "p3_full_vs_polyastrength_cal_T20": {
-            "a_only_wins": 11,
-            "b_only_wins": 12,
-            "n_discordant": 23,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
+          "immunoaso_vs_polyastrength_cal_T20": {
+            "a_only_wins": 13,
+            "b_only_wins": 7,
+            "n_discordant": 20,
+            "mcnemar_p": 0.26317596435546875,
+            "mcnemar_fdr_bh": 0.6287460327148438
           },
-          "p3_full_vs_polyastrength_raw_T10": {
-            "a_only_wins": 12,
-            "b_only_wins": 11,
-            "n_discordant": 23,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
+          "immunoaso_vs_polyastrength_raw_T10": {
+            "a_only_wins": 14,
+            "b_only_wins": 6,
+            "n_discordant": 20,
+            "mcnemar_p": 0.11531829833984375,
+            "mcnemar_fdr_bh": 0.6287460327148438
           },
-          "p3_full_vs_borzoi_524kb_immune_rna": {
-            "a_only_wins": 7,
-            "b_only_wins": 12,
-            "n_discordant": 19,
-            "mcnemar_p": 0.359283447265625,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_borzoi_524kb_all_rna": {
-            "a_only_wins": 7,
-            "b_only_wins": 12,
-            "n_discordant": 19,
-            "mcnemar_p": 0.359283447265625,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_full_vs_borzoi_524kb_immune_pertrack_log": {
-            "a_only_wins": 7,
-            "b_only_wins": 9,
+          "immunoaso_vs_borzoi_524kb_immune_rna": {
+            "a_only_wins": 9,
+            "b_only_wins": 7,
             "n_discordant": 16,
             "mcnemar_p": 0.803619384765625,
-            "mcnemar_fdr_bh": 1.0
+            "mcnemar_fdr_bh": 0.803619384765625
           },
-          "p3_t12_vs_aparent2": {
-            "a_only_wins": 10,
-            "b_only_wins": 12,
-            "n_discordant": 22,
-            "mcnemar_p": 0.8318119049072266,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_t12_vs_polya_T20": {
-            "a_only_wins": 10,
-            "b_only_wins": 10,
-            "n_discordant": 20,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_t12_vs_borzoi_immune": {
-            "a_only_wins": 7,
-            "b_only_wins": 11,
-            "n_discordant": 18,
-            "mcnemar_p": 0.480682373046875,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p3_refh_vs_borzoi_immune": {
-            "a_only_wins": 8,
-            "b_only_wins": 11,
-            "n_discordant": 19,
-            "mcnemar_p": 0.6476058959960938,
-            "mcnemar_fdr_bh": 1.0
-          },
-          "p1_fcis_vs_borzoi_immune": {
-            "a_only_wins": 8,
-            "b_only_wins": 8,
+          "immunoaso_vs_borzoi_524kb_all_rna": {
+            "a_only_wins": 9,
+            "b_only_wins": 7,
             "n_discordant": 16,
-            "mcnemar_p": 1.0,
-            "mcnemar_fdr_bh": 1.0
+            "mcnemar_p": 0.803619384765625,
+            "mcnemar_fdr_bh": 0.803619384765625
           },
-          "p1_fcis_vs_aparent2": {
-            "a_only_wins": 11,
-            "b_only_wins": 9,
-            "n_discordant": 20,
-            "mcnemar_p": 0.8238029479980469,
-            "mcnemar_fdr_bh": 1.0
+          "immunoaso_vs_borzoi_524kb_immune_pertrack_log": {
+            "a_only_wins": 12,
+            "b_only_wins": 7,
+            "n_discordant": 19,
+            "mcnemar_p": 0.359283447265625,
+            "mcnemar_fdr_bh": 0.6287460327148438
           }
         }
       }

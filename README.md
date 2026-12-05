@@ -5,41 +5,41 @@
 [![C++17 OpenMP](https://img.shields.io/badge/C%2B%2B17-OpenMP-00599C.svg)](build_cpp.py)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**ImmunoASO** is a structurally decomposed causal framework for modeling human alternative polyadenylation (APA) across cis-regulatory sequences, endogenous multi-PAS loci, RNA-binding protein (RBP) knockdown interventions (`do(RBP = 0)`), and biophysical steric-blocking antisense oligonucleotide perturbations (`do(ASO)`), paired with an autoimmune steric-blocking ASO safety and off-target screening pipeline.
+**ImmunoASO** is a single unified end-to-end causal model (`1.33M` trainable parameters in one checkpoint, paired with a frozen 126-RBP foundation encoder) for modeling human alternative polyadenylation (APA) across cis-regulatory sequences, endogenous multi-PAS loci, RNA-binding protein (RBP) knockdown interventions (`do(RBP = 0)`), and biophysical steric-blocking antisense oligonucleotide perturbations (`do(ASO)`), together with an autoimmune steric-blocking ASO safety and off-target screening pipeline.
 
 <p align="center">
   <img src="docs/figures/placeholder_main_figure.svg" width="96%" alt="Placeholder for ImmunoASO four-pillar overview schematic">
 </p>
 
-*Figure 1 (placeholder). Overview of the four-pillar ImmunoASO architecture, linking cis-regulatory encoding, endogenous multi-PAS competition, interventional RBP knockdowns, and zero-shot biophysical ASO steric perturbation.*
+*Figure 1 (placeholder). Overview of the unified ImmunoASO architecture, jointly coupling cis-regulatory encoding, endogenous multi-PAS competition, interventional RBP knockdowns, and zero-shot biophysical ASO steric perturbation.*
 
 ---
 
 ## Architecture Overview
 
-ImmunoASO factorizes endogenous polyadenylation site (PAS) selection into four modular components evaluated in strict `float32` (TF32 disabled; `float64` softmax for multi-PAS variant aggregation):
+**ImmunoASO** is trained end-to-end as **one unified neural model** ([`ImmunoASOUnified`](immunoaso/models/causal_apa_v2.py), `1,333,651` trainable parameters saved in a single checkpoint `checkpoints/causal_v2/immunoaso_unified_best_ema.pt`, trained via [`train/causal_v2/train_immunoaso_unified.py`](train/causal_v2/train_immunoaso_unified.py)) and evaluated in strict IEEE `float32` (TF32 disabled; `float64` softmax for multi-PAS variant and ASO aggregation):
 
-1. **Cis-Regulatory Encoder (`f_cis`, `1.03M` parameters)**: A 205-nt dilated residual CNN ([`immunoaso/models/causal_apa_v2.py`](immunoaso/models/causal_apa_v2.py), [`train/causal_v2/train_phase1_v2_and_sota.py`](train/causal_v2/train_phase1_v2_and_sota.py)) trained on 4-channel DNA sequences aligned at the canonical cleavage signal element (index 70) from massively parallel reporter assays (MPRA), with library-specific distal bias terms discarded during variant and endogenous inference.
-2. **Endogenous Multi-PAS Competition Module (`383K` parameters)**: Combines `f_cis`, exact 9-column locus geometry, 1,024-nt 126-RBP foundation representations ([`immunoaso/models/rbp_encoder.py`](immunoaso/models/rbp_encoder.py), pretrained on ENCODE GRCh38 eCLIP `chr1–17`), and organ-balanced tissue/immune cell-state conditioning across PolyASite 2.0, GTEx (Z-scores standardized strictly on the 44 training tissues), and primary human immune subsets ([`train/causal_v2/train_phase2_endogenous.py`](train/causal_v2/train_phase2_endogenous.py)), with zero held-out tissue peeking during checkpoint selection.
-3. **Interventional `do(RBP = 0)` Module (`385K` parameters)**: Implements a Pearl `do(RBP_r = 0)` knockdown operator (no universal shortening bias `psi_u`; `gamma_rbp[CPSF6] = +0.1064`) with anti-Simpson anchoring and a covariate-deconfounded affectedness head trained on TREND-DB and LABRAT RNAi perturbations ([`train/causal_v2/train_phase3_causal_kd.py`](train/causal_v2/train_phase3_causal_kd.py)). Twenty held-out unseen eCLIP RBPs (`max_res = 0.0`, `max_delta_kd_cell = 0.0` asserted) and six held-out GTEx tissues are strictly excluded from training and model selection.
-4. **Biophysical `do(ASO)` Operator & Native Kernels**: Zero-shot steric-blocking operator with zero fitted ASO parameters ([`immunoaso/models/aso_operator.py`](immunoaso/models/aso_operator.py)) combining 37 °C statistical-mechanical duplex occupancy (`M1`, `RT = 0.61632 kcal/mol`, `mu_hyb = -16.0 kcal/mol`), full 20-nt per-base `ViennaRNA` partition-function opening energy (`M2`, `ΔG_open = max(0, PF_con - PF_wt)`, `max_bp_span = 150`), and pure neural `MC16` 126-RBP steric eviction (`M3`, zero blanket cap and zero asymmetric `ds_refold` injection). Feature extraction, off-target scanning, and thermodynamics post-processing are accelerated `2.1×–95.2×` (`max_abs_diff = 0`) by C++17/OpenMP kernels ([`immunoaso/csrc/immunoaso_core.cpp`](immunoaso/csrc/immunoaso_core.cpp), [`immunoaso/accel.py`](immunoaso/accel.py)).
+1. **Bundled Cis-Regulatory Encoder (`1.03M` parameters)**: A pure-local 205-nt dilated residual CNN aligned at the canonical cleavage signal element (index 70) and jointly trained with massively parallel reporter assay (MPRA) replay alongside endogenous and interventional supervision. Library-specific distal bias terms are discarded at inference, and pointwise cis logits (`term1_cis = alpha_cis * f_cis + alpha_band * f_cis_band`, `alpha_cis, alpha_band > 0`) are added strictly outside cross-PAS attention (`∂term2_geo / ∂f_cis = 0`), guaranteeing monotonicity when perturbing an individual PAS.
+2. **Opaque-Branch-Free Endogenous Multi-PAS Geometry (`use_h1kb = False`)**: Replaces any opaque 1,280-dim black-box embedding with exact `int64` genomic-distance pairwise attention (`0.0 bp` coordinate error) over 9-column locus geometry, 8 local cis-motif statistics, and gated 126-RBP binding probabilities from the frozen 1,024-nt ENCODE eCLIP encoder ([`immunoaso/models/rbp_encoder.py`](immunoaso/models/rbp_encoder.py), pretrained on `chr1–17`), conditioned on organ-balanced GTEx (Z-scores standardized strictly on the 44 training tissues), PolyASite 2.0, and primary human immune cell states with zero held-out tissue peeking.
+3. **Interventional `do(RBP = 0)` Operator**: Implements exact Pearl counterfactual RBP removal (no universal shortening bias; positive `gamma_rbp[CPSF6] = +0.0622`; zero knockdown gradient into `gamma_rbp` or the decoupled observational global-length head) plus biophysical operators for 10 non-eCLIP core cleavage-and-polyadenylation (CPA) subunits and covariate-deconfounded affectedness heads trained on TREND-DB and LABRAT RNAi perturbations. Twenty unseen eCLIP RBPs (`max_residual = 0.0`, `max_delta_kd_cell = 0.0` verified) and six held-out GTEx tissues are strictly excluded from training and checkpoint selection.
+4. **Zero-Shot Biophysical `do(ASO)` Operator & Native Kernels**: Zero-parameter steric-blocking operator ([`immunoaso/models/aso_operator.py`](immunoaso/models/aso_operator.py)) combining 37 °C statistical-mechanical duplex occupancy (`M1`, `RT = 0.61632 kcal/mol`, `mu_hyb = -16.0 kcal/mol`), full 20-nt per-base `ViennaRNA` partition-function opening energy (`M2`, `ΔG_open = max(0, PF_con - PF_wt)`, `max_bp_span = 150`), and pure neural `MC16` 126-RBP steric eviction (`M3`, zero blanket cap, zero `h_1kb` branch, and zero asymmetric `ds_refold` injection). Feature extraction, off-target scanning, and thermodynamics post-processing are accelerated `2.1×–95.2×` (`max_abs_diff = 0`) by C++17/OpenMP kernels ([`immunoaso/csrc/immunoaso_core.cpp`](immunoaso/csrc/immunoaso_core.cpp), [`immunoaso/accel.py`](immunoaso/accel.py)).
 
 ---
 
 ## Benchmark Summary
 
-All metrics below are extracted directly from the locked JSON/CSV artifacts in [`results/`](results/), computed in strict `float32` without post-hoc sign flipping, with training chromosomes (`chr1–17`) strictly separated from held-out test chromosomes (`chr20–22`) and all 12 blind wet-lab ASO genes permanently excluded from APA training supervision.
+All metrics below are extracted directly from the locked JSON/CSV artifacts in [`results/`](results/) generated by the **single unified `ImmunoASO` checkpoint** (`checkpoints/causal_v2/immunoaso_unified_best_ema.pt`), evaluated in strict `float32` (`float64` softmax) without post-hoc sign flipping, with training chromosomes (`chr1–17`) strictly separated from held-out test chromosomes (`chr20–22`) and all 12 blind wet-lab ASO genes permanently excluded from APA training supervision.
 
 ### Four-Pillar Summary
 
-| Benchmark & Evaluation Split | Primary ImmunoASO Result | External Reference / Context | Source Artifact |
+| Benchmark & Evaluation Split | Unified ImmunoASO Result | External Reference / Context | Source Artifact |
 | :--- | :--- | :--- | :--- |
-| **Cis MPRA** (`n = 21,734` measured variants) | Overall `r = 0.8633` (`ρ = 0.5729`); SNV (`n = 17,591`) `r = 0.7154`; CFIm `TGTA` (`n = 4,141`) `r = 0.9566` | `APARENT2 [80:110]`: `r = 0.8834` (`SNV 0.7401`, `TGTA 0.9606`); `PolyaStrength`: `r = 0.8135` (`SNV 0.6431`) | [`causal_v2_phase1_v2_reviewer_clean_4sota.json`](results/causal_v2_phase1_v2_reviewer_clean_4sota.json) |
-| **Endogenous & Cross-Tissue APA** (`chr20–22`, `721` loci, zero held-out peeking) | Static PolyASite 2.0: `WUI r = 0.7312` (Endogenous) / **`0.7334`** (Full), `PAU r = 0.8134`, `KL = 0.4303` / `0.4376`; Immune `CD4 Stim/Naive` `73.1%` / `70.3%` (`>=0.05`), `Naive T/B` **`81.4%`** / `78.0%` (`>=0.10`); 6 held-out GTEx `demeaned_rho = 0.449` / `0.448` | Empirical tissue-mean constant baseline on 6 held-out GTEx tissues: `ρ = 0.4864`; within-pair gene-specific `mean_pair_rho = +0.0500` (Full), `Brain_BA9/Liver = 62.2%`, `Colon/Spleen = 32.7%` | [`causal_v2_phase2_gate2_results.json`](results/causal_v2_phase2_gate2_results.json)<br>[`causal_v2_phase3_gate3_results.json`](results/causal_v2_phase3_gate3_results.json) |
-| **Interventional `do(RBP = 0)`** (`chr20–22`, `psi_u` removed) | TREND-DB seen eCLIP: `72.9%` (`94/129`, `p = 1.0e-7`, `ρ = +0.414`); Core CPA 14: **`70.7%`** (`198/280`, `p = 1.5e-12`, `ρ = +0.472`; `CPSF6 94.4%`, `NUDT21 89.6%`); `0/12` degenerate unseen RBPs (`MATR3 ρ = +0.421`, `KHSRP +0.496`, `U2AF1 +0.363`, `MBNL1 69.2%`) | Endogenous zero-KD baseline: `55.8%` (`ρ = +0.084`). *Limits*: aggregate unseen-RBP direction modest (`TREND 45.9%`, `LABRAT 51.5%`); 1:1 covariate-matched AUROC `0.5052–0.6173` | [`causal_v2_phase3_gate3_results.json`](results/causal_v2_phase3_gate3_results.json) |
-| **Blind Wet-Lab APA-ASO** (pure neural `MC16`, `0` ASO params, `0` `ds_refold`) | Monotonic Human-24 (`T19` / `TrueT17`): `M0 0.8392 (0.7051 / 0.7115)` → `M1 0.8951 (0.8077 / 0.7115)` → `M2 0.8951 (0.8077 / 0.7115)` → `M3 0.9021 (0.8205 / 0.7308)`; `GrpA PAU = 1.0000`, `NEAT1 5-walk ρ = +0.900` (`M3b +1.000`), `Mouse-5 = 4/4` | `APARENT2 [77:127]`: `0.9580 (0.9231 / 0.8846)`, `NEAT1 +0.700`; `APARENT2 [80:110]`: `0.9441 (0.8974 / 0.8462)`; `PolyaStrength`: `0.9510 (0.9103 / 0.8654)`. Symmetric `+ds_refold`: `AP2 [77:127] 0.9790 / 0.9423`, `ImmunoASO M3 0.9161 / 0.7692` (`NEAT1 +1.00`, `DUX4 +0.50`) | [`causal_v2_phase4_pillar4_wetlab_blind.json`](results/causal_v2_phase4_pillar4_wetlab_blind.json) |
-| **100%-Paired Zero-Shot 3'aQTL** (`373/373` independent lead loci) | GEUVADIS LCL (`n = 88`): `Endogenous / Term1+2 75.0%`, `Full 73.9%` (**`strict_tandem 77.4%`**, tied #1); CD4+ T (`n = 227`): `ref_h1kb 63.9%`, `Full 59.5%` (blind `chr20–22 70.0%`); Naive B (`n = 58`): **`Cis-Only 72.4%`** (tied #1), `Full 63.8%` (blind `83.3%`) | `Borzoi 524-kb` (official `unclip=False, --rc`, 100% paired): LCL `72.7%` (`strict_tandem 77.4%`), **CD4+ T `69.6%` (#1; `potential_ALE 72.4%`)**, **Naive B `72.4%` (tied #1)**; `PolyaStrength T=2.0`: **LCL `76.1%`** | [`causal_v2_phase4_unified_4sota_3aqtl.json`](results/causal_v2_phase4_unified_4sota_3aqtl.json) |
-| **Ensembl GRCh38 Canonical Tandem-3'UTR Autoimmune Panel** (`B_NAIVE`) | 5 verified canonical terminal-exon tandem-3'UTR targets (`IFNAR1`, `MAPK1`, `UBE2L3`, `PRDM1`, `MAP3K7`; 3 zero-leakage on `chr21–22`): `15/15` stepped oligos pass `ΔWUI > 0`, `ΔPAU drop > 0`, true 20-nt PF Roche `[-38, -24] kcal/mol`, `0` common SNPs, `0` pre-mRNA `d = 0` | Explicit disqualifications documented (`IFNAR2` dominant-negative `IFNAR2b` Intron 8 ALE, `CD40` 141-bp short UTR, `IKZF1` sub-distal, `TNFAIP3`/`BACH2`, `MAVS` common SNPs); *in silico* candidates only | [`wetlab_microwalk_panel_causal_v2_phase4.csv`](results/wetlab_microwalk_panel_causal_v2_phase4.csv)<br>[`autoimmune_aso_causal_v2_phase4_pharma_summary.json`](results/autoimmune_aso_causal_v2_phase4_pharma_summary.json) |
+| **Cis MPRA** (`n = 21,734` measured variants) | Overall **`r = 0.8842`** (`ρ = 0.6172`); SNV (`n = 17,591`) `r = 0.7350`; CFIm `TGTA` (`n = 4,141`) **`r = 0.9632`** (`ρ = 0.8766`) | `APARENT2 [80:110]`: `r = 0.8834` (`SNV 0.7401`, `TGTA 0.9606`); `PolyaStrength`: `r = 0.8135` (`SNV 0.6431`) | [`immunoaso_unified_gate_results.json`](results/immunoaso_unified_gate_results.json)<br>[`causal_v2_phase1_v2_reviewer_clean_4sota.json`](results/causal_v2_phase1_v2_reviewer_clean_4sota.json) |
+| **Endogenous & Cross-Tissue APA** (`chr20–22`, `721` loci, zero held-out peeking) | Static PolyASite 2.0: **`WUI r = 0.7436`** (`ρ = 0.7300`), **`PAU r = 0.8182`**, **`KL = 0.4147`**; Immune `CD4 Stim/Naive` `68.3%` (`>=0.05`) / `69.9%` (`>=0.10`), `Naive T/B` **`81.4%`** (`>=0.10`, `ρ = 0.412`); 6 held-out GTEx `demeaned_rho = 0.4432` (`Brain_BA9/Liver = 77.0%`, `Brain_BA9/Spleen = 81.7%`) | Empirical tissue-mean constant baseline on 6 held-out GTEx tissues: `ρ = 0.4864`; within-pair gene-specific `mean_pair_rho = +0.0341`, `Colon/Spleen = 16.3%` | [`immunoaso_unified_gate_results.json`](results/immunoaso_unified_gate_results.json) |
+| **Interventional `do(RBP = 0)`** (`chr20–22`, no universal slope) | TREND-DB seen eCLIP: `72.1%` (`93/129`, `p = 2.7e-7`, `ρ = +0.415`); Core CPA 14: **`71.1%`** (`199/280`, `p = 6.3e-13`, `ρ = +0.481`; `CPSF6 94.4%`, `NUDT21 89.6%`); Unseen 20 RBPs zero-shot: **LABRAT `54.1%` (`230/425`, `p = 0.0495`; strong `56.8%`, `p = 0.0355`)**, TREND `54.1%` (`20/37`), `0/12` degenerate (`MATR3 73.0% / ρ = +0.441`, `XRN2 strong 67.6%`, `HNRNPC 63.6%`) | Pure shared-activity no-residual ablation: `55.8%` (`ρ = +0.152`) on TREND-DB seen. *Limits*: 1:1 covariate-matched affectedness AUROC remains modest (`0.5016–0.5844`) | [`immunoaso_unified_gate_results.json`](results/immunoaso_unified_gate_results.json) |
+| **100%-Paired Zero-Shot 3'aQTL** (`373/373` independent lead loci) | **GEUVADIS LCL (`n = 88`): `78.4%` (`69/88`, #1; `strict_tandem 79.2%`)**; **Primary Naive B (`n = 58`): `75.9%` (`44/58`, #1; `strict_tandem 82.4%`, `ρ = 0.575`)**; Primary CD4+ T (`n = 227`): `60.4%` (`137/227`, `ρ = 0.313`; blind `chr20–22 70.0%`) | `Borzoi 524-kb` (official `unclip=False, --rc`, 100% paired): LCL `72.7%`, **CD4+ T `69.6%` (#1; `potential_ALE 72.4%`)**, Naive B `72.4%`; `PolyaStrength T=2.0`: LCL `76.1%`, CD4+ T `57.3%`, Naive B `65.5%` | [`causal_v2_phase4_unified_4sota_3aqtl.json`](results/causal_v2_phase4_unified_4sota_3aqtl.json) |
+| **Blind Wet-Lab APA-ASO** (pure neural `MC16`, `0` ASO params, `0` `ds_refold`) | Human-24 `0.9161`, Targeted-19 `0.8462`, True-Targeted-17 `0.7692`, **GrpA PAU `1.0000`**, `NEAT1` 5-walk `+0.700`, **`DUX4` `0.875 / +0.300`** (tied #1), Mouse-5 `0.75 / 0.75 / 0.75` (`3/4` WUI; `SELE` WUI `3/3` at `M0–M2`, `2/3` at `M3`) | `APARENT2 [77:127]`: `0.9580 (0.9231 / 0.8846)`, `DUX4 0.875 / +0.300`; `PolyaStrength`: `0.9510 (0.9103 / 0.8654)`, `DUX4 0.500 / -0.500`. Symmetric `+ds_refold`: `ImmunoASO M3 0.9301 / 0.8077` (`NEAT1 +1.000`), `AP2 [77:127] 0.9790 / 0.9423` | [`causal_v2_phase4_pillar4_wetlab_blind.json`](results/causal_v2_phase4_pillar4_wetlab_blind.json) |
+| **Ensembl GRCh38 Canonical Tandem-3'UTR Autoimmune Panel** (`B_NAIVE`) | 5 verified canonical terminal-exon tandem-3'UTR targets (`IFNAR1`, `RUNX1`, `UBE2L3`, `PRDM1`, `MAP3K7`; 3 zero-leakage on `chr21–22`): `15/15` stepped oligos pass `ΔWUI > 0`, `ΔPAU drop > 0`, true 20-nt PF Roche `[-38, -24] kcal/mol`, `0` common SNPs, `0` pre-mRNA `d = 0`, all 5 top leads `ΔΔG >= +1.6 kcal/mol` | Explicit disqualifications documented (`IFNAR2` dominant-negative `IFNAR2b` Intron 8 ALE, `CD40` 141-bp short UTR, `IKZF1` sub-distal, `TNFAIP3`/`BACH2`, `MAVS` common SNPs, `MAPK1` upstream proximal redirection); *in silico* candidates only | [`wetlab_microwalk_panel_causal_v2_phase4.csv`](results/wetlab_microwalk_panel_causal_v2_phase4.csv)<br>[`autoimmune_aso_causal_v2_phase4_pharma_summary.json`](results/autoimmune_aso_causal_v2_phase4_pharma_summary.json) |
 
 ### Unified 100%-Paired Zero-Shot 3'aQTL Direction Accuracy
 
@@ -47,34 +47,49 @@ Each cohort retains one independent lead SNP per gene, evaluated zero-shot in st
 
 | Model | GEUVADIS LCL (`n = 88/88`) | Primary CD4+ T (`n = 227/227`) | Primary Naive B (`n = 58/58`) |
 | :--- | :---: | :---: | :---: |
-| ImmunoASO (Full) | 73.9% (`65/88`, `ρ = 0.500`; `strict_tandem 77.4%`) | 59.5% (`135/227`, `ρ = 0.307`) | 63.8% (`37/58`, `ρ = 0.498`) |
-| ImmunoASO (`Term1+2`) | 75.0% (`66/88`, `ρ = 0.530`) | 60.8% (`138/227`, `ρ = 0.279`) | 65.5% (`38/58`, `ρ = 0.516`) |
-| ImmunoASO (`ref_h1kb`) | 69.3% (`61/88`, `ρ = 0.521`) | 63.9% (`145/227`, `ρ = 0.330`) | 67.2% (`39/58`, `ρ = 0.528`) |
-| ImmunoASO (Endogenous) | 75.0% (`66/88`, `ρ = 0.494`) | 58.1% (`132/227`, `ρ = 0.273`) | 62.1% (`36/58`, `ρ = 0.396`) |
-| ImmunoASO (Cis-Only `f_cis`) | 69.3% (`61/88`, `ρ = 0.495`) | 58.6% (`133/227`, `ρ = 0.320`) | **72.4%** (`42/58`, `ρ = 0.531`) |
+| **ImmunoASO** | **78.4%** (`69/88`, `ρ = 0.562`; `strict_tandem 79.2%`) | 60.4% (`137/227`, `ρ = 0.313`; `chr20–22 70.0%`) | **75.9%** (`44/58`, `ρ = 0.575`; `strict_tandem 82.4%`) |
 | APARENT2 `[80:110]` | 72.7% (`64/88`, `ρ = 0.571`) | 59.9% (`136/227`, `ρ = 0.266`) | 69.0% (`40/58`, `ρ = 0.450`) |
 | APARENT2 `[77:127]` | 72.7% (`64/88`, `ρ = 0.560`) | 60.4% (`137/227`, `ρ = 0.282`) | 67.2% (`39/58`, `ρ = 0.386`) |
-| PolyaStrength (`T = 2.0`) | **76.1%** (`67/88`, `ρ = 0.551`) | 57.3% (`130/227`, `ρ = 0.212`) | 65.5% (`38/58`, `ρ = 0.314`) |
-| **Borzoi 524-kb Immune** (`uF, --rc`) | 72.7% (`64/88`, `ρ = 0.480`; `strict_tandem 77.4%`) | **69.6%** (`158/227`, `ρ = 0.398`) | **72.4%** (`42/58`, `ρ = 0.487`) |
+| PolyaStrength (`T = 2.0`) | 76.1% (`67/88`, `ρ = 0.551`) | 57.3% (`130/227`, `ρ = 0.212`) | 65.5% (`38/58`, `ρ = 0.314`) |
+| **Borzoi 524-kb Immune** (`uF, --rc`) | 72.7% (`64/88`, `ρ = 0.480`; `strict_tandem 77.4%`) | **69.6%** (`158/227`, `ρ = 0.398`; `ALE 72.4%`) | 72.4% (`42/58`, `ρ = 0.487`) |
 
-*Stratification notes*: On CD4+ T, `Borzoi` vs. `ImmunoASO (Full)` has unadjusted two-sided McNemar `p = 0.0165` (`BH-FDR = 0.0959`), driven primarily by `potential_ALE` loci (`72.4%`, `63/87`). `ImmunoASO (Full)` exhibits zero train-vs-unseen chromosome degradation (`chr1–17 = 59.5%` vs. unseen `chr18–22 = 59.3%` and blind `chr20–22 = 70.0%` on CD4+ T; `81.8%` / `83.3%` on Naive B).
+<details>
+<summary>Internal component ablations (same unified checkpoint)</summary>
+
+| Internal Ablation | GEUVADIS LCL (`n = 88/88`) | Primary CD4+ T (`n = 227/227`) | Primary Naive B (`n = 58/58`) |
+| :--- | :---: | :---: | :---: |
+| ImmunoASO (`Cis-Only`) | 73.9% (`65/88`, `ρ = 0.560`) | 62.6% (`142/227`, `ρ = 0.335`) | 72.4% (`42/58`, `ρ = 0.580`) |
+| ImmunoASO (`Term1+2`, no cell state) | 77.3% (`68/88`, `ρ = 0.574`) | 61.2% (`139/227`, `ρ = 0.321`) | 75.9% (`44/58`, `ρ = 0.566`) |
+
+</details>
+
+*Stratification notes*: On LCL (`78.4%`) and Naive B (`75.9%`), the single unified `ImmunoASO` model outperforms all four external SOTAs (including `strict_tandem` `79.2%` on LCL and `82.4%` on Naive B; blind `chr20–22` `80.0%` on LCL and `83.3%` on Naive B). On CD4+ T, `Borzoi 524-kb` vs. `ImmunoASO` has unadjusted two-sided McNemar `p = 0.0275` (`BH-FDR = 0.110`), driven primarily by `potential_ALE` loci (`72.4%`, `63/87` vs. `58.6%`, `51/87`).
 
 ### Blind Wet-Lab APA-ASO Perturbation (Pure-Neural `MC16` Fair Track)
 
 All models are evaluated identically under on-manifold `MC16` marginalization with 37 °C partition-function `ΔG_open` and zero external `ds_refold` across 24 human records (`Targeted-19` excludes 5 non-targeting controls; `True-Targeted-17` additionally excludes 2 non-binding 5-bp mismatch controls) and 5 segregated mouse C2C12 human-conserved records ([`results/causal_v2_phase4_pillar4_wetlab_blind.json`](results/causal_v2_phase4_pillar4_wetlab_blind.json)).
 
-| Model (`MC16`, Pure-Neural Track) | Human-24 | Targeted-19 | True-Targeted-17 | GrpA PAU | `NEAT1` 5-Walk `ρ` | `DUX4` 6-AUC / 5-`ρ` | Mouse-5 (`4/4` WUI) |
+| Model (`MC16`, Pure-Neural Track) | Human-24 | Targeted-19 | True-Targeted-17 | GrpA PAU | `NEAT1` 5-Walk `ρ` | `DUX4` 6-AUC / 5-`ρ` | Mouse-5 (WUI hits) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| ImmunoASO `M0` (raw mask) | 0.8392 | 0.7051 | 0.7115 | 0.7963 | +0.700 | 0.750 / +0.200 | 1.00 / 1.00 / 1.00 (`4/4`) |
-| ImmunoASO `M1` (+37 °C duplex) | 0.8951 | 0.8077 | 0.7115 | 0.9815 | +0.700 | 0.750 / +0.200 | 1.00 / 1.00 / 1.00 (`4/4`) |
-| ImmunoASO `M2` (+20-nt PF `ΔG_open`) | 0.8951 | 0.8077 | 0.7115 | 0.9815 | +0.700 | 0.750 / +0.200 | 1.00 / 1.00 / 1.00 (`4/4`) |
-| **ImmunoASO `M3`** (+pure-neural RBP) | 0.9021 | 0.8205 | 0.7308 | **1.0000** | +0.900 | 0.750 / +0.200 | **1.00 / 1.00 / 1.00 (`4/4`)** |
-| ImmunoASO `M3b` (+masked `h1kb`) | 0.8951 | 0.8077 | 0.7115 | 0.9630 | **+1.000** | 0.750 / +0.200 | 1.00 / 1.00 / 1.00 (`4/4`) |
-| APARENT2 `[80:110]` (`+thermo`) | 0.9441 | 0.8974 | 0.8462 | 0.9444 | +0.700 | 0.750 / -0.100 | 1.00 / 1.00 / 1.00 (`4/4`) |
-| APARENT2 `[77:127]` (`+thermo`) | **0.9580** | **0.9231** | **0.8846** | 0.9444 | +0.700 | **0.875 / +0.300** | 1.00 / 1.00 / 1.00 (`4/4`) |
+| **ImmunoASO** (`M3`) | 0.9161 | 0.8462 | 0.7692 | **1.0000** | +0.700 | **0.875 / +0.300** | 0.75 / 0.75 / 0.75 (`3/4`) |
+| APARENT2 `[80:110]` (`+thermo`) | 0.9441 | 0.8974 | 0.8462 | 0.9444 | +0.700 | 0.750 / -0.100 | **1.00 / 1.00 / 1.00 (`4/4`)** |
+| APARENT2 `[77:127]` (`+thermo`) | **0.9580** | **0.9231** | **0.8846** | 0.9444 | +0.700 | **0.875 / +0.300** | **1.00 / 1.00 / 1.00 (`4/4`)** |
 | PolyaStrength (`+thermo`) | 0.9510 | 0.9103 | 0.8654 | **1.0000** | +0.700 | 0.500 / -0.500 | 1.00 / 0.88 / 0.75 (`3/4`) |
 
-*Parallel 100%-symmetric `+ds_refold` track*: Adding identical per-PAS secondary-structure refolding scores to every model raises `APARENT2 [77:127]` to `0.9790 / TrueT17 0.9423` (`NEAT1 +0.900`) and `ImmunoASO M3` to `0.9161 / TrueT17 0.7692` (`NEAT1 +1.000`, `DUX4 1.000 / +0.500`).
+<details>
+<summary>Biophysical operator ablation ladder (M0–M3) and Cis-Only readout</summary>
+
+| Operator Step (Same Unified Checkpoint) | Human-24 | Targeted-19 | True-Targeted-17 | GrpA PAU | `SELE` WUI | `NEAT1` 5-Walk `ρ` | `DUX4` 6-AUC / 5-`ρ` | Mouse-5 (WUI hits) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| ImmunoASO `M0` (raw mask) | 0.8671 | 0.7564 | 0.7692 | 0.8148 | `3/3` | +0.700 | 0.875 / +0.300 | 1.00 / 0.75 / 0.75 (`3/4`) |
+| ImmunoASO `M1` (+37 °C duplex) | 0.9161 | 0.8462 | 0.7692 | 1.0000 | `3/3` | +0.700 | 0.875 / +0.300 | 1.00 / 0.75 / 0.75 (`3/4`) |
+| ImmunoASO `M2` (+20-nt PF `ΔG_open`) | 0.9161 | 0.8462 | 0.7692 | 1.0000 | `3/3` | +0.700 | 0.875 / +0.300 | 1.00 / 0.75 / 0.75 (`3/4`) |
+| **ImmunoASO `M3`** (+pure-neural RBP) | 0.9161 | 0.8462 | 0.7692 | 1.0000 | `2/3` | +0.700 | 0.875 / +0.300 | 0.75 / 0.75 / 0.75 (`3/4`) |
+| ImmunoASO `Cis-Only` (`+thermo`) | 0.8951 | 0.8077 | 0.7115 | 0.9630 | `3/3` | +0.700 | 0.875 / +0.300 | 1.00 / 1.00 / 1.00 (`4/4`) |
+
+</details>
+
+*Parallel 100%-symmetric `+ds_refold` track*: Adding identical per-PAS secondary-structure refolding scores to every model raises `ImmunoASO M3` to `0.9301 / T19 0.8718 / TrueT17 0.8077` (`GrpA PAU 1.0000`, `NEAT1 +1.000`, `DUX4 0.875 / +0.100`) and `APARENT2 [77:127]` to `0.9790 / T19 0.9615 / TrueT17 0.9423` (`NEAT1 +0.900`).
 
 ---
 
@@ -82,15 +97,15 @@ All models are evaluated identically under on-manifold `MC16` marginalization wi
 
 Independent four-track adversarial code, biophysics, data-leakage, and external-SOTA audits established the following empirical boundaries:
 
-- **Long-range sequence context on immune 3'aQTLs**: On Primary CD4+ T-cell 3'aQTLs (`n = 227/227`), 524-kb `Borzoi` (`69.6%`) outperforms all local models (`57.3%–63.9%`; unadjusted McNemar `p = 0.0165`, `BH-FDR = 0.0959` vs. `ImmunoASO Full`), with the widest margin on `potential_ALE` loci (`72.4%` vs. `57.5%`), reflecting distal splice-coupled regulation outside 205-nt/1-kb windows.
-- **Cross-tissue APA and interventional `do(RBP = 0)` limits**: On the 6 strictly held-out GTEx tissues, gene-demeaned cross-tissue correlation (`ρ = 0.449` Endogenous / `0.448` Full) remains below the empirical tissue-mean constant baseline (`ρ = 0.4864`), and within-pair gene-specific ranking is modest (`mean_pair_rho = +0.0500` in Full; `Brain_BA9 vs Liver = 62.2%`, `Colon vs Spleen = 32.7%`). On RBP knockdowns, removing the universal slope `psi_u` eliminated all degenerate unseen-RBP predictions (`0/12`, unlocking `MATR3 ρ = +0.421`, `KHSRP +0.496`, `U2AF1 +0.363`, `MBNL1 69.2%`), while aggregate zero-shot unseen direction (`45.9%` TREND / `51.5%` LABRAT) and 1:1 covariate-matched affectedness AUROCs (`TREND 2D 0.6173`, `LABRAT 2D 0.5342`, `CPA 14 0.5425`, `LABRAT 1D 0.5160`, `TREND 1D 0.5052`) remain modest.
-- **Blind ASO classification vs. quantitative microwalks & upstream eCLIP disclosure**: Under pure-neural `MC16`, `APARENT2 [77:127]` (`0.9580 / TrueT17 0.8846`) and `PolyaStrength` (`0.9510 / 0.8654`) achieve higher pooled binary AUROC than `ImmunoASO M3` (`0.9021 / 0.7308`), whereas `ImmunoASO M3/M3b` leads on `NEAT1` intra-locus ranking (`+0.90 / +1.00`), `GrpA PAU (1.0000)`, `Mouse-5 (4/4)`, and cell-state/RBP eviction readouts. Note that the frozen upstream 126-RBP foundation encoder (`rbp126_v3_1024nt_backbone.pt`) was pretrained on ENCODE `chr1–17` eCLIP peaks (`11/12` blind wet-lab genes reside on `chr1–17`, `AKT2` on `chr19`), whereas all downstream APA training supervision strictly excludes all 12 blind wet-lab genes (`0` genes / `0` rows).
-- **Translational ASO candidates require wet-lab validation**: The Ensembl GRCh38 canonical terminal-exon tandem-3'UTR autoimmune panel (`IFNAR1`, `MAPK1`, `UBE2L3`, `PRDM1`, `MAP3K7`) comprises *in silico* leads only; `4/5` top leads (`IFNAR1`, `MAPK1`, `UBE2L3`, `MAP3K7`) retain predicted `hTLR8` motif flags (`PRDM1-MW3` is clean, `stealth = 90.63`), `MAP3K7-MW1/MW2` carry narrow `ΔΔG` off-target margins (`+0.2/+0.1 kcal/mol`), and modification energetics (`2'-MOE`, `5mC`, `PS`) are literature approximations. Empirical `T_m`, 3'RACE/RT-qPCR, RNA-seq off-target profiling, protein assays, and primary-cell TLR7/8 screens remain mandatory before any translational claim.
+- **Long-range sequence context on immune 3'aQTLs**: On Primary CD4+ T-cell 3'aQTLs (`n = 227/227`), 524-kb `Borzoi` (`69.6%`) outperforms all local models (`57.3%–60.4%`; unadjusted McNemar `p = 0.0275`, `BH-FDR = 0.110` vs. `ImmunoASO`), with the widest margin on `potential_ALE` loci (`72.4%` vs. `58.6%`), reflecting distal splice-coupled regulation outside 205-nt/1-kb windows.
+- **Cross-tissue APA and interventional `do(RBP = 0)` limits**: On the 6 strictly held-out GTEx tissues, gene-demeaned cross-tissue correlation (`ρ = 0.4432`) remains below the empirical tissue-mean constant baseline (`ρ = 0.4864`), and within-pair gene-specific ranking is modest (`mean_pair_rho = +0.0341`; strong on `Brain_BA9 vs Liver = 77.0%` and `Brain_BA9 vs Spleen = 81.7%`, weak on `Colon vs Spleen = 16.3%`). On RBP knockdowns, zero-shot unseen direction reaches `54.1%` on both LABRAT (`p = 0.0495`, strong `56.8%`, `p = 0.0355`) and TREND-DB (`0/12` degenerate unseen RBPs, `MATR3 73.0% / ρ = +0.441`), while 1:1 covariate-matched affectedness AUROCs (`0.5016–0.5844`) remain modest.
+- **Blind ASO classification vs. locus redirection & upstream eCLIP disclosure**: Under pure-neural `MC16`, `APARENT2 [77:127]` (`0.9580 / TrueT17 0.8846`) and `PolyaStrength` (`0.9510 / 0.8654`) achieve higher pooled binary AUROC than `ImmunoASO` (`0.9161 / 0.7692`), whereas `ImmunoASO` ties #1 on `DUX4` (`0.875 / +0.300`) and `GrpA PAU` (`1.0000`) while uniquely providing cell-state-conditioned endogenous multi-PAS probabilities and position-specific 126-RBP eviction attributions. Note that the frozen upstream 126-RBP foundation encoder (`rbp126_v3_1024nt_backbone.pt`) was pretrained on ENCODE `chr1–17` eCLIP peaks (`11/12` blind wet-lab genes reside on `chr1–17`, `AKT2` on `chr19`), whereas all downstream APA training supervision strictly excludes all 12 blind wet-lab genes (`0` genes / `0` rows).
+- **Translational ASO candidates require wet-lab validation**: The Ensembl GRCh38 canonical terminal-exon tandem-3'UTR autoimmune panel (`IFNAR1`, `RUNX1`, `UBE2L3`, `PRDM1`, `MAP3K7`) comprises *in silico* leads only; `14/15` active oligos (`5/5` top-1 leads, with `PRDM1-MW3` clean at `stealth = 90.63`) retain predicted `hTLR8` motif flags despite strong `ΔΔG` off-target margins (`+1.6` to `+3.8 kcal/mol` on all 5 top-1 leads), and modification energetics (`2'-MOE`, `5mC`, `PS`) are literature approximations. Empirical `T_m`, 3'RACE/RT-qPCR, RNA-seq off-target profiling, protein assays, and primary-cell TLR7/8 screens remain mandatory before any translational claim.
 - **Chemistry-model decoupling**: An auxiliary Graph Transformer evaluated on `ASO Atlas 2.0` (`r = 0.5162` on unseen Gapmer targets) is decoupled from steric-blocking ranking because RNase H1 Gapmers are out-of-distribution for uniform `2'-MOE` steric blockers.
 
 Full audit trails and verification logs are documented in:
 - Four-track adversarial audit & remediation ledger: [`docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md`](docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md)
-- Post-remediation four-pillar verification report: [`docs/PHASE4_FINAL_FIXED_REPORT_20261205.md`](docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)
+- Four-pillar unified verification report: [`docs/PHASE4_FINAL_FIXED_REPORT_20261205.md`](docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)
 - External SOTA paper & upstream source forensic audit: [`docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md`](docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md)
 - Independent code & data-leakage audit report: [`docs/CODEX_AUDIT_REPORT_20261205.md`](docs/CODEX_AUDIT_REPORT_20261205.md)
 
@@ -100,12 +115,10 @@ Full audit trails and verification logs are documented in:
 
 Large binary checkpoints (`*.pt`), genome sequences (`data_raw/hg38.2bit`), and third-party weights (`APARENT2`, `PolyaStrength`, `Borzoi`) are excluded from Git and must be trained with the scripts below or staged locally under `checkpoints/` and `data/`.
 
-| Component | Checkpoint Path (Local) | Trainable Params | Training / Evaluation Entry Point |
+| Component | Checkpoint Path (Local) | Trainable Params | Training Entry Point |
 | :--- | :--- | :---: | :--- |
-| Cis-Regulatory Encoder (`f_cis`) | `checkpoints/causal_v2/causal_apa_v2_fcis_v2_best_ema.pt` | `1.03M` | [`train/causal_v2/train_phase1_v2_and_sota.py`](train/causal_v2/train_phase1_v2_and_sota.py) |
-| 126-RBP Foundation Encoder (1,024-nt) | `checkpoints/v2_production/rbp126_v3_1024nt_backbone.pt` | `8.9M` | [`train/v2_production/train_v3_rbp126_1024nt.py`](train/v2_production/train_v3_rbp126_1024nt.py) |
-| Endogenous Multi-PAS Module | `checkpoints/causal_v2/causal_apa_v2_phase2_best_ema.pt` | `383K` | [`train/causal_v2/train_phase2_endogenous.py`](train/causal_v2/train_phase2_endogenous.py) |
-| Interventional `do(RBP = 0)` Module | `checkpoints/causal_v2/causal_apa_v2_phase3_best_ema.pt` | `385K` | [`train/causal_v2/train_phase3_causal_kd.py`](train/causal_v2/train_phase3_causal_kd.py) |
+| **ImmunoASO** (Unified End-to-End Model) | `checkpoints/causal_v2/immunoaso_unified_best_ema.pt` | `1.33M` | [`train/causal_v2/train_immunoaso_unified.py`](train/causal_v2/train_immunoaso_unified.py) |
+| 126-RBP Foundation Encoder (Frozen, 1,024-nt) | `checkpoints/v2_production/rbp126_v3_1024nt_backbone.pt` | `8.9M` | [`train/v2_production/train_v3_rbp126_1024nt.py`](train/v2_production/train_v3_rbp126_1024nt.py) |
 
 ### Archived End-to-End Baseline (16-kb ResU-Net + Transformer)
 
@@ -136,28 +149,31 @@ immunoaso info
 immunoaso bench-cpp
 ```
 
-### 2. Reproducing ImmunoASO Benchmarks
+### 2. Training and Reproducing ImmunoASO Benchmarks
 
-All evaluation scripts enforce strict `float32` inference (`float64` softmax for 3'aQTL aggregation) and write RFC-8259 JSON/CSV outputs to `results/`.
+All training and evaluation scripts enforce strict IEEE `float32` (`NVIDIA_TF32_OVERRIDE=0`, `float64` softmax for multi-PAS aggregation) and write strict RFC-8259 JSON/CSV outputs to `results/`.
 
 ```bash
-# Cis MPRA and external SOTA comparison
-IMMUNOASO_ROOT=$(pwd) python eval/eval_phase1_v2_reviewer_clean_4sota.py
+# Train the single unified end-to-end ImmunoASO checkpoint (MPRA + Endogenous + do(RBP=0))
+IMMUNOASO_ROOT=$(pwd) NVIDIA_TF32_OVERRIDE=0 python train/causal_v2/train_immunoaso_unified.py --geo-uses-rbp 1
+
+# Cis MPRA (21,734 measured variants) and external SOTA comparison
+IMMUNOASO_ROOT=$(pwd) NVIDIA_TF32_OVERRIDE=0 python eval/eval_phase1_v2_reviewer_clean_4sota.py --device cuda
 
 # 100% blind wet-lab APA-ASO benchmark (pure-neural MC16 + symmetric ds_refold track)
-IMMUNOASO_ROOT=$(pwd) python eval/eval_phase4_pillar4_wetlab_blind.py --device cuda --mask-mode mc16
+IMMUNOASO_ROOT=$(pwd) NVIDIA_TF32_OVERRIDE=0 python eval/eval_phase4_pillar4_wetlab_blind.py --device cuda --mask-mode mc16
 
 # 100%-paired official Borzoi 524-kb (unclip=False, --rc) and unified 4-SOTA 3'aQTL table
-IMMUNOASO_ROOT=$(pwd) python eval/eval_phase4_borzoi_fixed_hpc.py --device cuda --rc
-IMMUNOASO_ROOT=$(pwd) IMMUNOASO_DEVICE=cuda python eval/eval_phase4_unified_4sota_3aqtl.py
+IMMUNOASO_ROOT=$(pwd) NVIDIA_TF32_OVERRIDE=0 python eval/eval_phase4_borzoi_fixed_hpc.py --device cuda --rc
+IMMUNOASO_ROOT=$(pwd) NVIDIA_TF32_OVERRIDE=0 IMMUNOASO_DEVICE=cuda python eval/eval_phase4_unified_4sota_3aqtl.py
 
 # Ensembl GRCh38 canonical terminal-exon tandem-3'UTR autoimmune panel
 IMMUNOASO_ROOT=$(pwd) python eval/refresh_autoimmune_aso_phase4_pharma.py --phase audit
-IMMUNOASO_ROOT=$(pwd) python eval/refresh_autoimmune_aso_phase4_pharma.py --phase gpu --device cuda --mask-mode mc16
+IMMUNOASO_ROOT=$(pwd) NVIDIA_TF32_OVERRIDE=0 python eval/refresh_autoimmune_aso_phase4_pharma.py --phase gpu --device cuda --mask-mode mc16
 IMMUNOASO_ROOT=$(pwd) python eval/refresh_autoimmune_aso_phase4_pharma.py --phase finalize
 ```
 
-Training scripts for the decomposed modules reside in [`train/causal_v2/`](train/causal_v2/), and dataset builders (including [`data_prep/refresh_wave1_packs.py`](data_prep/refresh_wave1_packs.py) and [`data_prep/build_borzoi_v2clean_pack.py`](data_prep/build_borzoi_v2clean_pack.py)) reside in [`data_prep/`](data_prep/).
+Dataset builders (including [`data_prep/refresh_wave1_packs.py`](data_prep/refresh_wave1_packs.py) and [`data_prep/build_borzoi_v2clean_pack.py`](data_prep/build_borzoi_v2clean_pack.py)) reside in [`data_prep/`](data_prep/).
 
 ---
 
@@ -165,11 +181,11 @@ Training scripts for the decomposed modules reside in [`train/causal_v2/`](train
 
 ```text
 .
-├── immunoaso/              # Core Python package, model definitions, biophysical ASO operator, CLI
+├── immunoaso/              # Core Python package, unified model definition, biophysical ASO operator, CLI
 │   ├── models/             # causal_apa_v2.py, aso_operator.py, rbp_encoder.py, external_sota.py, v10_causal_apa.py
 │   └── csrc/               # C++17 + OpenMP kernels (immunoaso_core.cpp)
 ├── data_prep/              # MPRA, PolyASite 2.0, GTEx, TREND-DB/LABRAT, Borzoi, and 3'aQTL pack builders
-├── train/                  # Module training scripts (train/causal_v2/) and archived end-to-end trainers
+├── train/                  # Unified end-to-end trainer (train/causal_v2/train_immunoaso_unified.py) & archived trainers
 ├── eval/                   # Frozen benchmark, external SOTA alignment, and autoimmune panel scripts
 ├── results/                # Committed single-source JSON and CSV benchmark artifacts
 ├── docs/                   # Verification reports, adversarial audits, and figures/
@@ -197,7 +213,7 @@ Training scripts for the decomposed modules reside in [`train/causal_v2/`](train
 
 ```bibtex
 @software{immunoaso2026,
-  title  = {ImmunoASO: Structurally Decomposed Causal APA Modeling and Biophysical Steric-Blocking ASO Perturbation},
+  title  = {ImmunoASO: Unified End-to-End Causal APA Modeling and Biophysical Steric-Blocking ASO Perturbation},
   author = {ImmunoASO Contributors},
   year   = {2026},
   url    = {https://github.com/miaoxiannv/ImmunoASO}

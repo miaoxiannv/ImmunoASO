@@ -40,11 +40,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from immunoaso.device import phase4_device
-from immunoaso.models.causal_apa_v2 import (
-    CausalAPAv2Endogenous,
-    CausalAPAv2Interventional,
-    CisEncoderV2,
-)
+from immunoaso.models.causal_apa_v2 import ImmunoASOUnified
 from immunoaso.models.external_sota import (
     ExactAPARENT2,
     ExactPolyaStrength,
@@ -59,10 +55,8 @@ AP2_H5 = ROOT / "data" / "public_benchmarks" / "aparent2_official" / "aparent_al
 PS_H5 = ROOT / "data" / "public_benchmarks" / "external_sota" / "PolyaStrength.h5"
 BORZOI_JSON = ROOT / "results" / "borzoi_524kb_qtl_scores.json"
 
-CKPT_FCIS = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_fcis_v2_best_ema.pt"
+CKPT_UNIFIED = ROOT / "checkpoints" / "causal_v2" / "immunoaso_unified_best_ema.pt"
 CKPT_RBP = ROOT / "checkpoints" / "v2_production" / "rbp126_v3_1024nt_backbone.pt"
-CKPT_P2 = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_phase2_best_ema.pt"
-CKPT_P3 = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_phase3_best_ema.pt"
 OUT_JSON = ROOT / "results" / "causal_v2_phase4_unified_4sota_3aqtl.json"
 
 TRAIN_CHROMS = {f"chr{i}" for i in range(1, 18)}
@@ -161,24 +155,21 @@ def eval_subset_metrics(pred: np.ndarray, y: np.ndarray, mask: np.ndarray) -> di
 
 
 @torch.no_grad()
-def extract_p2p3_feats(fcis, rbp, u205: np.ndarray, u1024: np.ndarray, batch_size: int = 128) -> dict[str, np.ndarray]:
+def extract_unified_feats(unified: ImmunoASOUnified, rbp: RBPFoundationEncoder1024, u205: np.ndarray, u1024: np.ndarray, batch_size: int = 128) -> dict[str, np.ndarray]:
     N = len(u205)
     fc_o, fcb_o = np.empty(N, np.float32), np.empty(N, np.float32)
-    h1_o = np.empty((N, 1280), np.float32)
     rl_o, rw_o = np.empty((N, 126), np.float32), np.empty((N, 126), np.float32)
     for i in range(0, N, batch_size):
         j = min(N, i + batch_size)
         x205 = u8_to_onehot_ncl(torch.from_numpy(u205[i:j]).to(DEVICE))
-        oc = fcis.forward(x205, lib_ids=None)
-        fc_o[i:j] = oc["f_cis"].float().cpu().numpy()
-        pb = oc["cut_probs_206"].float()[:, 77:127].sum(dim=-1).clamp(1e-7, 1.0 - 1e-7)
-        fcb_o[i:j] = torch.log(pb / (1.0 - pb)).cpu().numpy()
+        fc, fcb = unified.encode_cis_205(x205)
+        fc_o[i:j] = fc.float().cpu().numpy()
+        fcb_o[i:j] = fcb.float().cpu().numpy()
         x1024 = F.one_hot(torch.from_numpy(u1024[i:j]).long().clamp(0, 4), num_classes=5)[..., :4].float().to(DEVICE)
-        ec, pl, pw = rbp.extract_embedding(x1024)
-        h1_o[i:j] = ec[:, :1280].float().cpu().numpy()
+        _, pl, pw = rbp.extract_embedding(x1024)
         rl_o[i:j] = pl.float().cpu().numpy()
         rw_o[i:j] = pw.float().cpu().numpy()
-    return {"f_cis": fc_o, "f_cis_band": fcb_o, "h_1kb": h1_o, "rbp_loc": rl_o, "rbp_wid": rw_o}
+    return {"f_cis": fc_o, "f_cis_band": fcb_o, "rbp_loc": rl_o, "rbp_wid": rw_o}
 
 
 def pad_loci(slices, feats, geo_f, bio_f, coords_f, wui_w_f):
@@ -187,7 +178,6 @@ def pad_loci(slices, feats, geo_f, bio_f, coords_f, wui_w_f):
     f_cis_b = np.zeros((N, MAX_K), np.float32)
     geo = np.zeros((N, MAX_K, 9), np.float32)
     bio = np.zeros((N, MAX_K, 8), np.float32)
-    h1k = np.zeros((N, MAX_K, 1280), np.float32)
     rloc = np.zeros((N, MAX_K, 126), np.float32)
     rwid = np.zeros((N, MAX_K, 126), np.float32)
     coords = np.zeros((N, MAX_K), np.int64)
@@ -200,7 +190,6 @@ def pad_loci(slices, feats, geo_f, bio_f, coords_f, wui_w_f):
         f_cis_b[li, :K] = feats["f_cis_band"][s0:s1]
         geo[li, :K] = geo_f[s0:s1]
         bio[li, :K] = bio_f[s0:s1]
-        h1k[li, :K] = feats["h_1kb"][s0:s1]
         rloc[li, :K] = feats["rbp_loc"][s0:s1]
         rwid[li, :K] = feats["rbp_wid"][s0:s1]
         coords[li, :K] = coords_f[s0:s1]
@@ -211,7 +200,6 @@ def pad_loci(slices, feats, geo_f, bio_f, coords_f, wui_w_f):
         "f_cis_band": torch.from_numpy(f_cis_b),
         "geo": torch.from_numpy(geo),
         "bio": torch.from_numpy(bio),
-        "h_1kb": torch.from_numpy(h1k),
         "rbp_loc": torch.from_numpy(rloc),
         "rbp_wid": torch.from_numpy(rwid),
         "coords": torch.from_numpy(coords),
@@ -249,8 +237,10 @@ def _softmax_f64_delta(logits_r: torch.Tensor, logits_a: torch.Tensor, vm: torch
 def main():
     global DEVICE
     DEVICE = phase4_device()
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
     t0 = time.time()
-    print("=== [Phase 4 Wave 3: 100%-Paired Unified 4-SOTA + Phase 1/2/3 `v2_clean` 3'aQTL Alignment] ===", flush=True)
+    print("=== [ImmunoASO Unified: 100%-Paired 4-External-SOTA `v2_clean` 3'aQTL Alignment] ===", flush=True)
     meta2 = json.loads((P2_PACK / "phase2_endogenous_meta.json").read_text(encoding="utf-8"))
     with h5py.File(P2_PACK / "phase2_endogenous_loci.h5", "r") as hf:
         positions = hf["pas_coords"][:]
@@ -272,9 +262,10 @@ def main():
     wb_idx = g_t2i["Whole_Blood"]
     lcl_idx = g_t2i["Cells_EBV-transformed_lymphocytes"]
 
-    ck_fc = torch.load(CKPT_FCIS, map_location="cpu", weights_only=False)
-    fcis = CisEncoderV2(**ck_fc["config"]).to(DEVICE, dtype=torch.float32).eval()
-    fcis.load_state_dict(ck_fc["model_state_dict"], strict=True)
+    ck_u = torch.load(CKPT_UNIFIED, map_location="cpu", weights_only=False)
+    unified = ImmunoASOUnified(**ck_u["config"]).to(DEVICE, dtype=torch.float32).eval()
+    unified.load_state_dict(ck_u["model_state_dict"], strict=True)
+    assert unified.use_h1kb is False
 
     ck_rbp = torch.load(CKPT_RBP, map_location="cpu", weights_only=False)
     rbp = RBPFoundationEncoder1024(
@@ -282,27 +273,18 @@ def main():
     ).to(DEVICE, dtype=torch.float32).eval()
     rbp.load_state_dict(ck_rbp["model"], strict=True)
 
-    ck_p2 = torch.load(CKPT_P2, map_location="cpu", weights_only=False)
-    p2 = CausalAPAv2Endogenous(**ck_p2["config"]).to(DEVICE, dtype=torch.float32).eval()
-    p2.load_state_dict(ck_p2["model_state_dict"], strict=True)
-
-    ck_p3 = torch.load(CKPT_P3, map_location="cpu", weights_only=False)
-    p3 = CausalAPAv2Interventional(**ck_p3["config"]).to(DEVICE, dtype=torch.float32).eval()
-    p3.load_state_dict(ck_p3["model_state_dict"], strict=True)
-
     ap2 = ExactAPARENT2(AP2_H5, lib_idx=11).to(DEVICE, dtype=torch.float32).eval()
     polya = ExactPolyaStrength(PS_H5).to(DEVICE, dtype=torch.float32).eval()
     borzoi_payload = json.loads(BORZOI_JSON.read_text(encoding="utf-8"))
     borzoi_per_loc = borzoi_payload["per_locus_scores"]
 
-    def _get_states(m):
+    def _get_states(m: ImmunoASOUnified):
         ab, gb = m.get_immune_activity(torch.tensor([2], device=DEVICE), gtex_rbp_z[wb_idx], use_delta=True)
         at, gt = m.get_immune_activity(torch.tensor([0], device=DEVICE), gtex_rbp_z[wb_idx], use_delta=True)
         al, gl = m.get_gtex_activity(gtex_rbp_z[lcl_idx : lcl_idx + 1], tissue_ids=None, use_delta=False)
         return {"naive_b_lead": (ab, gb), "cd4t_lead": (at, gt), "lcl_lead": (al, gl)}
 
-    st_p2 = _get_states(p2)
-    st_p3 = _get_states(p3)
+    st_u = _get_states(unified)
 
     cohorts_out = {}
     for tag, qfn, mode, exp_n in [
@@ -363,9 +345,9 @@ def main():
                 out[sname] = {k: eval_subset_metrics(pv, y, smask) for k, pv in preds_dict.items()}
             return out
 
-        # 1. Phase 1 / Phase 2 / Phase 3 predictions (strict float32 forward -> float64 softmax)
-        fr = extract_p2p3_feats(fcis, rbp, r205, r1024)
-        fa = extract_p2p3_feats(fcis, rbp, a205, a1024)
+        # 1. Single unified ImmunoASO predictions (strict float32 forward -> float64 softmax; h_1kb=None)
+        fr = extract_unified_feats(unified, rbp, r205, r1024)
+        fa = extract_unified_feats(unified, rbp, a205, a1024)
         coords, wui_w_f, zones = [], [], []
         seqs205_r, seqs205_a, seqs240_r, seqs240_a = [], [], [], []
         for i in range(N):
@@ -387,28 +369,21 @@ def main():
         pad_a = {k: v.to(DEVICE) for k, v in pad_loci(slices, fa, geo_f, bio_a, coords, wui_w_f).items()}
         vm, ww = pad_r["valid_mask"], pad_r["wui_w"]
 
-        d_p1 = _softmax_f64_delta(pad_r["f_cis"], pad_a["f_cis"], vm, ww, mode, tx_pas_arr)
+        br = unified.compute_locus_base_terms(
+            pad_r["f_cis"], pad_r["f_cis_band"], pad_r["geo"], pad_r["bio"], None, pad_r["rbp_loc"], pad_r["rbp_wid"], pad_r["coords"], vm
+        )
+        ba = unified.compute_locus_base_terms(
+            pad_a["f_cis"], pad_a["f_cis_band"], pad_a["geo"], pad_a["bio"], None, pad_a["rbp_loc"], pad_a["rbp_wid"], pad_a["coords"], vm
+        )
+        a_st, gl_st = st_u[tag]
+        o_full_r = unified.compose_state_logits(br, vm, ww, a_st.expand(N, -1), gl_st.expand(N))
+        o_full_a = unified.compose_state_logits(ba, vm, ww, a_st.expand(N, -1), gl_st.expand(N))
+        o_t12_r = unified.compose_state_logits(br, vm, ww, a_rbp=None)
+        o_t12_a = unified.compose_state_logits(ba, vm, ww, a_rbp=None)
 
-        def _run_endog(m, pr, pa, a_st, gl_st, use_state=True, ref_h1k=False):
-            br = m.compute_locus_base_terms(
-                pr["f_cis"], pr["f_cis_band"], pr["geo"], pr["bio"], pr["h_1kb"], pr["rbp_loc"], pr["rbp_wid"], pr["coords"], vm
-            )
-            h_alt = pr["h_1kb"] if ref_h1k else pa["h_1kb"]
-            ba = m.compute_locus_base_terms(
-                pa["f_cis"], pa["f_cis_band"], pa["geo"], pa["bio"], h_alt, pa["rbp_loc"], pa["rbp_wid"], pa["coords"], vm
-            )
-            if use_state:
-                or_ = m.compose_state_logits(br, vm, ww, a_st.expand(N, -1), gl_st.expand(N))
-                oa_ = m.compose_state_logits(ba, vm, ww, a_st.expand(N, -1), gl_st.expand(N))
-            else:
-                or_ = m.compose_state_logits(br, vm, ww, a_rbp=None)
-                oa_ = m.compose_state_logits(ba, vm, ww, a_rbp=None)
-            return _softmax_f64_delta(or_["logits"], oa_["logits"], vm, ww, mode, tx_pas_arr)
-
-        d_p2_full = _run_endog(p2, pad_r, pad_a, *st_p2[tag], use_state=True)
-        d_p3_t12 = _run_endog(p3, pad_r, pad_a, *st_p3[tag], use_state=False)
-        d_p3_full = _run_endog(p3, pad_r, pad_a, *st_p3[tag], use_state=True)
-        d_p3_refh = _run_endog(p3, pad_r, pad_a, *st_p3[tag], use_state=True, ref_h1k=True)
+        d_immunoaso = _softmax_f64_delta(o_full_r["logits"], o_full_a["logits"], vm, ww, mode, tx_pas_arr)
+        d_immunoaso_t12 = _softmax_f64_delta(o_t12_r["logits"], o_t12_a["logits"], vm, ww, mode, tx_pas_arr)
+        d_immunoaso_cis = _softmax_f64_delta(pad_r["f_cis"], pad_a["f_cis"], vm, ww, mode, tx_pas_arr)
 
         # 2. External SOTAs: APARENT2 official [80:110] & wide [77:127] & PolyaStrength (cal T=2.0 & raw T=1.0)
         def _ap2_scores_both(seqs):
@@ -478,12 +453,8 @@ def main():
                 dl_bz_ut[i] = float(br["delta_pas_immune_unclip_true_ablation"][k_tx])
                 dl_bz_c3[i] = float(br["delta_pas_covr3_immune"][k_tx])
 
-        preds_all: dict[str, np.ndarray] = {
-            "phase1_fcis": d_p1,
-            "phase2_full": d_p2_full,
-            "phase3_term12": d_p3_t12,
-            "phase3_full": d_p3_full,
-            "phase3_ref_h1kb": d_p3_refh,
+        preds_primary: dict[str, np.ndarray] = {
+            "immunoaso": d_immunoaso,
             "aparent2_official_80_110": _agg_flat_f64(ap2_r, ap2_a, 1.0),
             "aparent2_wide_77_127": _agg_flat_f64(ap2_77_r, ap2_77_a, 1.0),
             "polyastrength_cal_T20": _agg_flat_f64(ps_r, ps_a, 0.5),
@@ -494,17 +465,28 @@ def main():
             "borzoi_524kb_immune_unclip_true_ablation": dl_bz_ut,
         }
         if dl_bz_c3 is not None:
-            preds_all["borzoi_524kb_covr3_immune"] = dl_bz_c3
+            preds_primary["borzoi_524kb_covr3_immune"] = dl_bz_c3
+
+        preds_ablations: dict[str, np.ndarray] = {
+            "immunoaso_cis_only": d_immunoaso_cis,
+            "immunoaso_term12": d_immunoaso_t12,
+        }
 
         hits_all, met_all = {}, {}
-        for k, pv in preds_all.items():
+        for k, pv in preds_primary.items():
             ha, ma = eval_vec(pv, y)
             hits_all[k] = ha
             met_all[k] = ma
 
+        hits_ab, met_ab = {}, {}
+        for k, pv in preds_ablations.items():
+            ha, ma = eval_vec(pv, y)
+            hits_ab[k] = ha
+            met_ab[k] = ma
+
         cm, fm = zones == "Core_PAS_45_125", zones == "Far_flank"
         zone_table = {}
-        for k in preds_all:
+        for k in preds_primary:
             ha = hits_all[k]
             zone_table[k] = {
                 "core_n": int(cm.sum()),
@@ -512,11 +494,19 @@ def main():
                 "far_n": int(fm.sum()),
                 "far_acc": round(float(ha[fm].mean()), 4) if fm.sum() else None,
             }
+        zone_table_ab = {}
+        for k in preds_ablations:
+            ha = hits_ab[k]
+            zone_table_ab[k] = {
+                "core_n": int(cm.sum()),
+                "core_acc": round(float(ha[cm].mean()), 4) if cm.sum() else None,
+                "far_n": int(fm.sum()),
+                "far_acc": round(float(ha[fm].mean()), 4) if fm.sum() else None,
+            }
 
-        # Exact pairwise two-sided McNemar tests + within-cohort Benjamini-Hochberg FDR adjustment!
-        competitors = [
-            "phase1_fcis",
-            "phase2_full",
+        # Exact pairwise two-sided McNemar tests + within-cohort Benjamini-Hochberg FDR adjustment
+        # strictly for primary `immunoaso` vs EVERY external SOTA!
+        external_sotas = [
             "aparent2_official_80_110",
             "aparent2_wide_77_127",
             "polyastrength_cal_T20",
@@ -525,19 +515,22 @@ def main():
             "borzoi_524kb_all_rna",
             "borzoi_524kb_immune_pertrack_log",
         ]
-        mcnemar_raw = {f"p3_full_vs_{other}": mcnemar_exact(hits_all["phase3_full"], hits_all[other]) for other in competitors}
-        mcnemar_raw["p3_t12_vs_aparent2"] = mcnemar_exact(hits_all["phase3_term12"], hits_all["aparent2_official_80_110"])
-        mcnemar_raw["p3_t12_vs_polya_T20"] = mcnemar_exact(hits_all["phase3_term12"], hits_all["polyastrength_cal_T20"])
-        mcnemar_raw["p3_t12_vs_borzoi_immune"] = mcnemar_exact(hits_all["phase3_term12"], hits_all["borzoi_524kb_immune_rna"])
-        mcnemar_raw["p3_refh_vs_borzoi_immune"] = mcnemar_exact(hits_all["phase3_ref_h1kb"], hits_all["borzoi_524kb_immune_rna"])
-        mcnemar_raw["p1_fcis_vs_borzoi_immune"] = mcnemar_exact(hits_all["phase1_fcis"], hits_all["borzoi_524kb_immune_rna"])
-        mcnemar_raw["p1_fcis_vs_aparent2"] = mcnemar_exact(hits_all["phase1_fcis"], hits_all["aparent2_official_80_110"])
+        mcnemar_raw = {f"immunoaso_vs_{other}": mcnemar_exact(hits_all["immunoaso"], hits_all[other]) for other in external_sotas}
         mcnemar_full = apply_bh_fdr(mcnemar_raw)
 
-        training_overlap_tbl = _build_strata_table(preds_all, overlap_strata)
-        tandem_ale_tbl = _build_strata_table(preds_all, tandem_strata)
+        mcnemar_ab = apply_bh_fdr({
+            "immunoaso_vs_immunoaso_cis_only": mcnemar_exact(hits_all["immunoaso"], hits_ab["immunoaso_cis_only"]),
+            "immunoaso_vs_immunoaso_term12": mcnemar_exact(hits_all["immunoaso"], hits_ab["immunoaso_term12"]),
+            "immunoaso_cis_only_vs_borzoi_immune": mcnemar_exact(hits_ab["immunoaso_cis_only"], hits_all["borzoi_524kb_immune_rna"]),
+            "immunoaso_term12_vs_borzoi_immune": mcnemar_exact(hits_ab["immunoaso_term12"], hits_all["borzoi_524kb_immune_rna"]),
+        })
 
-        # Keep borzoi_exact_paired_subset populated (now 100% == full cohort!)
+        training_overlap_tbl = _build_strata_table(preds_primary, overlap_strata)
+        tandem_ale_tbl = _build_strata_table(preds_primary, tandem_strata)
+        training_overlap_ab = _build_strata_table(preds_ablations, overlap_strata)
+        tandem_ale_ab = _build_strata_table(preds_ablations, tandem_strata)
+
+        # Keep borzoi_exact_paired_subset populated (100% == full cohort)
         bz_out = {
             "n_exact_paired": N,
             "pairing_coverage_pct": 100.0,
@@ -557,16 +550,19 @@ def main():
             "tandem_vs_ale_full": tandem_ale_tbl,
             "zones_full": zone_table,
             "mcnemar_full": mcnemar_full,
+            "ablations": {
+                "metrics_full": met_ab,
+                "training_overlap_full": training_overlap_ab,
+                "tandem_vs_ale_full": tandem_ale_ab,
+                "zones_full": zone_table_ab,
+                "mcnemar": mcnemar_ab,
+            },
             "borzoi_exact_paired_subset": bz_out,
         }
 
         print(f"\n=== [{tag.upper()} | 100% Paired n={N}/{N}] ===", flush=True)
         for k in [
-            "phase3_full",
-            "phase3_term12",
-            "phase3_ref_h1kb",
-            "phase2_full",
-            "phase1_fcis",
+            "immunoaso",
             "aparent2_official_80_110",
             "aparent2_wide_77_127",
             "polyastrength_cal_T20",
@@ -577,7 +573,6 @@ def main():
             "borzoi_524kb_immune_unclip_true_ablation",
         ]:
             m = met_all[k]
-            z = zone_table[k]
             u18 = training_overlap_tbl["chrom_chr18_22_unseen_all"][k]
             u20 = training_overlap_tbl["chrom_chr20_22_blind_test"][k]
             td = tandem_ale_tbl["strict_tandem_3utr"][k]
@@ -588,17 +583,28 @@ def main():
                 f"Tandem={td['hits']:3d}/{td['n']:3d}({(td['acc'] or 0)*100:4.1f}%) ALE={al['hits']:2d}/{al['n']:2d}({(al['acc'] or 0)*100:4.1f}%)",
                 flush=True,
             )
+        print("  [Internal Ablations]:", flush=True)
+        for k in ("immunoaso_cis_only", "immunoaso_term12"):
+            m = met_ab[k]
+            u20 = training_overlap_ab["chrom_chr20_22_blind_test"][k]
+            td = tandem_ale_ab["strict_tandem_3utr"][k]
+            al = tandem_ale_ab["potential_ALE"][k]
+            print(
+                f"    {k:<38s}: Acc={m['acc']*100:5.1f}% ({m['hits']:3d}/{m['n']:3d}, p1={m['binom_p']:.1e}) ρ={m['rho']:+.3f} | "
+                f"chr20-22={u20['hits']:2d}/{u20['n']:2d}({(u20['acc'] or 0)*100:4.1f}%) | "
+                f"Tandem={td['hits']:3d}/{td['n']:3d}({(td['acc'] or 0)*100:4.1f}%) ALE={al['hits']:2d}/{al['n']:2d}({(al['acc'] or 0)*100:4.1f}%)",
+                flush=True,
+            )
         print(
-            "  McNemar (P3 Full vs SOTAs, unadj p / BH-FDR):",
+            "  McNemar (ImmunoASO vs External SOTAs, unadj p / BH-FDR):",
             {
                 k: f"p={v['mcnemar_p']:.4g}, fdr={v['mcnemar_fdr_bh']:.4g} ({v['a_only_wins']}:{v['b_only_wins']})"
                 for k, v in mcnemar_full.items()
                 if k in (
-                    "p3_full_vs_phase1_fcis",
-                    "p3_full_vs_aparent2_official_80_110",
-                    "p3_full_vs_polyastrength_cal_T20",
-                    "p3_full_vs_borzoi_immune_rna" if "p3_full_vs_borzoi_immune_rna" in mcnemar_full else "p3_full_vs_borzoi_524kb_immune_rna",
-                    "p3_full_vs_borzoi_524kb_immune_pertrack_log",
+                    "immunoaso_vs_aparent2_official_80_110",
+                    "immunoaso_vs_aparent2_wide_77_127",
+                    "immunoaso_vs_polyastrength_cal_T20",
+                    "immunoaso_vs_borzoi_524kb_immune_rna",
                 )
             },
             flush=True,
@@ -606,21 +612,26 @@ def main():
 
     payload = {
         "meta": {
-            "task": "Wave 3 Unified 100%-Paired 4-SOTA + CausalAPA-v2 (Phase 1/2/3) v2_clean 3'aQTL Benchmark",
+            "task": "ImmunoASO Unified 100%-Paired 4-External-SOTA v2_clean 3'aQTL Benchmark",
+            "model_class": "ImmunoASOUnified",
+            "checkpoint": "checkpoints/causal_v2/immunoaso_unified_best_ema.pt",
+            "n_parameters": int(unified.count_parameters()),
+            "use_h1kb": False,
+            "geo_uses_rbp": bool(unified.geo_uses_rbp),
             "device": str(DEVICE),
-            "eval_dtype": "strict_float32_forward_with_float64_softmax",
+            "eval_dtype": "strict_float32_tf32_off_with_float64_softmax",
             "post_hoc_sign_flipping": False,
             "borzoi_pairing": "100% paired across all 373/373 v2_clean lead loci (88/88 LCL, 227/227 CD4+ T, 58/58 Naive B); primary Borzoi keys use official calico/borzoi unclip=False + --rc.",
-            "training_overlap_protocol": "Stratified strictly by TRUE chromosome (chr1-17 vs unseen chr18-22 vs chr18-19 vs blind chr20-22) AND ENSG-level Phase 2/3 training membership (never misclassifying chr1-17 genes as unseen).",
+            "training_overlap_protocol": "Stratified strictly by TRUE chromosome (chr1-17 vs unseen chr18-22 vs chr18-19 vs blind chr20-22) AND ENSG-level training membership (never misclassifying chr1-17 genes as unseen).",
             "tandem_vs_ale_protocol": "Stratified by is_strict_tandem_3utr (strict_tandem_3utr vs potential_ALE) across all 3 cohorts and all models.",
             "binom_p_note": "One-sided exact binomial test (H1: directional accuracy > 0.50).",
-            "mcnemar_note": "Exact two-sided binomial test on discordant pairs; both unadjusted `mcnemar_p` and within-cohort Benjamini-Hochberg FDR-adjusted `mcnemar_fdr_bh` reported.",
+            "mcnemar_note": "Exact two-sided binomial test on discordant pairs for primary `immunoaso` vs each external SOTA; both unadjusted `mcnemar_p` and within-cohort Benjamini-Hochberg FDR-adjusted `mcnemar_fdr_bh` reported.",
             "elapsed_s": round(time.time() - t0, 1),
         },
         "cohorts": cohorts_out,
     }
     OUT_JSON.write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
-    print(f"\n=== SAVED WAVE 3 UNIFIED 4-SOTA 3'aQTL ALIGNMENT -> {OUT_JSON} in {payload['meta']['elapsed_s']}s ===", flush=True)
+    print(f"\n=== SAVED IMMUNOASO UNIFIED 4-SOTA 3'aQTL ALIGNMENT -> {OUT_JSON} in {payload['meta']['elapsed_s']}s ===", flush=True)
 
 
 if __name__ == "__main__":
