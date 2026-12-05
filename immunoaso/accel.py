@@ -40,6 +40,7 @@ def _load_cpp_lib():
     # 1. scan_offtargets_2bit
     lib.scan_offtargets_2bit.argtypes = [
         ctypes.POINTER(ctypes.c_uint64),
+        ctypes.POINTER(ctypes.c_uint8),
         ctypes.c_int,
         ctypes.c_int,
         ctypes.c_char_p,
@@ -51,6 +52,14 @@ def _load_cpp_lib():
 
     lib.pack_kmer_2bit.argtypes = [ctypes.c_char_p, ctypes.c_int]
     lib.pack_kmer_2bit.restype = ctypes.c_uint64
+
+    if getattr(lib, "pack_kmer_2bit_checked", None) is not None:
+        lib.pack_kmer_2bit_checked.argtypes = [
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint8),
+        ]
+        lib.pack_kmer_2bit_checked.restype = ctypes.c_uint64
 
     # 2. nsga2_rank_crowding
     lib.nsga2_rank_crowding.argtypes = [
@@ -120,22 +129,43 @@ def cpp_lib_path() -> str:
 # =============================================================================
 # 1. Exact 0/1/2-mismatch Off-Target Scanner (2-bit XOR + popcount + OpenMP)
 # =============================================================================
-def pack_kmers_2bit(queries: Sequence[str]) -> np.ndarray:
-    """Pack ASCII DNA k-mers (k <= 32) into uint64 2-bit integers."""
-    lib = _load_cpp_lib()
-    out = np.empty(len(queries), dtype=np.uint64)
-    if lib is not None:
+def _pack_kmers_2bit_checked(queries: Sequence[str], use_cpp: bool = True) -> Tuple[np.ndarray, np.ndarray]:
+    """Pack ASCII DNA/RNA k-mers (1 <= k <= 32) into (uint64 packed, uint8 valid)."""
+    n_q = len(queries)
+    out = np.zeros(n_q, dtype=np.uint64)
+    valid = np.zeros(n_q, dtype=np.uint8)
+    lib = _load_cpp_lib() if use_cpp else None
+    fn_checked = getattr(lib, "pack_kmer_2bit_checked", None) if lib is not None else None
+    if fn_checked is not None:
+        flag = ctypes.c_uint8(0)
         for i, q in enumerate(queries):
-            b = q.upper().encode("ascii")
-            out[i] = lib.pack_kmer_2bit(b, len(b))
-        return out
+            b = q.encode("ascii", errors="replace")
+            out[i] = fn_checked(b, len(b), ctypes.byref(flag))
+            valid[i] = flag.value
+        return out, valid
+
     lut = {"A": 0, "C": 1, "G": 2, "T": 3, "U": 3}
     for i, q in enumerate(queries):
+        if len(q) <= 0 or len(q) > 32:
+            continue
         v = 0
+        ok = True
         for ch in q.upper():
-            v = (v << 2) | lut.get(ch, 0)
-        out[i] = v
-    return out
+            code = lut.get(ch)
+            if code is None:
+                ok = False
+                break
+            v = (v << 2) | code
+        if ok:
+            out[i] = np.uint64(v)
+            valid[i] = 1
+    return out, valid
+
+
+def pack_kmers_2bit(queries: Sequence[str]) -> np.ndarray:
+    """Pack ASCII DNA/RNA k-mers (k <= 32) into uint64 2-bit integers (~0ULL if invalid)."""
+    packed, valid = _pack_kmers_2bit_checked(queries, use_cpp=True)
+    return np.where(valid.astype(bool), packed, np.uint64(0xFFFFFFFFFFFFFFFF)).astype(np.uint64)
 
 
 def scan_offtargets_2bit(
@@ -146,12 +176,22 @@ def scan_offtargets_2bit(
     """
     Exact 0/1/2-mismatch count of each query k-mer across a list of transcript byte sequences.
     Returns int32 array of shape (len(queries), 3) -> [0mm, 1mm, 2mm].
+    Invalid queries (containing non-ACGTU characters) never match and return [0, 0, 0].
     """
     n_q = len(queries)
-    if n_q == 0 or len(transcripts) == 0:
-        return np.zeros((n_q, 3), dtype=np.int32)
+    if n_q == 0:
+        return np.zeros((0, 3), dtype=np.int32)
     k = len(queries[0])
-    q_packed = np.ascontiguousarray(pack_kmers_2bit(queries), dtype=np.uint64)
+    if k <= 0 or k > 32:
+        raise ValueError(f"query k-mer length must be in [1, 32], got {k}")
+    if any(len(q) != k for q in queries):
+        raise ValueError("all query k-mers must have identical length")
+    if len(transcripts) == 0:
+        return np.zeros((n_q, 3), dtype=np.int32)
+
+    q_packed, q_valid = _pack_kmers_2bit_checked(queries, use_cpp=use_cpp)
+    q_packed = np.ascontiguousarray(q_packed, dtype=np.uint64)
+    q_valid = np.ascontiguousarray(q_valid, dtype=np.uint8)
 
     lib = _load_cpp_lib() if use_cpp else None
     if lib is not None:
@@ -163,6 +203,7 @@ def scan_offtargets_2bit(
         out = np.zeros((n_q, 3), dtype=np.int32)
         lib.scan_offtargets_2bit(
             q_packed.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+            q_valid.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)),
             n_q,
             k,
             buf,
@@ -172,16 +213,22 @@ def scan_offtargets_2bit(
         )
         return out
 
-    # Pure-Python reference fallback
+    # Pure-Python reference fallback (ACGTU-checked for both query and transcript, U/u -> T)
     out = np.zeros((n_q, 3), dtype=np.int32)
-    q_strs = [q.upper() for q in queries]
+    valid_bases = {"A", "C", "G", "T"}
+    q_strs = [q.upper().replace("U", "T") for q in queries]
+    q_ok = [all(ch in valid_bases for ch in qs) for qs in q_strs]
+    if not any(q_ok):
+        return out
     for tb in transcripts:
-        ts = tb.decode("ascii", errors="ignore").upper()
+        ts = tb.decode("ascii", errors="replace").upper().replace("U", "T")
         for pos in range(len(ts) - k + 1):
             sub = ts[pos : pos + k]
-            if "N" in sub:
+            if not all(ch in valid_bases for ch in sub):
                 continue
             for qi, qs in enumerate(q_strs):
+                if not q_ok[qi]:
+                    continue
                 mm = sum(1 for a, b in zip(sub, qs) if a != b)
                 if mm <= 2:
                     out[qi, mm] += 1
@@ -323,8 +370,11 @@ def chem_feat_batch_105(
     for i, (sq, ch) in enumerate(zip(seqs, chems)):
         sq = sq.strip().upper()
         ch = ch.strip()
-        L = max(min(len(sq), len(ch)), 1)
-        cnts = [ch.count(x) / L for x in ("d", "C", "L", "M", "O", "A")]
+        L = min(len(sq), len(ch))
+        sq = sq[:L]
+        ch = ch[:L]
+        invL = (1.0 / L) if L > 0 else 0.0
+        cnts = [ch.count(x) * invL for x in ("d", "C", "L", "M", "O", "A")]
         w5 = 0
         for x in ch:
             if x != "d": w5 += 1
@@ -337,13 +387,13 @@ def chem_feat_batch_105(
         for x in ch:
             if x == "d": cg += 1; max_gap = max(max_gap, cg)
             else: cg = 0
-        consec_hi = sum(1 for k in range(L - 1) if ch[k] in "LC" and ch[k + 1] in "LC")
-        switches = sum(1 for k in range(L - 1) if ch[k] != ch[k + 1])
-        gc = (sq.count("G") + sq.count("C")) / L
-        cpg = sq.count("CG") / L
+        consec_hi = sum(1 for k in range(max(L - 1, 0)) if ch[k] in "LC" and ch[k + 1] in "LC")
+        switches = sum(1 for k in range(max(L - 1, 0)) if ch[k] != ch[k + 1])
+        gc = (sq.count("G") + sq.count("C")) * invL
+        cpg = sq.count("CG") * invL
         ggg = 1.0 if "GGG" in sq else 0.0
-        t_frac = sq.count("T") / L
-        mod_pos = [k / L for k, x in enumerate(ch[:L]) if x != "d"]
+        t_frac = sq.count("T") * invL
+        mod_pos = [k * invL for k, x in enumerate(ch) if x != "d"]
         mod_c = float(np.mean(mod_pos)) if mod_pos else 0.5
         mod_s = float(np.std(mod_pos)) if mod_pos else 0.0
         bm_cnt = np.zeros(16, dtype=np.float32)
@@ -378,8 +428,15 @@ def tlr78_3mer_feat_batch(
 ) -> np.ndarray:
     """Batch 54-dim feature extraction matching 2026 Nature Immunology TLR7/8 model."""
     n = len(bases3)
+    if len(chems3) != n:
+        raise ValueError(f"bases3 and chems3 length mismatch: {n} != {len(chems3)}")
     if n == 0:
         return np.zeros((0, 54), dtype=np.float32)
+    for i, (b_str, c_str) in enumerate(zip(bases3, chems3)):
+        if len(b_str) < 3 or len(c_str) < 3:
+            raise ValueError(
+                f"every TLR7/8 3-mer must have length >= 3 (index {i}: len(base)={len(b_str)}, len(chem)={len(c_str)})"
+            )
 
     lib = _load_cpp_lib() if use_cpp else None
     if lib is not None:
@@ -394,7 +451,7 @@ def tlr78_3mer_feat_batch(
     BASES, CHEMS = ["A", "C", "G", "U"], ["m", "d", "r"]
     out = np.zeros((n, 54), dtype=np.float32)
     for i, (b_str, c_str) in enumerate(zip(bases3, chems3)):
-        b_str = b_str.upper(); c_str = c_str.lower()
+        b_str = b_str.upper()[:3]; c_str = c_str.lower()[:3]
         parsed = [(c_str[p], b_str[p]) for p in range(3)]
         f = []
         for pos in range(3):
@@ -482,6 +539,7 @@ def compute_bio_from_seq1024(seq1024: str, mask_span: tuple[int, int] | None = N
     (cs at idx 512), plus CSE anchor_70 index! If `mask_span=(a,b)` with `mask_weight>0`,
     linearly blends WT and N-masked motif statistics by `mask_weight`.
     """
+    seq1024 = seq1024.upper()
     # Anchor CSE-70 strictly on WT sequence (so reference frame never shifts!)
     up_s, up_e = 512 - 45, 512 - 5
     best_sc, best_pos = 0.0, None

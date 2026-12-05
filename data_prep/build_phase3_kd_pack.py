@@ -137,7 +137,9 @@ def main():
     t0 = time.time()
     P3_OUT.mkdir(parents=True, exist_ok=True)
     meta2 = json.loads((P2_DIR / "phase2_endogenous_meta.json").read_text(encoding="utf-8"))
-    excl = set(json.loads(EXCL_PATH.read_text(encoding="utf-8"))["excluded_ensgs_all"])
+    excl_doc = json.loads(EXCL_PATH.read_text(encoding="utf-8"))
+    excl_ensgs = set(excl_doc["excluded_ensgs_all"])
+    excl_syms = {s.upper() for s in excl_doc["excluded_gene_symbols_all"]}
     rbp126 = list(meta2["rbp_126_names"])
     rbp126_to_i = {r: i for i, r in enumerate(rbp126)}
     cpa10_to_i = {r: i for i, r in enumerate(CORE_CPA_10_SUBUNITS)}
@@ -148,7 +150,12 @@ def main():
         assert r not in cpa10_to_i, f"Heldout RBP {r} overlaps CORE_CPA_10!"
     heldout_set = set(HELDOUT_20_UNSEEN_RBPS)
 
-    # Map each ENSG -> primary Phase 2 locus index (highest total PolyASite 2.0 TPM, tie-break by K)
+    # Verify Phase 2 endogenous pack itself contains 0 Pillar 4 genes (by ENSG and symbol)
+    assert len(set(meta2["locus_ensgs"]) & excl_ensgs) == 0, "Pillar 4 ENSG leaked in Phase 2 meta!"
+    assert len({s.upper() for s in meta2["locus_symbols"]} & excl_syms) == 0, "Pillar 4 symbol leaked in Phase 2 meta!"
+
+    # Map each ENSG -> dominant Phase 2 locus index strictly aligned with build_phase2_locus_pack.py
+    # (`pooled_total_tpm` descending on the clean PolyASite 2.0 v2 catalog!)
     with h5py.File(P2_DIR / "phase2_endogenous_loci.h5", "r") as hf:
         locus_split = hf["locus_split"][:]
         slices = hf["locus_slices"][:]
@@ -162,17 +169,37 @@ def main():
         for s0, K in slices
     ], dtype=np.float32)
 
-    ensg_to_loci: dict[str, list[int]] = {}
+    cat_path = ROOT / "data/causal_v2/pillar2_multitissue/polyasite2_gene_pas_catalog_v2.parquet"
+    cat = pd.read_parquet(cat_path)
+    cat_keep = (~cat["ensg"].isin(excl_ensgs)) & (~cat["gene_symbol"].astype(str).str.upper().isin(excl_syms))
+    cat = cat[cat_keep].reset_index(drop=True)
+    assert len(cat) == len(meta2["locus_ensgs"]), (
+        f"Catalog length {len(cat)} != Phase 2 n_loci {len(meta2['locus_ensgs'])}!"
+    )
+    assert cat["ensg"].tolist() == meta2["locus_ensgs"], "Catalog ENSG ordering mismatch with Phase 2!"
+    assert cat["gene_symbol"].tolist() == meta2["locus_symbols"], "Catalog symbol ordering mismatch with Phase 2!"
+
+    ensg_to_best: dict[str, int] = {}
+    for li in cat.sort_values("pooled_total_tpm", ascending=False).index:
+        eg = str(cat.at[li, "ensg"])
+        if eg and eg not in ensg_to_best:
+            ensg_to_best[eg] = int(li)
+
+    # Diagnostic check vs legacy sum(ps_obs_tpm) selection
+    ensg_to_loci_legacy: dict[str, list[int]] = {}
     for li, e in enumerate(meta2["locus_ensgs"]):
-        ensg_to_loci.setdefault(e, []).append(li)
-    ensg_to_best = {
+        ensg_to_loci_legacy.setdefault(e, []).append(li)
+    legacy_best = {
         e: max(idxs, key=lambda li: (locus_tot_tpm[li], int(slices[li, 1])))
-        for e, idxs in ensg_to_loci.items()
+        for e, idxs in ensg_to_loci_legacy.items()
     }
+    n_dom_aligned_fixes = sum(1 for e, li in ensg_to_best.items() if legacy_best.get(e) != li)
+    print(f"  [Dominant locus alignment] Fixed {n_dom_aligned_fixes} multi-locus genes to match Phase 2 pooled_total_tpm", flush=True)
 
     split_map = {"train": 0, "val": 1, "test": 2}
     arrays_out = {}
     summary = {}
+    p4_filtered_counts = {}
 
     for tag, fn in [
         ("trend", "trenddb_kd_canonical_v2.parquet"),
@@ -180,8 +207,13 @@ def main():
     ]:
         df = pd.read_parquet(P3_SRC / fn).copy()
         df["ensg_clean"] = df["ensg"].astype(str).str.split(".").str[0]
-        # Hard zero-leakage exclusion of Pillar 4 genes
-        df = df[~df["ensg_clean"].isin(excl)].copy()
+        df["sym_upper"] = df["gene_symbol"].astype(str).str.strip().str.upper()
+        # Hard zero-leakage exclusion of Pillar 4 genes by BOTH ENSG and gene_symbol!
+        keep_p4 = (~df["ensg_clean"].isin(excl_ensgs)) & (~df["sym_upper"].isin(excl_syms))
+        p4_filtered_counts[tag] = int((~keep_p4).sum())
+        df = df[keep_p4].copy()
+        assert int(df["ensg_clean"].isin(excl_ensgs).sum()) == 0, f"Pillar 4 ENSG leaked in {tag}!"
+        assert int(df["sym_upper"].isin(excl_syms).sum()) == 0, f"Pillar 4 symbol leaked in {tag}!"
         df["locus_idx"] = df["ensg_clean"].map(ensg_to_best)
         df = df[df["locus_idx"].notna()].copy().reset_index(drop=True)
         df["locus_idx"] = df["locus_idx"].astype(np.int32)
@@ -276,17 +308,24 @@ def main():
             "test_subgroups": subgroups,
         }
 
-    # Verify zero overlap between heldout_20 RBPs and training affected mask!
+    # Verify zero overlap between heldout_20 RBPs and training affected mask, and zero NaNs in outputs!
     assert int(((arrays_out["trend_split"] == 0) & (~arrays_out["trend_is_heldout_rbp"]) & (arrays_out["trend_eclip_idx"] == rbp126_to_i["PTBP1"])).sum()) == 0
     assert int(((arrays_out["labrat_split"] == 0) & (~arrays_out["labrat_is_heldout_rbp"]) & (arrays_out["labrat_eclip_idx"] == rbp126_to_i["TARDBP"])).sum()) == 0
+    for k_arr, v_arr in arrays_out.items():
+        if np.issubdtype(v_arr.dtype, np.floating):
+            assert not np.isnan(v_arr).any(), f"NaN detected in {k_arr}!"
 
     npz_path = P3_OUT / "phase3_kd_pack.npz"
     np.savez_compressed(npz_path, **arrays_out)
 
     meta3 = {
         "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "pillar4_genes_excluded": 0,
-        "pillar4_policy": "0 Pillar 4 rows verified via ensg exclusion + Phase 2 locus pack exclusion",
+        "pillar4_remaining_rows": 0,
+        "pillar4_genes_excluded_count": len(excl_syms),
+        "pillar4_ensgs_excluded_count": len(excl_ensgs),
+        "pillar4_rows_filtered_by_dataset": p4_filtered_counts,
+        "dominant_locus_criterion": "pooled_total_tpm (aligned 100% with build_phase2_locus_pack.py)",
+        "pillar4_policy": "0 Pillar 4 rows verified via dual (ENSG + gene_symbol) exclusion + Phase 2 locus pack exclusion",
         "heldout_20_unseen_rbps": HELDOUT_20_UNSEEN_RBPS,
         "heldout_20_eclip_indices": [rbp126_to_i[r] for r in HELDOUT_20_UNSEEN_RBPS],
         "core_cpa_10_subunits": CORE_CPA_10_SUBUNITS,

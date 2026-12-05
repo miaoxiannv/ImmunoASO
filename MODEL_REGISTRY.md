@@ -4,15 +4,15 @@
 
 ---
 
-## 零、最新 CausalAPA-v2 四支柱因果模型族（`checkpoints/causal_v2/`，2026-12-05 审计定稿）
+## 零、最新 CausalAPA-v2 四支柱因果模型族（`checkpoints/causal_v2/`，2026-12-05 Wave 1–4 对抗审计重训定稿）
 
-| ID | 模型名称 | 文件路径 | 架构 / 算法 | 核心核验指标（Strict `float32`，零泄露） | 对应训练/评测脚本 |
+| ID | 模型名称 | 文件路径 | 架构 / 算法 | 核心核验指标（Strict `float32` + `float64` Softmax，零泄露） | 对应训练/评测脚本 |
 | :-: | :--- | :--- | :--- | :--- | :--- |
-| **C-P1** | **`CisEncoderV2 (f_cis)`** | `checkpoints/causal_v2/causal_apa_v2_fcis_v2_best_ema.pt` | `1.029M` 参数 205-nt 膨胀残差顺式编码器（EMA） | **21,734 实测 MPRA 变异**: `r = 0.8633`（`ρ = 0.5729`）；SNV `r = 0.7154`（领先 `PolyaStrength +0.072`）；CFIm `TGTA r = 0.9566` | `train/causal_v2/train_phase1_v2_and_sota.py`<br>`eval/eval_phase1_v2_reviewer_clean_4sota.py` |
-| **C-P2** | **`CausalAPAv2Endogenous`** | `checkpoints/causal_v2/causal_apa_v2_phase2_best_ema.pt` | 多 PAS 竞争位点模型（`f_cis` + 9 列几何特征 + 1-kb 126-RBP 底座 + 组织/免疫态门控） | **`chr20–22` 静态 PolyASite 2.0**: `WUI r = 0.7191`, `PAU r = 0.8077`；**6 留出 GTEx 组织零样本**: `ρ = 0.4204`；原代免疫 `CD4 Stim/Naive 71.0%`, `CD4/B 78.0%` | `train/causal_v2/train_phase2_endogenous.py` |
-| **C-P3 (当前主推)** | **`CausalAPAv2Interventional`** | `checkpoints/causal_v2/causal_apa_v2_phase3_best_ema.pt` | `385K` 干预头 + 显式 Pearl `do(RBP_r = 0)` 敲降残差（严格隔离 20 未见 RBP 与 6 未见组织）+ `do(ASO_j)` 物理算子（`M0→M3` + `MC16` + 真 20-nt `hc_add_up` + C++17/OpenMP 核） | **TREND-DB 盲测**: `78.3%`（`101/129`, 强效应 `81.7%`, `NUDT21 89.6%`）；**盲测湿实验 ASO (`MC16`)**: `H24 = 0.9441 / Tgt19 = 0.8974`, **`NEAT1 ρ = +0.900 (#1)`**, **`DUX4 AUC = 1.000 / ρ = +0.600 (#1)`**；**3′aQTL**: **`LCL 80.7% (配对 81.7%, #1)`** | `train/causal_v2/train_phase3_causal_kd.py`<br>`eval/eval_phase4_pillar4_wetlab_blind.py`<br>`eval/eval_phase4_unified_4sota_3aqtl.py` |
+| **C-P1** | **`CisEncoderV2 (f_cis)`** | `checkpoints/causal_v2/causal_apa_v2_fcis_v2_best_ema.pt` | `1.029M` 参数 205-nt 膨胀残差顺式编码器（EMA） | **21,734 实测 MPRA 变异**: `r = 0.8633`（`ρ = 0.5729`）；SNV `r = 0.7154`（领先 `PolyaStrength +0.072`）；CFIm `TGTA r = 0.9566`；**Primary Naive B 3′aQTL `72.4%` (`42/58`, 并列 #1)** | `train/causal_v2/train_phase1_v2_and_sota.py`<br>`eval/eval_phase1_v2_reviewer_clean_4sota.py` |
+| **C-P2** | **`CausalAPAv2Endogenous`** | `checkpoints/causal_v2/causal_apa_v2_phase2_best_ema.pt` | `383K` 参数多 PAS 竞争位点模型（`f_cis` + 9 列几何 + 1-kb 126-RBP 底座 + 44 训练集 GTEx Z-score 器官平衡门控，零留出组织窥视早停） | **`chr20–22` 静态 PolyASite 2.0**: `WUI r = 0.7312` (`ρ = 0.7304`), `PAU r = 0.8134`, `KL = 0.4303`；**原代免疫**: `CD4 Stim/Naive 73.1%`, **`Naive T/B 81.4%`**；**6 留出 GTEx**: `demeaned_rho = 0.449`（对照经验组织均值基线 `0.4864`） | `train/causal_v2/train_phase2_endogenous.py`<br>`data_prep/refresh_wave1_packs.py` |
+| **C-P3 (当前主推)** | **`CausalAPAv2Interventional`** | `checkpoints/causal_v2/causal_apa_v2_phase3_best_ema.pt` | `385K` 参数真 Pearl `do(RBP_r = 0)` 敲降头（删除通用斜率 `psi_u`，`gamma_rbp[CPSF6] = +0.1064`，去混杂 `aff_head`，严格隔离 20 未见 RBP 与 6 未见组织）+ `do(ASO_j)` 37 °C PF 物理算子（纯神经 `MC16`，无 120-nt 硬帽、无非对称 `ds_refold`） | **`chr20–22` 静态**: **`WUI r = 0.7334`**, `PAU r = 0.8134`；**TREND-DB 已见 eCLIP**: `72.9%` (`ρ = +0.414`), **Core CPA 14**: **`70.7%`** (`ρ = +0.472`, `p = 1.5e-12`, `CPSF6 94.4%`, `NUDT21 89.6%`)；**0/12 未见 RBP 退化**（`MATR3 ρ = +0.421`, `KHSRP +0.496`）；**纯神经 `MC16` 湿实验盲测**: `M0(0.8392)→M3(0.9021)` (`T19 0.8205 / TrueT17 0.7308`, `GrpA PAU 1.0000`, `NEAT1 +0.90 / M3b +1.00`, `Mouse-5 4/4`)；**全 373 配对 3′aQTL**: `LCL 73.9%`（**`strict_tandem 77.4%` 并列 #1**）, `CD4+ T 59.5%`（`ref_h1kb 63.9%`, 盲测 `chr20–22 70.0%` 零泛化落差） | `train/causal_v2/train_phase3_causal_kd.py`<br>`eval/eval_phase4_pillar4_wetlab_blind.py`<br>`eval/eval_phase4_unified_4sota_3aqtl.py`<br>`eval/refresh_autoimmune_aso_phase4_pharma.py` |
 
-*(详细审计与修复前后完整对照见 [`docs/PHASE4_FINAL_FIXED_REPORT_20261205.md`](docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)、[`docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md`](docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md) 与 [`docs/CODEX_AUDIT_REPORT_20261205.md`](docs/CODEX_AUDIT_REPORT_20261205.md)。)*
+*(详细四轨对抗审计与 Wave 1–4 修复前后完整对照见 [`docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md`](docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md)、[`docs/PHASE4_FINAL_FIXED_REPORT_20261205.md`](docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)、[`docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md`](docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md) 与 [`docs/CODEX_AUDIT_REPORT_20261205.md`](docs/CODEX_AUDIT_REPORT_20261205.md)。)*
 
 ---
 

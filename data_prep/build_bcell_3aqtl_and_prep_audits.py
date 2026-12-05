@@ -27,8 +27,14 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import twobitreader
-from pyliftover import LiftOver
+try:
+    import twobitreader
+except ImportError:
+    twobitreader = None
+try:
+    from pyliftover import LiftOver
+except ImportError:
+    LiftOver = None
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW_DIR = ROOT / "data" / "causal_v2" / "raw"
@@ -41,6 +47,7 @@ CHAIN_GZ = RAW_DIR / "hg19ToHg38.over.chain.gz"
 B_DIR.mkdir(parents=True, exist_ok=True)
 
 ALL_AUTO = {f"chr{i}" for i in range(1, 23)}
+PRIMARY_CHROMS = ALL_AUTO | {"chrX", "chrY"}
 MHC_CHR = "chr6"
 MHC_START_HG38 = 28_510_120
 MHC_END_HG38 = 33_480_577
@@ -557,6 +564,88 @@ def build_geuvadis_lcl_benchmarks(loci_by_cs, loci_mid_by_cs, tb):
     return df_q, stats_q, df_g82, stats_g82
 
 
+def build_zero_leakage_exclusions(
+    attrs_p: Path | None = None,
+    basic_p: Path | None = None,
+    out_dir: Path | None = None,
+) -> dict:
+    """
+    Build permanent Pillar 4 gene-level zero-leakage exclusion manifest from GENCODE v46.
+    Primary chromosomes (chr1..chr22, chrX, chrY) take strict precedence for canonical ENSG
+    selection, and ALL primary + alt-contig ENSGs for every Pillar 4 gene symbol are recorded
+    in `excluded_ensgs_all` (including primary autosomal DUX4/IGHG1/IGHG2/IGHG3 and both MATR3 ENSGs).
+    """
+    attrs_p = attrs_p or (RAW_DIR / "wgEncodeGencodeAttrsV46.txt.gz")
+    basic_p = basic_p or (RAW_DIR / "wgEncodeGencodeBasicV46.txt.gz")
+    out_dir = out_dir or OUT_V2
+
+    primary_p4_genes = ["SELE", "NEAT1", "DUX4", "AKT2", "TOP2A", "IGHG1", "IGHG2", "IGHG3"]
+    conserved_p4_genes = ["MATR3", "RALA", "SEC63", "NEO1"]
+    all_p4_symbols = primary_p4_genes + conserved_p4_genes
+    p4_set = {g.upper() for g in all_p4_symbols}
+
+    tx_to_ensg: dict[str, str] = {}
+    sym_to_all_ensgs: dict[str, set[str]] = defaultdict(set)
+    with gzip.open(attrs_p, "rt", encoding="ascii", errors="ignore") as f:
+        for line in f:
+            c = line.rstrip("\n").split("\t")
+            if len(c) >= 5:
+                ensg = c[0].split(".")[0]
+                sym = c[1].strip().upper()
+                tx = c[4].strip()
+                tx_to_ensg[tx] = ensg
+                if sym in p4_set:
+                    sym_to_all_ensgs[sym].add(ensg)
+
+    ensg_chroms: dict[str, set[str]] = defaultdict(set)
+    with gzip.open(basic_p, "rt", encoding="ascii", errors="ignore") as f:
+        for line in f:
+            c = line.rstrip("\n").split("\t")
+            if len(c) < 13:
+                continue
+            tx, ch = c[1].strip(), c[2].strip()
+            ensg = tx_to_ensg.get(tx)
+            if ensg:
+                ensg_chroms[ensg].add(ch)
+
+    def _resolve_gene(g: str) -> dict:
+        all_ensgs = sorted(sym_to_all_ensgs.get(g.upper(), set()))
+        primary_ensgs = sorted(
+            eg for eg in all_ensgs if any(ch in PRIMARY_CHROMS for ch in ensg_chroms.get(eg, set()))
+        )
+        alt_ensgs = sorted(eg for eg in all_ensgs if eg not in primary_ensgs)
+        canonical = primary_ensgs[0] if primary_ensgs else (all_ensgs[0] if all_ensgs else "")
+        return {
+            "gene_symbol": g,
+            "ensg": canonical,
+            "primary_ensgs": primary_ensgs,
+            "alt_contig_ensgs": alt_ensgs,
+            "all_ensgs": all_ensgs,
+        }
+
+    primary_entries = [_resolve_gene(g) for g in primary_p4_genes]
+    conserved_entries = [_resolve_gene(g) for g in conserved_p4_genes]
+    all_entries = primary_entries + conserved_entries
+    excluded_primary_ensgs = sorted({eg for e in all_entries for eg in e["primary_ensgs"]})
+    excluded_all_ensgs = sorted({eg for e in all_entries for eg in e["all_ensgs"]})
+
+    excl = {
+        "policy": "Permanent gene-level exclusion from ALL Phase 2/3 endogenous training/validation loops (zero leakage into Phase 4 wet-lab APA-ASO blind test).",
+        "primary_human_pillar4_genes": primary_entries,
+        "conserved_c2c12_pillar4_genes_also_flagged": conserved_entries,
+        "excluded_gene_symbols_all": all_p4_symbols,
+        "excluded_primary_ensgs_all": excluded_primary_ensgs,
+        "excluded_ensgs_all": excluded_all_ensgs,
+    }
+    (out_dir / "zero_leakage_exclusions.json").write_text(json.dumps(excl, indent=2), encoding="utf-8")
+    p0_path = out_dir / "phase0_audit_report.json"
+    if p0_path.exists():
+        p0 = json.loads(p0_path.read_text(encoding="utf-8"))
+        p0["zero_leakage_pillar4_exclusions"] = excl
+        p0_path.write_text(json.dumps(p0, indent=2, ensure_ascii=False), encoding="utf-8")
+    return excl
+
+
 def run_section5_prep_audits():
     """Run Section 5.1 (LABRAT strict Tandem vs ALE cleaning), 5.2 (Pillar 4 exclusion lock), 5.3 (B-cell axis)."""
     # ------------------------------------------------------------------
@@ -673,28 +762,14 @@ def run_section5_prep_audits():
     # ------------------------------------------------------------------
     # 5.2 Permanent Pillar 4 Gene-Level Zero-Leakage Exclusion Lock
     # ------------------------------------------------------------------
-    p4_df = pd.read_csv(OUT_V2 / "literature_apa_aso_benchmark.csv")
-    sym_to_ensg = {v.upper(): k for k, v in ensg_to_sym.items()}
-    primary_p4_genes = ["SELE", "NEAT1", "DUX4", "AKT2", "TOP2A", "IGHG1", "IGHG2", "IGHG3"]
-    conserved_p4_genes = ["MATR3", "RALA", "SEC63", "NEO1"]
-    excl = {
-        "policy": "Permanent gene-level exclusion from ALL Phase 2/3 endogenous training/validation loops (zero leakage into Phase 4 wet-lab APA-ASO blind test).",
-        "primary_human_pillar4_genes": [
-            {"gene_symbol": g, "ensg": sym_to_ensg.get(g, "")} for g in primary_p4_genes
-        ],
-        "conserved_c2c12_pillar4_genes_also_flagged": [
-            {"gene_symbol": g, "ensg": sym_to_ensg.get(g, "")} for g in conserved_p4_genes
-        ],
-        "excluded_gene_symbols_all": primary_p4_genes + conserved_p4_genes,
-        "excluded_ensgs_all": sorted([sym_to_ensg[g] for g in (primary_p4_genes + conserved_p4_genes) if g in sym_to_ensg]),
-    }
-    (OUT_V2 / "zero_leakage_exclusions.json").write_text(json.dumps(excl, indent=2), encoding="utf-8")
-    # Also attach to phase0_audit_report.json
+    excl = build_zero_leakage_exclusions(attrs_p=attrs_p, basic_p=basic_p, out_dir=OUT_V2)
+    # Also attach LABRAT strict tandem audit to phase0_audit_report.json
     p0_path = OUT_V2 / "phase0_audit_report.json"
-    p0 = json.loads(p0_path.read_text(encoding="utf-8"))
-    p0["zero_leakage_pillar4_exclusions"] = excl
-    p0["labrat_strict_tandem_audit"] = labrat_diag
-    p0_path.write_text(json.dumps(p0, indent=2, ensure_ascii=False), encoding="utf-8")
+    if p0_path.exists():
+        p0 = json.loads(p0_path.read_text(encoding="utf-8"))
+        p0["zero_leakage_pillar4_exclusions"] = excl
+        p0["labrat_strict_tandem_audit"] = labrat_diag
+        p0_path.write_text(json.dumps(p0, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # ------------------------------------------------------------------
     # 5.3 Phase 2 B-Cell Differentiation Dynamic Axis Pre-Audit
@@ -827,4 +902,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if "--only-zero-leakage" in sys.argv:
+        res = build_zero_leakage_exclusions()
+        print(f"Updated zero_leakage_exclusions.json: {len(res['excluded_gene_symbols_all'])} symbols, {len(res['excluded_primary_ensgs_all'])} primary ENSGs, {len(res['excluded_ensgs_all'])} total ENSGs")
+    else:
+        main()

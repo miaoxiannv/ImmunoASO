@@ -546,9 +546,9 @@ class CausalAPAv2Endogenous(nn.Module):
         nn.init.zeros_(self.delta_ps.weight)
         nn.init.zeros_(self.delta_im.weight)
 
-        # Global tissue/state WUI lengthening intercept (captures global Pol II / core-CPA state shift
-        # such as brain global lengthening or T-cell activation global shortening independent of eCLIP 126 RBPs!)
-        self.global_len_gamma = nn.Parameter(torch.zeros(n_rbps))
+        # Dedicated observational tissue-context global-length linear head (gl_obs = E_c @ obs_global_len_w),
+        # cleanly SEPARATE from binding-localized causal RBP vector `gamma_rbp` AND separate from Phase 3 KD!
+        self.obs_global_len_w = nn.Parameter(torch.zeros(n_rbps))
         self.global_len_gtex = nn.Embedding(n_gtex_tissues, 1)
         self.global_len_ps = nn.Embedding(n_ps_tissues, 1)
         self.global_len_im = nn.Embedding(n_im_states, 1)
@@ -574,7 +574,8 @@ class CausalAPAv2Endogenous(nn.Module):
         sgn = torch.sign(diff_idx).float().unsqueeze(0).expand(B, -1, -1)
         adj_next = (diff_idx == 1).float().unsqueeze(0).expand(B, -1, -1)
         adj_prev = (diff_idx == -1).float().unsqueeze(0).expand(B, -1, -1)
-        dist_bp = (pas_coords.float().unsqueeze(1) - pas_coords.float().unsqueeze(2)).abs()
+        # Exact int64 coordinate subtraction eliminates float32 catastrophic cancellation at 249-Mb coordinates (0.0 bp error!)
+        dist_bp = (pas_coords.to(torch.int64).unsqueeze(1) - pas_coords.to(torch.int64).unsqueeze(2)).abs().float()
         log_dist = torch.log1p(dist_bp) / 10.0
         rel_diff = (rel_pos.unsqueeze(1) - rel_pos.unsqueeze(2)).abs()
         return torch.stack([sgn, log_dist, rel_diff, adj_next, adj_prev], dim=-1)  # (B, K, K, 5)
@@ -699,9 +700,9 @@ class CausalAPAv2Endogenous(nn.Module):
         use_delta: bool = True,
         delta_drop_p: float = 0.0,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Compute a_r(c) = gamma_r * E_r(c) + delta_r(c) and global_len(c) for GTEx tissues."""
+        """Compute a_r(c) = gamma_r * E_r(c) + delta_r(c) and observational gl_obs(c) = E(c) @ obs_global_len_w."""
         a = rbp_z.float() * self.gamma_rbp.float()
-        gl = torch.matmul(rbp_z.float(), self.global_len_gamma.float())
+        gl = torch.matmul(rbp_z.float(), self.obs_global_len_w.float())
         if use_delta and tissue_ids is not None:
             d_a = self.delta_gtex(tissue_ids.long()).float()
             d_g = self.global_len_gtex(tissue_ids.long()).squeeze(-1).float()
@@ -725,7 +726,7 @@ class CausalAPAv2Endogenous(nn.Module):
         safe_g = g_idx.clamp_min(0).long()
         e_z = gtex_rbp_z_table[safe_g].float() * has_g.float().unsqueeze(-1)
         a = e_z * self.gamma_rbp.float()
-        gl = torch.matmul(e_z, self.global_len_gamma.float())
+        gl = torch.matmul(e_z, self.obs_global_len_w.float())
         if use_delta:
             a = a + self.delta_ps(ps_tissue_ids.long()).float()
             gl = gl + self.global_len_ps(ps_tissue_ids.long()).squeeze(-1).float()
@@ -740,7 +741,7 @@ class CausalAPAv2Endogenous(nn.Module):
         # Anchor primary immune states on GTEx Whole_Blood RBP expression prior + state delta!
         e_z = whole_blood_rbp_z.float().unsqueeze(0).expand(im_state_ids.size(0), -1)
         a = e_z * self.gamma_rbp.float()
-        gl = torch.matmul(e_z, self.global_len_gamma.float())
+        gl = torch.matmul(e_z, self.obs_global_len_w.float())
         if use_delta:
             a = a + self.delta_im(im_state_ids.long()).float()
             gl = gl + self.global_len_im(im_state_ids.long()).squeeze(-1).float()
@@ -760,14 +761,14 @@ class CausalAPAv2Endogenous(nn.Module):
         raise ValueError(assay)
 
     def regularization_loss(self) -> torch.Tensor:
-        """L2 regularization encouraging parsimony in state residuals and RBP parameters."""
+        """L2 regularization encouraging parsimony in state residuals, RBP slopes, and p>n obs_global_len_w ridge."""
         return (
             1e-2 * (self.delta_gtex.weight ** 2).mean()
             + 5e-3 * (self.delta_ps.weight ** 2).mean()
             + 5e-3 * (self.delta_im.weight ** 2).mean()
             + 1e-3 * (self.gamma_rbp ** 2).mean()
             + 1e-3 * (self.rbp_base_alpha ** 2).mean()
-            + 1e-3 * (self.global_len_gamma ** 2).mean()
+            + 5e-2 * (self.obs_global_len_w ** 2).mean()
         )
 
     def count_parameters(self) -> int:
@@ -777,25 +778,23 @@ class CausalAPAv2Endogenous(nn.Module):
 class CausalAPAv2Interventional(CausalAPAv2Endogenous):
     """
     CausalAPA-v2 Phase 3: Endogenous 3'UTR Geometry + Identifiable 126-RBP Trans-Activity
-    + Pearl do(RBP_r = 0) Causal Knockdown Interventional Operator!
+    + True Pearl do(RBP_r = 0) Counterfactual Knockdown Interventional Operator!
 
     Extends `CausalAPAv2Endogenous` cleanly (warm-startable from Phase 2 EMA checkpoint) with:
-      1. Shared GTEx <-> KD causal interventional operator for all 126 eCLIP-mapped RBPs:
-           Delta s_do(r=0) = -sp(kappa_g) * gamma_rbp[r] * Phi_r
-                             + (psi_univ + m_res * psi_r) * Phi_r * (rel_pos - 0.5)
-                             + (c_loc + m_res * lam_loc_r) * b_loc_r
-                             + (c_wid + m_res * lam_wid_r) * b_wid_r
-                             + (-sp(kappa_gl) * global_len_gamma[r] + m_res * d_gl_r) * (rel_pos - 0.5)
-         - For 2D UNSEEN RBPs: m_res = 0 strictly -> 100% zero-shot causal prediction via
-           shared GTEx-learned gamma_rbp[r], global_len_gamma[r], and RBPFoundationEncoder1024 Phi_r!
-         - During training: random 50% dropout of m_res forces gamma_rbp & global_len_gamma to
-           absorb true causal interventional signs (directly fixing Phase 2 [DIAG 1] p>n collinearity!).
+      1. True Pearl do(RBP_r = 0) counterfactual removal for all 126 eCLIP-mapped RBPs:
+           In baseline s_ctrl, RBP r's localized binding contribution at PAS k is:
+             w_eff_r * Phi_{k, r}, where w_eff_r = rbp_base_alpha[r] + a_c[c, r].
+           Under do(RBP_r = 0):
+             - Zero-shot / base counterfactual (`use_res=False`, strictly enforced on all 20 unseen RBPs):
+                 Delta s_do(r=0) = -sp(kd_gamma_scale_raw) * w_eff_r * Phi_r
+               (ZERO universal RBP-agnostic shortening bias; ZERO observational `obs_global_len_w` leakage!)
+             - Seen-RBP interventional calibration residual (`use_res=True`, strictly 0.0 on heldout_20_rbps):
+                 + m_res * (r_pos * Phi_r * (rel_pos - 0.5) + r_loc * b_loc_r + r_wid * b_wid_r + r_gl * (rel_pos - 0.5))
       2. Physically interpretable Biophysical Core-CPA Operator for the 10 recovered core CPA
          subunits NOT in 126-eCLIP (NUDT21, CPSF1/2/3/3L/4/7, CSTF1/3, FIP1L1), acting on 19
          pure local sequence + physical complex-partner (CPSF6, CSTF2, CSTF2T, PABPN1) features.
-      3. Strictly Covariate-Deconfounded Affected-Gene Sensitivity Heads: receive ONLY 6 sequence-
-         and counterfactual-derived biophysical statistics (ZERO TPM, ZERO UTR_span, ZERO n_pas!)
-         for honest 1:1 covariate-matched AUROC evaluation.
+      3. Strictly Perturbation-Response Covariate-Deconfounded Affected-Gene Sensitivity Heads:
+         ZERO `gini_comp`, ZERO baseline `p_ctrl`-only entropy, ZERO TPM/UTR_span/n_pas shortcuts!
     """
 
     def __init__(
@@ -837,14 +836,11 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
         nn.init.zeros_(self.delta_kd_cell.weight)
         nn.init.zeros_(self.global_len_kd_cell.weight)
 
-        # ---- Shared Zero-Shot Causal KD Interventional Scalars (Active for ALL 126 RBPs incl. 20 Unseen!) ----
-        self.kd_gamma_scale_raw = nn.Parameter(torch.tensor(1.0))   # softplus -> ~1.31
-        self.kd_gl_scale_raw = nn.Parameter(torch.tensor(0.5))      # softplus -> ~0.97
-        self.kd_univ_pos_slope = nn.Parameter(torch.tensor(0.0))
-        self.kd_univ_loc_slope = nn.Parameter(torch.tensor(0.0))
-        self.kd_univ_wid_slope = nn.Parameter(torch.tensor(0.0))
+        # ---- Shared Zero-Shot Pearl do(RBP_r=0) Counterfactual Removal Scale (Strictly Positive; softplus(0.5413)=1.0) ----
+        # NO kd_univ_pos_slope / kd_univ_loc_slope / kd_univ_wid_slope (universal shortening bias permanently deleted!)
+        self.kd_gamma_scale_raw = nn.Parameter(torch.tensor(0.5413))
 
-        # ---- RBP-Specific Interventional Calibration Residuals (Strictly 0 on 2D Unseen RBPs; 50% dropped in train!) ----
+        # ---- Seen-RBP Interventional Calibration Residuals (Strictly 0.0 on 20 Unseen RBPs; 50% dropped in train!) ----
         self.kd_res_loc = nn.Parameter(torch.zeros(n_rbps))
         self.kd_res_wid = nn.Parameter(torch.zeros(n_rbps))
         self.kd_res_pos = nn.Parameter(torch.zeros(n_rbps))
@@ -855,7 +851,7 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
         self.cpa_pos_w = nn.Parameter(torch.zeros(n_core_cpa, self.d_cpa_feat))
         self.cpa_global_len = nn.Parameter(torch.zeros(n_core_cpa))
 
-        # ---- Strictly Sequence-Only Covariate-Deconfounded Affected-Gene Sensitivity Heads (ZERO TPM/Span/n_pas!) ----
+        # ---- Strictly Perturbation-Response Affected-Gene Sensitivity Heads (ZERO gini_comp / TPM / Span / n_pas!) ----
         self.eclip_aff_head = nn.Sequential(
             nn.Linear(6, 32),
             nn.SiLU(),
@@ -921,7 +917,9 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
 
         # Baseline control cell-line distribution
         a_c, gl_c = self.get_kd_cell_ctrl_activity(cell_ids.to(self.delta_kd_cell.weight.device))
-        o_ctrl = self.compose_state_logits(base, vm, wui_w, a_c.to(dev), gl_c.to(dev))
+        a_c_dev = a_c.to(dev)
+        gl_c_dev = gl_c.to(dev)
+        o_ctrl = self.compose_state_logits(base, vm, wui_w, a_c_dev, gl_c_dev)
         s_ctrl = o_ctrl["logits"]  # (B, K) with -1e9 masked
         p_ctrl = o_ctrl["probs"]   # (B, K)
         wui_ctrl = o_ctrl["wui"]   # (B,)
@@ -931,14 +929,13 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
         bloc_r = rbp_loc.to(dev)[ar, :, r].float() * vm_f  # (B, K) in [0, 1]
         bwid_r = rbp_wid.to(dev)[ar, :, r].float() * vm_f  # (B, K) in [0, 1]
 
-        # Shared zero-shot parameters (moved to dev cleanly)
+        # True Pearl do(RBP_r = 0): remove RBP r's FULL baseline active contribution (rbp_base_alpha[r] + a_c[b, r]) * phi_r
         k_g = F.softplus(self.kd_gamma_scale_raw).to(dev)
-        k_gl = F.softplus(self.kd_gl_scale_raw).to(dev)
-        gamma_r = self.gamma_rbp.to(dev)[r].float()          # (B,)
-        gl_r = self.global_len_gamma.to(dev)[r].float()      # (B,)
-        psi_u = self.kd_univ_pos_slope.to(dev).float()
-        c_loc = self.kd_univ_loc_slope.to(dev).float()
-        c_wid = self.kd_univ_wid_slope.to(dev).float()
+        a_c_r = a_c_dev[ar, r].float()                            # (B,)
+        w_eff_r = self.rbp_base_alpha.to(dev)[r].float() + a_c_r  # (B,)
+
+        # Pure zero-shot counterfactual removal (ZERO universal shortening bias, ZERO obs_global_len_w!)
+        ds_kd = (-k_g * w_eff_r).unsqueeze(-1) * phi_r
 
         if use_res:
             m_res = torch.ones(B, device=dev)
@@ -948,18 +945,14 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
             r_wid = m_res * self.kd_res_wid.to(dev)[r].float()
             r_pos = m_res * self.kd_res_pos.to(dev)[r].float()
             r_gl = m_res * self.kd_res_gl.to(dev)[r].float()
-        else:
-            r_loc = r_wid = r_pos = r_gl = torch.zeros(B, device=dev)
+            ds_kd = ds_kd + (
+                r_pos.unsqueeze(-1) * phi_r * u_c
+                + r_loc.unsqueeze(-1) * bloc_r
+                + r_wid.unsqueeze(-1) * bwid_r
+                + r_gl.unsqueeze(-1) * u_c
+            )
 
-        # Counterfactual per-PAS logit shift Delta s^{do(r=0)}
-        ds_kd = (
-            (-k_g * gamma_r).unsqueeze(-1) * phi_r
-            + (psi_u + r_pos).unsqueeze(-1) * phi_r * u_c
-            + (c_loc + r_loc).unsqueeze(-1) * bloc_r
-            + (c_wid + r_wid).unsqueeze(-1) * bwid_r
-            + (-k_gl * gl_r + r_gl).unsqueeze(-1) * u_c
-        ) * vm_f
-
+        ds_kd = ds_kd * vm_f
         s_kd = (s_ctrl + ds_kd).masked_fill(~vm, -1e9)
         p_kd = F.softmax(s_kd, dim=-1)
         wui_kd = (p_kd * wui_w).sum(dim=-1)
@@ -971,22 +964,21 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
         kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
         kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
 
-        # 6 strictly sequence-derived biophysical sensitivity features (ZERO TPM / UTR_span / n_pas!)
-        phi_mean = (p_ctrl * phi_r * vm_f).sum(dim=-1, keepdim=True)
-        phi_std = torch.sqrt((p_ctrl * (phi_r - phi_mean) ** 2 * vm_f).sum(dim=-1) + 1e-6)
+        # 6 strictly perturbation-response & target-RBP binding features (ZERO gini_comp / baseline entropy!)
+        max_abs_dpau = (torch.sqrt((p_kd - p_ctrl) ** 2 + 1e-8) * vm_f).max(dim=-1).values
         # CRITICAL: add eps BEFORE sqrt so d/dp sqrt(p) NEVER explodes to +inf at p==0 (padded PAS)!
         p_sqrt = torch.sqrt(p_ctrl.clamp_min(0.0) + 1e-6) * vm_f
         bloc_max = (p_sqrt * bloc_r).max(dim=-1).values
         bwid_max = (p_sqrt * bwid_r).max(dim=-1).values
-        gini_comp = 2.0 * (p_ctrl * (1.0 - p_ctrl) * vm_f).sum(dim=-1)
+        bloc_mean = (p_ctrl * bloc_r * vm_f).sum(dim=-1)
 
         sens_x = torch.stack([
             torch.sqrt(delta_wui ** 2 + 1e-8) * 5.0,
-            torch.log1p(kl_shift * 20.0),
-            phi_std,
+            kl_shift.clamp_max(5.0) * 5.0,
+            max_abs_dpau * 5.0,
             bloc_max,
             bwid_max,
-            gini_comp,
+            bloc_mean,
         ], dim=-1)  # (B, 6)
         head_dev = next(self.eclip_aff_head.parameters()).device
         aff_logit = self.eclip_aff_head(sens_x.to(head_dev)).squeeze(-1).to(dev)
@@ -997,8 +989,9 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
             "aff_logit": aff_logit,
             "p_ctrl": p_ctrl,
             "p_kd": p_kd,
-            "phi_std": phi_std,
+            "max_abs_dpau": max_abs_dpau,
             "bloc_max": bloc_max,
+            "bloc_mean": bloc_mean,
         }
 
     def predict_cpa_kd(
@@ -1049,21 +1042,21 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
         kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
         kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
 
+        # 6 strictly perturbation-response & Core-CPA biophysical features (ZERO gini_comp / baseline entropy!)
+        max_abs_dpau = (torch.sqrt((p_kd - p_ctrl) ** 2 + 1e-8) * vm_f).max(dim=-1).values
         ds_mean = (p_ctrl * ds_kd * vm_f).sum(dim=-1, keepdim=True)
         ds_std = torch.sqrt((p_ctrl * (ds_kd - ds_mean) ** 2 * vm_f).sum(dim=-1) + 1e-6)
-        p_sqrt = torch.sqrt(p_ctrl.clamp_min(0.0) + 1e-6) * vm_f
-        ds_max = (p_sqrt * torch.sqrt(ds_kd ** 2 + 1e-8)).max(dim=-1).values
-        # CFIm/TGTA + CPSF6 local binding richness on actively used PAS (pure DNA + partner signal)
-        tgta_active = (p_sqrt * (bio.to(dev)[..., 1].float() + rbp_loc.to(dev)[..., self.cpa_partner_indices[0]].float())).max(dim=-1).values
-        gini_comp = 2.0 * (p_ctrl * (1.0 - p_ctrl) * vm_f).sum(dim=-1)
+        # Expected TGTA + CPSF6 and Core-CPA partner binding weighted by p_ctrl (invariant to n_pas!)
+        tgta_act = (p_ctrl * (bio.to(dev)[..., 1].float() + rbp_loc.to(dev)[..., self.cpa_partner_indices[0]].float()) * vm_f).sum(dim=-1)
+        partner_loc_mean = (p_ctrl * rbp_loc.to(dev)[..., list(self.cpa_partner_indices)].float().mean(dim=-1) * vm_f).sum(dim=-1)
 
         sens_x = torch.stack([
             torch.sqrt(delta_wui ** 2 + 1e-8) * 5.0,
-            torch.log1p(kl_shift * 20.0),
+            kl_shift.clamp_max(5.0) * 5.0,
+            max_abs_dpau * 5.0,
             ds_std,
-            ds_max,
-            tgta_active,
-            gini_comp,
+            tgta_act,
+            partner_loc_mean,
         ], dim=-1)
         head_dev = next(self.cpa_aff_head.parameters()).device
         aff_logit = self.cpa_aff_head(sens_x.to(head_dev)).squeeze(-1).to(dev)
@@ -1074,27 +1067,29 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
             "aff_logit": aff_logit,
             "p_ctrl": p_ctrl,
             "p_kd": p_kd,
+            "max_abs_dpau": max_abs_dpau,
         }
 
     def phase3_regularization_loss(self) -> torch.Tensor:
         """
-        Stronger regularization on `global_len_gamma` (fixing Phase 2 [DIAG 1] p>n Liver overshoot!)
-        and `ctx_1kb_gate` (preventing noisy 1-kb SNP drift on Core PAS!), plus KD residual parsimony.
+        Strong ridge shrinkage on `obs_global_len_w`, `kd_res_gl`, `cpa_global_len`, and `ctx_1kb_gate`
+        so sequence-agnostic global slopes never swamp localized binding terms `phi_r / bloc_r / bwid_r`!
         """
         return (
             1e-2 * (self.delta_gtex.weight ** 2).mean()
             + 5e-3 * (self.delta_ps.weight ** 2).mean()
             + 5e-3 * (self.delta_im.weight ** 2).mean()
-            + 5e-3 * (self.delta_kd_cell.weight ** 2).mean()
+            + 2e-2 * (self.delta_kd_cell.weight ** 2).mean()
             + 2e-3 * (self.gamma_rbp ** 2).mean()
             + 2e-3 * (self.rbp_base_alpha ** 2).mean()
-            + 5e-2 * (self.global_len_gamma ** 2).mean()  # 50x stronger ridge shrinkage -> fixes [DIAG 1]!
-            + 2e-2 * (self.ctx_1kb_gate ** 2)             # bounds 1-kb SNP noise -> aids [DIAG 2]!
+            + 5e-2 * (self.obs_global_len_w ** 2).mean()
+            + 2e-2 * (self.ctx_1kb_gate ** 2)
             + 1e-2 * (
                 (self.kd_res_loc ** 2).mean()
                 + (self.kd_res_wid ** 2).mean()
                 + (self.kd_res_pos ** 2).mean()
-                + (self.kd_res_gl ** 2).mean()
             )
+            + 5e-2 * (self.kd_res_gl ** 2).sum()       # per-RBP ridge prevents sequence-agnostic global slope dominance!
             + 5e-3 * ((self.cpa_feat_w ** 2).mean() + (self.cpa_pos_w ** 2).mean())
+            + 5e-2 * (self.cpa_global_len ** 2).sum()  # per-subunit ridge forces Core-CPA biophysical features to carry rank!
         )

@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from immunoaso.accel import compute_pas_geo_exact as compute_pas_geo_features
+from immunoaso.accel import compute_pas_bio_batch, compute_pas_geo_exact as compute_pas_geo_features
 from immunoaso.twobit import open_twobit
 
 V2_DIR = ROOT / "data" / "causal_v2"
@@ -172,8 +172,9 @@ def build_clean_qtl_1024_aux(tb) -> dict:
     for tag, fn in qtl_files:
         df = pd.read_parquet(V2_QTL_DIR / fn)
         ref_1024_list, alt_1024_list = [], []
+        ref_1024_strs, alt_1024_strs = [], []
         ref_205_list, alt_205_list = [], []
-        bio_r_list, bio_a_list, geo_list = [], [], []
+        geo_list = []
         slices = []
         n_changed_1024_loci = 0
 
@@ -215,34 +216,20 @@ def build_clean_qtl_1024_aux(tb) -> dict:
                 ham = sum(x != y for x, y in zip(s1024_r, s1024_a))
                 assert ham in (0, 1), f"1024-nt Hamming={ham}"
 
-                # Compute bio feats directly from s1024_r and s1024_a + CSE hexamer at idx 70 of wr205/wa205
-                def _bf(s1024, s205):
-                    sc_cse = PAS_HEXAMERS.get(s205[70:76], 0.0)
-                    up_c = s1024[512 - 120:512 - 15]
-                    far_c = s1024[512 - 300:512 - 120]
-                    dse = s1024[512 + 5:512 + 80]
-                    mid = s1024[512 - 100:512 + 100]
-                    u150 = s1024[512 - 150:512]
-                    d150 = s1024[512:512 + 150]
-                    return np.array([
-                        sc_cse, up_c.count("TGTA") / 4.0, far_c.count("TGTA") / 4.0,
-                        dse.count("T") / max(len(dse), 1),
-                        (dse.count("GT") + dse.count("TG")) / max(len(dse), 1),
-                        mid.count("A") / max(len(mid), 1),
-                        (u150.count("G") + u150.count("C")) / max(len(u150), 1),
-                        (d150.count("G") + d150.count("C")) / max(len(d150), 1),
-                    ], dtype=np.float32)
-
                 ref_1024_list.append(seq_to_u8(s1024_r))
                 alt_1024_list.append(seq_to_u8(s1024_a))
+                ref_1024_strs.append(s1024_r)
+                alt_1024_strs.append(s1024_a)
                 ref_205_list.append(seq_to_u8(wr205[k]))
                 alt_205_list.append(seq_to_u8(wa205[k]))
-                bio_r_list.append(_bf(s1024_r, wr205[k]))
-                bio_a_list.append(_bf(s1024_a, wa205[k]))
                 geo_list.append(geo_k[k])
 
             if any_1024_chg:
                 n_changed_1024_loci += 1
+
+        # Use exact training-identical [467..501] max-hexamer scan via compute_pas_bio_batch
+        bio_ref_arr, _ = compute_pas_bio_batch(ref_1024_strs)
+        bio_alt_arr, _ = compute_pas_bio_batch(alt_1024_strs)
 
         out_h5 = OUT_DIR / f"qtl_v2clean_{tag}_pack.h5"
         with h5py.File(out_h5, "w") as hf:
@@ -250,8 +237,8 @@ def build_clean_qtl_1024_aux(tb) -> dict:
             hf.create_dataset("alt_1024_u8", data=np.stack(alt_1024_list), compression="gzip", compression_opts=4)
             hf.create_dataset("ref_205_u8", data=np.stack(ref_205_list), compression="gzip", compression_opts=4)
             hf.create_dataset("alt_205_u8", data=np.stack(alt_205_list), compression="gzip", compression_opts=4)
-            hf.create_dataset("bio_ref", data=np.stack(bio_r_list))
-            hf.create_dataset("bio_alt", data=np.stack(bio_a_list))
+            hf.create_dataset("bio_ref", data=bio_ref_arr)
+            hf.create_dataset("bio_alt", data=bio_alt_arr)
             hf.create_dataset("geo", data=np.stack(geo_list))
             hf.create_dataset("slices", data=np.array(slices, dtype=np.int32))
         summary[tag] = {"n_loci": len(df), "n_pas_total": len(ref_1024_list), "n_changed_1024": n_changed_1024_loci, "mb": round(out_h5.stat().st_size / 1e6, 2)}
@@ -350,6 +337,10 @@ def main():
     gtex_rbp_z_mat = rbp_z.values.astype(np.float32)  # (50, 126)
     gtex_is_heldout = np.array([t in HELDOUT_GTEX_6 for t in gtex_tissues], dtype=bool)
     assert int(gtex_is_heldout.sum()) == len(HELDOUT_GTEX_6), "Missing heldout GTEx tissue!"
+    # Enforce zero-leakage 44-train-tissue-only standardization (P1-5 guard)
+    tr_z = gtex_rbp_z_mat[~gtex_is_heldout]
+    assert float(np.abs(tr_z.mean(axis=0)).max()) < 1e-4, "gtex_rbp_z not centered on 44 training tissues!"
+    assert float(np.abs(tr_z.std(axis=0) - 1.0).max()) < 1e-3, "gtex_rbp_z not unit-scaled on 44 training tissues!"
 
     gtex_pdui_mat = np.full((N_loci, len(gtex_tissues)), np.nan, dtype=np.float32)
     pdui_dom = pdui.sort_values("n_tissues_valid", ascending=False).drop_duplicates("ensg")

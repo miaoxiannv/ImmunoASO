@@ -8,7 +8,7 @@
 //      for multi-objective Pareto ASO chemical optimization.
 //   3. chem_feat_batch_105  : Batch 105-dim ASO chemical/thermodynamic feature
 //      extraction (replacing 24,000+ Python string loops).
-//   4. tlr78_3mer_feat_batch: Batch 49-dim 2026 Nature Immunology 3-mer
+//   4. tlr78_3mer_feat_batch: Batch 54-dim 2026 Nature Immunology 3-mer
 //      immunogenicity feature extraction.
 // =============================================================================
 
@@ -44,6 +44,10 @@ inline uint8_t encode_base(char c) {
         case 'T': case 't': case 'U': case 'u': return 3;
         default: return 255;
     }
+}
+
+inline char ascii_upper(char c) {
+    return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
 }
 
 // Compute exact Hamming distance between two 2-bit packed k-mers (k <= 32).
@@ -89,12 +93,15 @@ inline float tm_bonus_from_char(char c) {
 // 1. Exact 0/1/2-mismatch Bit-Packed Off-Target Scanner (OpenMP)
 // =============================================================================
 // query_packed: [n_queries] uint64 2-bit packed target-sense k-mers (k <= 32)
-// seq_buf     : concatenated transcript sequences (ASCII A/C/G/T/N)
+// query_valid : [n_queries] uint8 validity mask (1 = valid ACGTU k-mer, 0 = invalid;
+//               nullptr treats all queries as valid)
+// seq_buf     : concatenated transcript sequences (ASCII A/C/G/T/U/N)
 // seq_offsets : [n_seqs + 1] start/end byte offsets into seq_buf
 // out_counts  : [n_queries * 3] int32 array -> [0mm, 1mm, 2mm] per query
 // =============================================================================
 API_EXPORT void scan_offtargets_2bit(
     const uint64_t* query_packed,
+    const uint8_t* query_valid,
     int n_queries,
     int kmer_len,
     const char* seq_buf,
@@ -104,6 +111,15 @@ API_EXPORT void scan_offtargets_2bit(
 ) {
     if (n_queries <= 0 || n_seqs <= 0 || kmer_len <= 0 || kmer_len > 32) return;
     std::memset(out_counts, 0, sizeof(int32_t) * static_cast<size_t>(n_queries) * 3);
+
+    std::vector<uint8_t> q_valid(static_cast<size_t>(n_queries), 1);
+    if (query_valid != nullptr) {
+        for (int q = 0; q < n_queries; ++q) {
+            q_valid[q] = query_valid[q] ? 1 : 0;
+        }
+    }
+    const bool any_valid = std::any_of(q_valid.begin(), q_valid.end(), [](uint8_t v) { return v != 0; });
+    if (!any_valid) return;
 
     const uint64_t mask = (kmer_len == 32) ? ~0ULL : ((1ULL << (2 * kmer_len)) - 1ULL);
 
@@ -131,6 +147,7 @@ API_EXPORT void scan_offtargets_2bit(
                 ++valid_run;
                 if (valid_run >= kmer_len) {
                     for (int q = 0; q < n_queries; ++q) {
+                        if (!q_valid[q]) continue;
                         int mm = hamming_2bit(win, query_packed[q]);
                         if (mm <= 2) {
                             local_counts[static_cast<size_t>(q) * 3 + mm] += 1;
@@ -149,16 +166,25 @@ API_EXPORT void scan_offtargets_2bit(
     }
 }
 
-// Helper: pack a DNA string (len <= 32) into 2-bit uint64 (returns 0xFFFFFFFFFFFFFFFFULL if invalid)
-API_EXPORT uint64_t pack_kmer_2bit(const char* seq, int len) {
-    if (len <= 0 || len > 32) return ~0ULL;
+// Helper: pack a DNA/RNA string (len <= 32) into 2-bit uint64 with explicit validity flag
+API_EXPORT uint64_t pack_kmer_2bit_checked(const char* seq, int len, uint8_t* out_valid) {
+    if (out_valid != nullptr) *out_valid = 0;
+    if (seq == nullptr || len <= 0 || len > 32) return 0ULL;
     uint64_t v = 0;
     for (int i = 0; i < len; ++i) {
         uint8_t b = encode_base(seq[i]);
-        if (b == 255) return ~0ULL;
+        if (b == 255) return 0ULL;
         v = (v << 2) | static_cast<uint64_t>(b);
     }
+    if (out_valid != nullptr) *out_valid = 1;
     return v;
+}
+
+// Helper: pack a DNA string (len <= 32) into 2-bit uint64 (returns 0xFFFFFFFFFFFFFFFFULL if invalid)
+API_EXPORT uint64_t pack_kmer_2bit(const char* seq, int len) {
+    uint8_t valid = 0;
+    uint64_t v = pack_kmer_2bit_checked(seq, len, &valid);
+    return valid ? v : ~0ULL;
 }
 
 // =============================================================================
@@ -303,8 +329,8 @@ API_EXPORT void chem_feat_batch_105(
     for (int i = 0; i < n; ++i) {
         const char* sq = seqs + static_cast<size_t>(i) * stride_len;
         const char* ch = chems + static_cast<size_t>(i) * stride_len;
-        const int L = std::max(lengths[i], 1);
-        const float invL = 1.0f / static_cast<float>(L);
+        const int L = std::min(std::max(lengths[i], 0), stride_len);
+        const float invL = (L > 0) ? (1.0f / static_cast<float>(L)) : 0.0f;
         float* row = out_feat + static_cast<size_t>(i) * feat_dim;
         std::memset(row, 0, sizeof(float) * static_cast<size_t>(feat_dim));
 
@@ -406,7 +432,7 @@ API_EXPORT void chem_feat_batch_105(
 }
 
 // =============================================================================
-// 4. Batch 49-dim TLR7/8 3-mer Feature Extractor (Nat Immunol 2026)
+// 4. Batch 54-dim TLR7/8 3-mer Feature Extractor (Nat Immunol 2026)
 // =============================================================================
 // bases3 : [n * 3] ASCII RNA bases ('A','C','G','U')
 // chems3 : [n * 3] ASCII sugar chemistries ('m','d','r')
@@ -547,18 +573,22 @@ API_EXPORT void compute_pas_bio_batch(const char* input, int n, const int32_t* s
                                       float weight, float* out, int32_t* anchors) {
     #pragma omp parallel for if(n >= 16)
     for (int i = 0; i < n; ++i) {
-        Window seq(input + size_t(i)*1024, 1024);
+        const char* raw = input + size_t(i) * 1024;
+        std::array<char, 1024> upper_seq;
+        for (int j = 0; j < 1024; ++j) {
+            upper_seq[j] = ascii_upper(raw[j]);
+        }
+        Window seq(upper_seq.data(), upper_seq.size());
         auto stats = pas_stats(seq, anchors[i]);
         const int a = std::max(0, spans[2*i]), b = std::min(1024, spans[2*i+1]);
         if (b > a && weight > 0) {
-            std::array<char,1024> masked;
-            std::copy(seq.begin(), seq.end(), masked.begin());
+            std::array<char, 1024> masked = upper_seq;
             std::fill(masked.begin()+a, masked.begin()+b, 'N');
             int unused;
             auto other = pas_stats(Window(masked.data(), masked.size()), unused);
             for (int j=0; j<8; ++j) stats[j] = (1.f-weight)*stats[j] + weight*other[j];
         }
-        std::copy(stats.begin(),stats.end(),out + 8*i);
+        std::copy(stats.begin(), stats.end(), out + 8*i);
     }
 }
 

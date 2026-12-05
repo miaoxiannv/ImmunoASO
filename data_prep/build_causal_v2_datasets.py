@@ -79,6 +79,16 @@ CANONICAL_HEXAMERS = {
     "AATATA", "GATAAA", "AATGAA", "AAGAAA", "ACTAAA", "AATAGA",
 }
 
+# 6 diverse GTEx tissues permanently held out from training standardization & fitting (matches build_phase2_locus_pack.py)
+HELDOUT_GTEX_6 = [
+    "Spleen",
+    "Cells_EBV-transformed_lymphocytes",
+    "Brain_Frontal_Cortex_BA9",
+    "Liver",
+    "Lung",
+    "Colon_Transverse",
+]
+
 
 def rc(seq: str) -> str:
     return seq.upper().replace("U", "T").translate(COMP_DNA)[::-1]
@@ -793,13 +803,19 @@ def build_pillar2(ensg_info, sym_to_ensg, spans_by_cs, starts_by_cs, rbp_126) ->
     df_red.to_parquet(P2_DIR / "apaatlas_gtex_tissue_red.parquet", index=False)
 
     # Save exact aligned GTEx v10 126-RBP expression matrix A in R^(T x 126)
+    # Standardize STRICTLY using the 44 training tissues (excluding HELDOUT_GTEX_6) to prevent trans-tissue leakage!
     t_idx_in_gtex = [gtex_tissues_all.index(t) for t in gtex_matched_tissues]
     A_tpm = np.zeros((len(gtex_matched_tissues), 126), dtype=np.float32)
     for ri, rname in enumerate(rbp_126):
         A_tpm[:, ri] = rbp_tpm_dict[rname][t_idx_in_gtex]
     A_log2 = np.log2(A_tpm + 1.0)
-    mu = A_log2.mean(axis=0, keepdims=True)
-    sd_ = A_log2.std(axis=0, keepdims=True) + 1e-6
+    heldout_set = set(HELDOUT_GTEX_6)
+    train_tissue_mask = np.array([t not in heldout_set for t in gtex_matched_tissues], dtype=bool)
+    assert int((~train_tissue_mask).sum()) == len(HELDOUT_GTEX_6), (
+        f"Expected {len(HELDOUT_GTEX_6)} held-out GTEx tissues, found {int((~train_tissue_mask).sum())}"
+    )
+    mu = A_log2[train_tissue_mask].mean(axis=0, keepdims=True)
+    sd_ = A_log2[train_tissue_mask].std(axis=0, keepdims=True) + 1e-6
     A_z = (A_log2 - mu) / sd_
 
     df_rbp_tpm = pd.DataFrame(A_tpm, index=gtex_matched_tissues, columns=rbp_126)

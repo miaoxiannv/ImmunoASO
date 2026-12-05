@@ -18,6 +18,7 @@ build/
 venv/
 logs/
 slurm/
+*.bak_pre_wave*
 .vscode/
 .idea/
 .DS_Store

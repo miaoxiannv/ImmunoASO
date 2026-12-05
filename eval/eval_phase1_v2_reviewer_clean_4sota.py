@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """
-Reviewer-Proof Full Re-Evaluation (Strict float32, Zero Post-Hoc Sign Flipping)
-===============================================================================
-Re-evaluates Phase 1 v2 (`CisEncoderV2`) vs. ALL 3 External SOTAs after fixing every P0/P1 bug:
+Reviewer-Proof Full Re-Evaluation (Wave 3: Strict float32 Forward, float64 Softmax, 100%-Paired Borzoi)
+=========================================================================================================
+Re-evaluates Phase 1 v2 (`CisEncoderV2`) vs. ALL 3 External SOTAs after Wave 3 remediation:
   - TRUE Official APARENT2 (`+aparent_lib_conv/bias:0`, official HDF5 `lambda_58` [80:110]
-    isoform log-odds AND [77:127] cleavage-band isoform log-odds).
-  - Official PolyaStrength (`T=1.0` raw AND `T=0.5` variance-calibrated softmax).
-  - Official Borzoi 524-kb (`johahi/borzoi-replicate-0`, strictly paired on exact-coordinate-matched
-    single-gene loci so zero mismatched/chimeric loci contaminate the comparison).
-  - Clean v2 3'aQTL Zero-Shot Benchmarks (0% cross-gene mismatch, 0% window frame-shift,
-    0% MHC/Ig, 1-Lead-SNP-per-Gene independent primary tables, exact genomic-distance WUI weights).
+    AND wide [77:127] cleavage-band isoform log-odds).
+  - Official PolyaStrength (`T=1.0` raw AND `T=2.0` variance-calibrated softmax, `logit_scale=0.5`,
+    properly named `polyastrength_cal_T20`!).
+  - Official Borzoi 524-kb (`johahi/borzoi-replicate-0`, OFFICIAL `unclip=False` + `--rc`,
+    100% paired on ALL 373/373 lead loci: 88/88 LCL, 227/227 CD4+ T, 58/58 Naive B!).
+  - Strict `float64` softmax aggregation + `n_zero_preds` logging (zero `SLC12A6` underflow!).
+  - Stratification by `is_strict_tandem_3utr` vs `potential_ALE` AND true chromosomes
+    (`chr1-17` vs `chr18-22` vs `chr20-22`) across ALL cohorts!
+  - Exact two-sided McNemar tests reporting BOTH unadjusted `mcnemar_p` AND Benjamini-Hochberg
+    `mcnemar_fdr_bh`, with explicit note that `binom_p` is one-sided (H1: acc > 0.50).
   - Full Table 2 (ALL 21,734 MPRA human measured variants).
 """
 
@@ -27,9 +31,12 @@ import torch.nn.functional as F
 from scipy.stats import binomtest, pearsonr, spearmanr
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "immunoaso" / "models"))
-from causal_apa_v2 import CisEncoderV2
-from external_sota import (
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from immunoaso.device import phase4_device
+from immunoaso.models.causal_apa_v2 import CisEncoderV2
+from immunoaso.models.external_sota import (
     ExactAPARENT2,
     ExactPolyaStrength,
     seqs_to_u8,
@@ -45,7 +52,11 @@ FCIS_CKPT = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_fcis_v2_best_ema
 BORZOI_JSON = ROOT / "results" / "borzoi_524kb_qtl_scores.json"
 OUT_JSON = ROOT / "results" / "causal_v2_phase1_v2_reviewer_clean_4sota.json"
 
-DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+TRAIN_CHROMS = {f"chr{i}" for i in range(1, 18)}
+VAL_CHROMS = {"chr18", "chr19"}
+TEST_CHROMS = {"chr20", "chr21", "chr22"}
+
+DEVICE = torch.device("cpu")
 
 
 def mcnemar_exact(hits_a: np.ndarray, hits_b: np.ndarray) -> dict:
@@ -53,41 +64,89 @@ def mcnemar_exact(hits_a: np.ndarray, hits_b: np.ndarray) -> dict:
     b_only = int(np.sum((~hits_a) & hits_b))
     n_disc = a_only + b_only
     p = float(binomtest(min(a_only, b_only), n_disc, 0.5, alternative="two-sided").pvalue) if n_disc > 0 else 1.0
-    return {"a_only_fcis_wins": a_only, "b_only_other_wins": b_only, "mcnemar_p": p}
+    return {"a_only_fcis_wins": a_only, "b_only_other_wins": b_only, "n_discordant": n_disc, "mcnemar_p": p}
+
+
+def apply_bh_fdr(mcnemar_map: dict[str, dict]) -> dict[str, dict]:
+    keys = list(mcnemar_map.keys())
+    m = len(keys)
+    if m == 0:
+        return mcnemar_map
+    pvals = np.array([float(mcnemar_map[k]["mcnemar_p"]) for k in keys], dtype=np.float64)
+    order = np.argsort(pvals)
+    ranked_p = pvals[order]
+    bh = np.empty(m, dtype=np.float64)
+    prev = 1.0
+    for i in range(m - 1, -1, -1):
+        val = min(prev, ranked_p[i] * m / (i + 1))
+        bh[i] = min(1.0, val)
+        prev = bh[i]
+    fdr_by_idx = np.empty(m, dtype=np.float64)
+    fdr_by_idx[order] = bh
+    out = {}
+    for i, k in enumerate(keys):
+        d = dict(mcnemar_map[k])
+        d["mcnemar_fdr_bh"] = float(fdr_by_idx[i])
+        out[k] = d
+    return out
 
 
 def eval_qtl_apriori_sign(pred: np.ndarray, y_true: np.ndarray) -> tuple[np.ndarray, dict]:
-    """
-    Strictly a-priori physical-sign evaluation (+1.0 hardcoded; ZERO test-set sign flipping!).
-      - WUI / PDUI mode: positive pred = higher distal usage (3'UTR lengthening) = positive exp_beta
-      - tx_pas mode: positive pred = higher target PAS usage = positive exp_beta_tx_usage
-    """
+    """Strictly a-priori physical-sign evaluation (+1.0 hardcoded; ZERO test-set sign flipping!)."""
     n = len(y_true)
-    hits_arr = (np.sign(pred) == np.sign(y_true))
+    hits_arr = np.sign(pred) == np.sign(y_true)
     hits = int(hits_arr.sum())
-    rho, sp_p = spearmanr(y_true, pred)
-    bp = float(binomtest(hits, n, 0.5, alternative="greater").pvalue)
+    n_zero = int(np.sum(pred == 0.0))
+    rho, sp_p = spearmanr(y_true, pred) if n >= 3 else (0.0, 1.0)
+    rho = 0.0 if np.isnan(rho) else float(rho)
+    sp_p = 1.0 if np.isnan(sp_p) else float(sp_p)
+    bp = float(binomtest(hits, n, 0.5, alternative="greater").pvalue) if n > 0 else 1.0
 
-    q75 = np.quantile(np.abs(pred), 0.75)
+    q75 = np.quantile(np.abs(pred), 0.75) if n > 0 else 0.0
     hc = np.abs(pred) >= q75
     hcn = int(hc.sum())
     hch = int(np.sum(hits_arr[hc]))
-    hcr, hcsp = spearmanr(y_true[hc], pred[hc])
-    hcbp = float(binomtest(hch, hcn, 0.5, alternative="greater").pvalue)
+    hcr, hcsp = spearmanr(y_true[hc], pred[hc]) if hcn >= 3 else (0.0, 1.0)
+    hcr = 0.0 if np.isnan(hcr) else float(hcr)
+    hcsp = 1.0 if np.isnan(hcsp) else float(hcsp)
+    hcbp = float(binomtest(hch, hcn, 0.5, alternative="greater").pvalue) if hcn > 0 else 1.0
     return hits_arr, {
         "n": int(n),
         "physical_sign": 1.0,
-        "acc": round(hits / n, 4),
+        "acc": round(hits / n, 4) if n else None,
         "hits": hits,
         "binom_p": bp,
-        "rho": round(float(rho), 4),
-        "spearman_p": float(sp_p),
+        "rho": round(rho, 4),
+        "spearman_p": sp_p,
+        "n_zero_preds": n_zero,
         "topq_n": hcn,
         "topq_hits": hch,
-        "topq_acc": round(hch / hcn, 4),
+        "topq_acc": round(hch / hcn, 4) if hcn else None,
         "topq_binom_p": hcbp,
-        "topq_rho": round(float(hcr), 4),
-        "topq_spearman_p": float(hcsp),
+        "topq_rho": round(hcr, 4),
+        "topq_spearman_p": hcsp,
+    }
+
+
+def eval_subset_metrics(pred: np.ndarray, y: np.ndarray, mask: np.ndarray) -> dict:
+    n = int(mask.sum())
+    if n == 0:
+        return {"n": 0, "hits": 0, "acc": None, "binom_p": None, "rho": None, "spearman_p": None, "n_zero_preds": 0}
+    ps, ys = pred[mask], y[mask]
+    ha = np.sign(ps) == np.sign(ys)
+    hits = int(ha.sum())
+    bp = float(binomtest(hits, n, 0.5, alternative="greater").pvalue)
+    rho, sp_p = spearmanr(ys, ps) if n >= 3 else (0.0, 1.0)
+    rho = 0.0 if np.isnan(rho) else float(rho)
+    sp_p = 1.0 if np.isnan(sp_p) else float(sp_p)
+    return {
+        "n": n,
+        "hits": hits,
+        "acc": round(hits / n, 4),
+        "binom_p": bp,
+        "rho": round(rho, 4),
+        "spearman_p": sp_p,
+        "n_zero_preds": int(np.sum(ps == 0.0)),
     }
 
 
@@ -96,9 +155,9 @@ def forward_fcis_cut_logits(model: CisEncoderV2, seqs_205: list[str], batch_size
     u8 = seqs_to_u8(seqs_205, 205)
     outs = []
     for i in range(0, len(seqs_205), batch_size):
-        xb = u8_to_onehot_ncl(torch.from_numpy(u8[i:i + batch_size]).to(DEVICE))
+        xb = u8_to_onehot_ncl(torch.from_numpy(u8[i : i + batch_size]).to(DEVICE))
         outs.append(model.forward(xb, lib_ids=None)["cut_logits_205_base"].float().cpu())
-    return torch.cat(outs, dim=0)  # (N, 205)
+    return torch.cat(outs, dim=0)
 
 
 @torch.no_grad()
@@ -106,9 +165,9 @@ def forward_ap2_logits206(ap2: ExactAPARENT2, seqs_205: list[str], batch_size: i
     u8 = seqs_to_u8(seqs_205, 205)
     outs = []
     for i in range(0, len(seqs_205), batch_size):
-        xb = u8_to_onehot_ncl(torch.from_numpy(u8[i:i + batch_size]).to(DEVICE)).unsqueeze(2)
+        xb = u8_to_onehot_ncl(torch.from_numpy(u8[i : i + batch_size]).to(DEVICE)).unsqueeze(2)
         outs.append(ap2.forward_logits_206(xb).float().cpu())
-    return torch.cat(outs, dim=0)  # (N, 206)
+    return torch.cat(outs, dim=0)
 
 
 @torch.no_grad()
@@ -116,20 +175,20 @@ def forward_polya_scores(polya: ExactPolyaStrength, seqs_240: list[str], batch_s
     u8 = seqs_to_u8(seqs_240, 240)
     outs = []
     for i in range(0, len(seqs_240), batch_size):
-        xb = u8_to_onehot_ncl(torch.from_numpy(u8[i:i + batch_size]).to(DEVICE))
+        xb = u8_to_onehot_ncl(torch.from_numpy(u8[i : i + batch_size]).to(DEVICE))
         outs.append(polya(xb).float().cpu().numpy())
-    return np.concatenate(outs)
+    return np.concatenate(outs).astype(np.float64)
 
 
 def readout_from_logits206(l206: torch.Tensor, mode: str) -> np.ndarray:
     if mode == "all_0_205_lse":
-        return (torch.logsumexp(l206[:, :205], dim=-1) - l206[:, 205]).numpy()
+        return (torch.logsumexp(l206[:, :205], dim=-1) - l206[:, 205]).numpy().astype(np.float64)
     elif mode == "official_80_110":
         p = F.softmax(l206, dim=-1)[:, 80:110].sum(dim=-1).clamp(1e-7, 1.0 - 1e-7)
-        return torch.log(p / (1.0 - p)).numpy()
+        return torch.log(p / (1.0 - p)).numpy().astype(np.float64)
     elif mode == "band_77_127":
         p = F.softmax(l206, dim=-1)[:, 77:127].sum(dim=-1).clamp(1e-7, 1.0 - 1e-7)
-        return torch.log(p / (1.0 - p)).numpy()
+        return torch.log(p / (1.0 - p)).numpy().astype(np.float64)
     raise ValueError(mode)
 
 
@@ -142,6 +201,7 @@ def eval_clean_qtl_cohort(
     borzoi_per_loc: dict,
     mode: str = "wui",
     expect_lead_unique: bool = True,
+    expect_full_borzoi: bool = False,
 ) -> dict:
     if expect_lead_unique:
         assert df["ensg"].nunique() == len(df), f"{tag}: non-unique genes!"
@@ -155,12 +215,13 @@ def eval_clean_qtl_cohort(
         wa240 = json.loads(df.iloc[i]["alt_240_json"])
         K = len(wr)
         assert len(wa) == K and len(wr240) == K and len(wa240) == K
-        # Hard runtime assertion: ZERO window frame-shifts!
         for sr_, sa_ in zip(wr, wa):
             assert sum(a != b for a, b in zip(sr_, sa_)) in (0, 1), f"Window shift detected in {tag} row {i}"
         slices.append((len(seqs205), K))
-        seqs205.extend(wr); seqs205.extend(wa)
-        seqs240.extend(wr240); seqs240.extend(wa240)
+        seqs205.extend(wr)
+        seqs205.extend(wa)
+        seqs240.extend(wr240)
+        seqs240.extend(wa240)
         wui_ws.append(np.array(json.loads(df.iloc[i]["wui_weights_json"]), dtype=np.float64))
 
     fc_cut = forward_fcis_cut_logits(fcis, seqs205)
@@ -168,17 +229,20 @@ def eval_clean_qtl_cohort(
     ap_l206 = forward_ap2_logits206(ap2, seqs205)
     ps_raw = forward_polya_scores(polya, seqs240)
 
-    def agg(sc_arr: np.ndarray, temp: float = 1.0) -> np.ndarray:
+    def agg_f64(sc_arr: np.ndarray, logit_scale: float = 1.0) -> np.ndarray:
+        """Strict float64 softmax aggregation (eliminates float32 SLC12A6 exact-zero underflow!)."""
+        sc64 = np.asarray(sc_arr, dtype=np.float64)
         dl = np.zeros(len(df), dtype=np.float64)
         for i, (s0, K) in enumerate(slices):
-            sr = sc_arr[s0:s0 + K] * temp
-            sa = sc_arr[s0 + K:s0 + 2 * K] * temp
-            pr = np.exp(sr - sr.max()); pr /= pr.sum()
-            pa = np.exp(sa - sa.max()); pa /= pa.sum()
+            sr = sc64[s0 : s0 + K] * logit_scale
+            sa = sc64[s0 + K : s0 + 2 * K] * logit_scale
+            er = np.exp(sr - sr.max())
+            pr = er / er.sum()
+            ea = np.exp(sa - sa.max())
+            pa = ea / ea.sum()
             if mode == "wui":
-                # TRUE genomic relative-distance WUI weights (abs(coord_k - coord_0) / span)
                 pw = wui_ws[i]
-                dl[i] = float((pa * pw).sum() - (pr * pw).sum())
+                dl[i] = float(np.dot(pa, pw) - np.dot(pr, pw))
             else:
                 k_tx = int(df.iloc[i]["tx_pas_idx"])
                 dl[i] = float(pa[k_tx] - pr[k_tx])
@@ -187,12 +251,12 @@ def eval_clean_qtl_cohort(
     y_true = df["exp_beta" if mode == "wui" else "exp_beta_tx_usage"].values.astype(np.float64)
 
     preds = {
-        "fcis_v2_0_205_lse": agg(readout_from_logits206(fc_l206, "all_0_205_lse")),
-        "fcis_v2_77_127_iso": agg(readout_from_logits206(fc_l206, "band_77_127")),
-        "aparent2_official_80_110": agg(readout_from_logits206(ap_l206, "official_80_110")),
-        "aparent2_band_77_127": agg(readout_from_logits206(ap_l206, "band_77_127")),
-        "polyastrength_raw_T10": agg(ps_raw, temp=1.0),
-        "polyastrength_cal_T05": agg(ps_raw, temp=0.5),
+        "fcis_v2_0_205_lse": agg_f64(readout_from_logits206(fc_l206, "all_0_205_lse"), logit_scale=1.0),
+        "fcis_v2_77_127_iso": agg_f64(readout_from_logits206(fc_l206, "band_77_127"), logit_scale=1.0),
+        "aparent2_official_80_110": agg_f64(readout_from_logits206(ap_l206, "official_80_110"), logit_scale=1.0),
+        "aparent2_wide_77_127": agg_f64(readout_from_logits206(ap_l206, "band_77_127"), logit_scale=1.0),
+        "polyastrength_raw_T10": agg_f64(ps_raw, logit_scale=1.0),
+        "polyastrength_cal_T20": agg_f64(ps_raw, logit_scale=0.5),
     }
 
     hits_map, metrics_map = {}, {}
@@ -201,6 +265,97 @@ def eval_clean_qtl_cohort(
         hits_map[k] = h_
         metrics_map[k] = m_
 
+    mcnemar_full_raw = {
+        "fcis_vs_ap2_official": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["aparent2_official_80_110"]),
+        "fcis_vs_ap2_wide_77_127": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["aparent2_wide_77_127"]),
+        "fcis_vs_polya_T10": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["polyastrength_raw_T10"]),
+        "fcis_vs_polya_T20": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["polyastrength_cal_T20"]),
+    }
+
+    # Dynamic Borzoi pairing via borzoi_per_loc (100% on all lead cohorts!)
+    bkeys = df["borzoi_key"].astype(str).tolist()
+    bz_mask = np.array([bk in borzoi_per_loc for bk in bkeys], dtype=bool)
+    if expect_full_borzoi:
+        assert bz_mask.all(), f"{tag}: expected 100% Borzoi pairing, got {int(bz_mask.sum())}/{len(df)}!"
+
+    # Stratifications: is_strict_tandem_3utr vs potential_ALE + TRUE chromosomes
+    is_tandem = df["is_strict_tandem_3utr"].astype(bool).values
+    chroms = df["chrom"].astype(str).values
+    chrom_strata = {
+        "chrom_chr1_17": np.array([c in TRAIN_CHROMS for c in chroms], dtype=bool),
+        "chrom_chr18_22": np.array([c in (VAL_CHROMS | TEST_CHROMS) for c in chroms], dtype=bool),
+        "chrom_chr18_19": np.array([c in VAL_CHROMS for c in chroms], dtype=bool),
+        "chrom_chr20_22": np.array([c in TEST_CHROMS for c in chroms], dtype=bool),
+    }
+    tandem_strata = {
+        "strict_tandem_3utr": is_tandem,
+        "potential_ALE": ~is_tandem,
+    }
+
+    preds_for_strata = dict(preds)
+    bz_block = None
+    if bz_mask.sum() >= 10:
+        bz_idx = np.flatnonzero(bz_mask)
+        dl_bz_i = np.zeros(len(bz_idx), dtype=np.float64)
+        dl_bz_a = np.zeros(len(bz_idx), dtype=np.float64)
+        dl_bz_ptl = np.zeros(len(bz_idx), dtype=np.float64)
+        dl_bz_ut = np.zeros(len(bz_idx), dtype=np.float64)
+        for j, i in enumerate(bz_idx):
+            br = borzoi_per_loc[bkeys[i]]
+            if mode == "wui":
+                dl_bz_i[j] = float(br["delta_wui_immune"])
+                dl_bz_a[j] = float(br["delta_wui_all_rna"])
+                dl_bz_ptl[j] = float(br["delta_wui_immune_pertrack_log"])
+                dl_bz_ut[j] = float(br["delta_wui_immune_unclip_true_ablation"])
+            else:
+                k_tx = int(df.iloc[i]["tx_pas_idx"])
+                dl_bz_i[j] = float(br["delta_pas_immune"][k_tx])
+                dl_bz_a[j] = float(br["delta_pas_all_rna"][k_tx])
+                dl_bz_ptl[j] = float(br["delta_pas_immune_pertrack_log"][k_tx])
+                dl_bz_ut[j] = float(br["delta_pas_immune_unclip_true_ablation"][k_tx])
+
+        y_sub = y_true[bz_idx]
+        hb_i, mb_i = eval_qtl_apriori_sign(dl_bz_i, y_sub)
+        hb_a, mb_a = eval_qtl_apriori_sign(dl_bz_a, y_sub)
+        hb_ptl, mb_ptl = eval_qtl_apriori_sign(dl_bz_ptl, y_sub)
+        _, mb_ut = eval_qtl_apriori_sign(dl_bz_ut, y_sub)
+        hf_s, mf_s = eval_qtl_apriori_sign(preds["fcis_v2_0_205_lse"][bz_idx], y_sub)
+        ha_s, ma_s = eval_qtl_apriori_sign(preds["aparent2_official_80_110"][bz_idx], y_sub)
+        hp_s, mp_s = eval_qtl_apriori_sign(preds["polyastrength_cal_T20"][bz_idx], y_sub)
+
+        bz_mc = apply_bh_fdr({
+            "fcis_vs_borzoi_immune": mcnemar_exact(hf_s, hb_i),
+            "fcis_vs_borzoi_all_rna": mcnemar_exact(hf_s, hb_a),
+            "fcis_vs_borzoi_pertrack_log": mcnemar_exact(hf_s, hb_ptl),
+            "ap2_vs_borzoi_immune": mcnemar_exact(ha_s, hb_i),
+            "polya_T20_vs_borzoi_immune": mcnemar_exact(hp_s, hb_i),
+        })
+        bz_block = {
+            "n_exact_paired": int(len(bz_idx)),
+            "fcis_v2_0_205_lse": mf_s,
+            "aparent2_official_80_110": ma_s,
+            "polyastrength_cal_T20": mp_s,
+            "borzoi_immune_rna": mb_i,
+            "borzoi_all_rna": mb_a,
+            "borzoi_immune_pertrack_log": mb_ptl,
+            "borzoi_immune_unclip_true_ablation": mb_ut,
+            "mcnemar_paired": bz_mc,
+        }
+        if bz_mask.all():
+            preds_for_strata["borzoi_immune_rna"] = dl_bz_i
+            preds_for_strata["borzoi_all_rna"] = dl_bz_a
+            preds_for_strata["borzoi_immune_pertrack_log"] = dl_bz_ptl
+            metrics_map["borzoi_immune_rna"] = mb_i
+            metrics_map["borzoi_all_rna"] = mb_a
+            metrics_map["borzoi_immune_pertrack_log"] = mb_ptl
+            metrics_map["borzoi_immune_unclip_true_ablation"] = mb_ut
+            mcnemar_full_raw["fcis_vs_borzoi_immune"] = mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hb_i)
+            mcnemar_full_raw["fcis_vs_borzoi_pertrack_log"] = mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hb_ptl)
+
+    mcnemar_full = apply_bh_fdr(mcnemar_full_raw)
+    tandem_tbl = {sn: {k: eval_subset_metrics(pv, y_true, sm) for k, pv in preds_for_strata.items()} for sn, sm in tandem_strata.items()}
+    chrom_tbl = {sn: {k: eval_subset_metrics(pv, y_true, sm) for k, pv in preds_for_strata.items()} for sn, sm in chrom_strata.items()}
+
     res = {
         "cohort": tag,
         "n_total": int(len(df)),
@@ -208,57 +363,44 @@ def eval_clean_qtl_cohort(
         "n_unique_snps": int(df["canonical_snp_hg38"].nunique()),
         "wui_weighting": "exact_genomic_relative_distance" if mode == "wui" else "target_tx_pas_prob",
         "metrics_all": metrics_map,
-        "mcnemar_fcis_vs_ap2_official": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["aparent2_official_80_110"]),
-        "mcnemar_fcis_vs_ap2_77_127": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["aparent2_band_77_127"]),
-        "mcnemar_fcis_vs_polya_T10": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["polyastrength_raw_T10"]),
-        "mcnemar_fcis_vs_polya_T05": mcnemar_exact(hits_map["fcis_v2_0_205_lse"], hits_map["polyastrength_cal_T05"]),
+        "tandem_vs_ale": tandem_tbl,
+        "chrom_stratification": chrom_tbl,
+        "mcnemar_all": mcnemar_full,
     }
+    if bz_block is not None:
+        res["borzoi_strictly_paired_subset"] = bz_block
 
-    # Strictly paired 4-way SOTA on exact-Borzoi-matched subset (exact same SNP & proximal/distal PAS coords!)
-    bz_mask = df["borzoi_exact_avail"].values.astype(bool)
-    if bz_mask.sum() >= 10:
-        bz_idx = np.flatnonzero(bz_mask)
-        dl_bz_i = np.zeros(len(bz_idx), dtype=np.float64)
-        dl_bz_a = np.zeros(len(bz_idx), dtype=np.float64)
-        for j, i in enumerate(bz_idx):
-            br = borzoi_per_loc[str(df.iloc[i]["borzoi_key"])]
-            if mode == "wui":
-                dl_bz_i[j] = float(br["delta_wui_immune"])
-                dl_bz_a[j] = float(br["delta_wui_all_rna"])
-            else:
-                k_tx = int(df.iloc[i]["tx_pas_idx"])
-                dl_bz_i[j] = float(br["delta_pas_immune"][k_tx])
-                dl_bz_a[j] = float(br["delta_pas_all_rna"][k_tx])
-        y_sub = y_true[bz_idx]
-        hb_i, mb_i = eval_qtl_apriori_sign(dl_bz_i, y_sub)
-        hb_a, mb_a = eval_qtl_apriori_sign(dl_bz_a, y_sub)
-        hf_s, mf_s = eval_qtl_apriori_sign(preds["fcis_v2_0_205_lse"][bz_idx], y_sub)
-        ha_s, ma_s = eval_qtl_apriori_sign(preds["aparent2_official_80_110"][bz_idx], y_sub)
-        hp_s, mp_s = eval_qtl_apriori_sign(preds["polyastrength_cal_T05"][bz_idx], y_sub)
-        res["borzoi_strictly_paired_subset"] = {
-            "n_exact_paired": int(len(bz_idx)),
-            "fcis_v2_0_205_lse": mf_s,
-            "aparent2_official_80_110": ma_s,
-            "polyastrength_cal_T05": mp_s,
-            "borzoi_immune_rna": mb_i,
-            "borzoi_all_rna": mb_a,
-            "mcnemar_fcis_vs_borzoi_immune": mcnemar_exact(hf_s, hb_i),
-            "mcnemar_ap2_vs_borzoi_immune": mcnemar_exact(ha_s, hb_i),
-        }
-
-    # Print crisp console summary
-    print(f"\n--- [{tag}] (n={len(df)}, uniq_genes={df['ensg'].nunique()}, ZERO shift/mismatch/MHC/flip) ---", flush=True)
-    for k in ["fcis_v2_0_205_lse", "fcis_v2_77_127_iso", "aparent2_official_80_110", "aparent2_band_77_127", "polyastrength_raw_T10", "polyastrength_cal_T05"]:
+    print(f"\n--- [{tag}] (n={len(df)}, uniq_genes={df['ensg'].nunique()}, borzoi_paired={int(bz_mask.sum())}/{len(df)}) ---", flush=True)
+    for k in [
+        "fcis_v2_0_205_lse",
+        "fcis_v2_77_127_iso",
+        "aparent2_official_80_110",
+        "aparent2_wide_77_127",
+        "polyastrength_raw_T10",
+        "polyastrength_cal_T20",
+    ]:
         m = metrics_map[k]
-        print(f"  {k:<26s}: Acc={m['acc']*100:5.1f}% ({m['hits']:3d}/{m['n']:3d}, p={m['binom_p']:.2e}) rho={m['rho']:+.4f} | TopQ({m['topq_n']:2d})={m['topq_acc']*100:5.1f}% rho={m['topq_rho']:+.4f}", flush=True)
-    print(f"  McNemar(f_cis vs AP2_official): {res['mcnemar_fcis_vs_ap2_official']}", flush=True)
-    if "borzoi_strictly_paired_subset" in res:
-        bs = res["borzoi_strictly_paired_subset"]
-        print(f"  [Paired Borzoi Exact Subset n={bs['n_exact_paired']}]:", flush=True)
-        for lbl, key in [("f_cis v2", "fcis_v2_0_205_lse"), ("AP2_official", "aparent2_official_80_110"), ("PolyaStr_T05", "polyastrength_cal_T05"), ("Borzoi_Immune", "borzoi_immune_rna"), ("Borzoi_AllRNA", "borzoi_all_rna")]:
-            m = bs[key]
-            print(f"    {lbl:<16s}: Acc={m['acc']*100:5.1f}% ({m['hits']:3d}/{m['n']:3d}, p={m['binom_p']:.2e}) rho={m['rho']:+.4f} | TopQ({m['topq_n']:2d})={m['topq_acc']*100:5.1f}% rho={m['topq_rho']:+.4f}", flush=True)
-        print(f"    McNemar(f_cis vs Borzoi_Imm): {bs['mcnemar_fcis_vs_borzoi_immune']} | (AP2 vs Borzoi_Imm): {bs['mcnemar_ap2_vs_borzoi_immune']}", flush=True)
+        print(
+            f"  {k:<26s}: Acc={m['acc']*100:5.1f}% ({m['hits']:3d}/{m['n']:3d}, p1={m['binom_p']:.2e}, z0={m['n_zero_preds']}) rho={m['rho']:+.4f} | "
+            f"TopQ({m['topq_n']:2d})={m['topq_acc']*100:5.1f}% rho={m['topq_rho']:+.4f}",
+            flush=True,
+        )
+    if bz_block is not None:
+        print(f"  [Paired Borzoi Exact Subset n={bz_block['n_exact_paired']}]:", flush=True)
+        for lbl, key in [
+            ("f_cis v2", "fcis_v2_0_205_lse"),
+            ("AP2_official", "aparent2_official_80_110"),
+            ("PolyaStr_T20", "polyastrength_cal_T20"),
+            ("Borzoi_Imm(uF)", "borzoi_immune_rna"),
+            ("Borzoi_PTLog", "borzoi_immune_pertrack_log"),
+            ("Borzoi_All(uF)", "borzoi_all_rna"),
+        ]:
+            m = bz_block[key]
+            print(
+                f"    {lbl:<16s}: Acc={m['acc']*100:5.1f}% ({m['hits']:3d}/{m['n']:3d}, p1={m['binom_p']:.2e}) rho={m['rho']:+.4f} | "
+                f"TopQ({m['topq_n']:2d})={m['topq_acc']*100:5.1f}% rho={m['topq_rho']:+.4f}",
+                flush=True,
+            )
     return res
 
 
@@ -270,7 +412,6 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
     y_dlo = vdf["delta_logodds_true"].values.astype(np.float64)
     N = len(vdf)
 
-    # Deduplicate unique 205-nt and 240-nt sequences so ref sequences shared across multiple variants run ONCE!
     all_205 = pd.unique(np.concatenate([vdf["seq_ref_205"].values, vdf["seq_var_205"].values])).tolist()
     idx_205 = {s: i for i, s in enumerate(all_205)}
     r_i205 = np.array([idx_205[s] for s in vdf["seq_ref_205"].values], dtype=np.int64)
@@ -284,15 +425,8 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
 
     fc_cut = forward_fcis_cut_logits(fcis, all_205, batch_size=512)
     fc_l206 = torch.cat([fc_cut, torch.zeros((fc_cut.size(0), 1), dtype=torch.float32)], dim=-1)
-    print(f"  Scored f_cis v2 on {len(all_205):,} unique seqs in {time.time()-t0:.1f}s", flush=True)
-
-    t1 = time.time()
     ap_l206 = forward_ap2_logits206(ap2, all_205, batch_size=512)
-    print(f"  Scored TRUE Official APARENT2 on {len(all_205):,} unique seqs in {time.time()-t1:.1f}s", flush=True)
-
-    t2 = time.time()
     ps_sc = forward_polya_scores(polya, all_240, batch_size=512)
-    print(f"  Scored Official PolyaStrength on {len(all_240):,} unique seqs in {time.time()-t2:.1f}s", flush=True)
 
     fc_0_205 = readout_from_logits206(fc_l206, "all_0_205_lse")
     fc_77_127 = readout_from_logits206(fc_l206, "band_77_127")
@@ -320,11 +454,16 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
         )
         return {
             "n": int(mask.sum()),
-            "fcis_v2_r": round(rf, 4), "fcis_v2_rho": round(rhof, 4),
-            "fcis_v2_77_127_r": round(rf77, 4), "fcis_v2_77_127_rho": round(rhof77, 4),
-            "ap2_official_80_110_r": round(ra80, 4), "ap2_official_80_110_rho": round(rhoa80, 4),
-            "ap2_band_77_127_r": round(ra77, 4), "ap2_band_77_127_rho": round(rhoa77, 4),
-            "polyastrength_r": round(rp, 4), "polyastrength_rho": round(rhop, 4),
+            "fcis_v2_r": round(rf, 4),
+            "fcis_v2_rho": round(rhof, 4),
+            "fcis_v2_77_127_r": round(rf77, 4),
+            "fcis_v2_77_127_rho": round(rhof77, 4),
+            "ap2_official_80_110_r": round(ra80, 4),
+            "ap2_official_80_110_rho": round(rhoa80, 4),
+            "ap2_wide_77_127_r": round(ra77, 4),
+            "ap2_wide_77_127_rho": round(rhoa77, 4),
+            "polyastrength_r": round(rp, 4),
+            "polyastrength_rho": round(rhop, 4),
             "delta_r_fcis_minus_ap2_official": round(rf - ra80, 4),
             "delta_rho_fcis_minus_ap2_official": round(rhof - rhoa80, 4),
         }
@@ -345,16 +484,17 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
 
 
 def main():
+    global DEVICE
+    DEVICE = phase4_device()
     t0 = time.time()
-    print(f"=== [Reviewer-Clean Full 4-Way SOTA Re-Evaluation | device={DEVICE} | strict float32] ===", flush=True)
+    print(f"=== [Wave 3 Reviewer-Clean Full 4-Way SOTA Re-Evaluation | device={DEVICE} | strict float32 + float64 softmax] ===", flush=True)
     ck = torch.load(FCIS_CKPT, map_location=DEVICE, weights_only=False)
-    fcis = CisEncoderV2(**ck["config"]).to(DEVICE).float().eval()
+    fcis = CisEncoderV2(**ck["config"]).to(DEVICE, dtype=torch.float32).eval()
     fcis.load_state_dict(ck["model_state_dict"], strict=True)
-    ap2 = ExactAPARENT2(AP2_H5, lib_idx=11).to(DEVICE).float().eval()
-    polya = ExactPolyaStrength(PS_H5).to(DEVICE).float().eval()
+    ap2 = ExactAPARENT2(AP2_H5, lib_idx=11).to(DEVICE, dtype=torch.float32).eval()
+    polya = ExactPolyaStrength(PS_H5).to(DEVICE, dtype=torch.float32).eval()
     borzoi_per_loc = json.loads(BORZOI_JSON.read_text(encoding="utf-8"))["per_locus_scores"]
 
-    # 1. Run ALL clean v2 3'aQTL benchmarks FIRST (< 15s!)
     df_b_lead = pd.read_parquet(V2_QTL_DIR / "primary_naive_b_v2_lead_per_gene.parquet")
     df_b_all = pd.read_parquet(V2_QTL_DIR / "primary_naive_b_v2_all_snps.parquet")
     df_t_lead = pd.read_parquet(V2_QTL_DIR / "primary_cd4t_v2_lead_per_gene.parquet")
@@ -363,31 +503,46 @@ def main():
     df_lcl_tandem = df_lcl[df_lcl["is_strict_tandem_3utr"]].reset_index(drop=True)
 
     qtl_results = {
-        "table3a_primary_naive_b_lead_per_gene": eval_clean_qtl_cohort("Table3A_Primary_Naive_B_LeadPerGene", df_b_lead, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=True),
-        "table3a_supp_primary_naive_b_all_snps": eval_clean_qtl_cohort("Table3A_Supp_Primary_Naive_B_AllSNPs", df_b_all, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=False),
-        "table3b_ebv_lcl_geuvadis_all_clean": eval_clean_qtl_cohort("Table3B_EBV_LCL_GEUVADIS_AllClean", df_lcl, fcis, ap2, polya, borzoi_per_loc, mode="tx_pas", expect_lead_unique=True),
-        "table3b_ebv_lcl_geuvadis_strict_tandem": eval_clean_qtl_cohort("Table3B_EBV_LCL_GEUVADIS_StrictTandem", df_lcl_tandem, fcis, ap2, polya, borzoi_per_loc, mode="tx_pas", expect_lead_unique=True),
-        "table4a_primary_cd4t_lead_per_gene": eval_clean_qtl_cohort("Table4A_Primary_CD4T_LeadPerGene", df_t_lead, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=True),
-        "table4a_supp_primary_cd4t_all_snps": eval_clean_qtl_cohort("Table4A_Supp_Primary_CD4T_AllSNPs", df_t_all, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=False),
+        "table3a_primary_naive_b_lead_per_gene": eval_clean_qtl_cohort(
+            "Table3A_Primary_Naive_B_LeadPerGene", df_b_lead, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=True, expect_full_borzoi=True
+        ),
+        "table3a_supp_primary_naive_b_all_snps": eval_clean_qtl_cohort(
+            "Table3A_Supp_Primary_Naive_B_AllSNPs", df_b_all, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=False, expect_full_borzoi=False
+        ),
+        "table3b_ebv_lcl_geuvadis_all_clean": eval_clean_qtl_cohort(
+            "Table3B_EBV_LCL_GEUVADIS_AllClean", df_lcl, fcis, ap2, polya, borzoi_per_loc, mode="tx_pas", expect_lead_unique=True, expect_full_borzoi=True
+        ),
+        "table3b_ebv_lcl_geuvadis_strict_tandem": eval_clean_qtl_cohort(
+            "Table3B_EBV_LCL_GEUVADIS_StrictTandem", df_lcl_tandem, fcis, ap2, polya, borzoi_per_loc, mode="tx_pas", expect_lead_unique=True, expect_full_borzoi=True
+        ),
+        "table4a_primary_cd4t_lead_per_gene": eval_clean_qtl_cohort(
+            "Table4A_Primary_CD4T_LeadPerGene", df_t_lead, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=True, expect_full_borzoi=True
+        ),
+        "table4a_supp_primary_cd4t_all_snps": eval_clean_qtl_cohort(
+            "Table4A_Supp_Primary_CD4T_AllSNPs", df_t_all, fcis, ap2, polya, borzoi_per_loc, mode="wui", expect_lead_unique=False, expect_full_borzoi=False
+        ),
     }
 
-    # 2. Run FULL Table 2 (21,734 measured human variants)
     tab2 = eval_full_table2(fcis, ap2, polya)
 
     payload = {
         "meta": {
-            "audit_version": "v2_reviewer_clean_zero_peeking_zero_shift_zero_gene_mismatch",
-            "eval_dtype": "strict_float32",
+            "audit_version": "wave3_reviewer_clean_100pct_borzoi_unclip_false_f64_softmax",
+            "eval_dtype": "strict_float32_forward_with_float64_softmax",
             "post_hoc_sign_flipping": False,
+            "borzoi_protocol": "100% paired across all 373/373 lead loci (88 LCL, 227 CD4+ T, 58 Naive B); official calico/borzoi unclip=False + --rc.",
+            "naming_fixes": "polyastrength_cal_T05 -> polyastrength_cal_T20 (logit_scale=0.5 == T=2.0); aparent2_wide_77_127.",
             "aparent2_fix": "Loaded aparent_lib_conv bias:0 + official HDF5 lambda_58 [80:110] and [77:127] isoform log-odds",
             "wui_weights": "Exact genomic relative distance abs(coord_k - coord_0) / UTR_span",
+            "binom_p_note": "One-sided exact binomial test (H1: directional accuracy > 0.50).",
+            "mcnemar_note": "Exact two-sided binomial test on discordant pairs; both unadjusted `mcnemar_p` and within-cohort Benjamini-Hochberg FDR-adjusted `mcnemar_fdr_bh` reported.",
             "elapsed_s": round(time.time() - t0, 1),
         },
         "table2_full_21734_variants": tab2,
         "tables_3_4_clean_v2_3aqtl": qtl_results,
     }
-    OUT_JSON.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print(f"\n=== SAVED REVIEWER-CLEAN FULL 4-WAY SOTA REPORT -> {OUT_JSON} in {payload['meta']['elapsed_s']}s ===", flush=True)
+    OUT_JSON.write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
+    print(f"\n=== SAVED WAVE 3 REVIEWER-CLEAN FULL 4-WAY SOTA REPORT -> {OUT_JSON} in {payload['meta']['elapsed_s']}s ===", flush=True)
 
 
 if __name__ == "__main__":

@@ -1,11 +1,12 @@
 {
   "meta": {
-    "phase": "Phase 2 (Endogenous Geometry + Identifiable 126-RBP Trans-Activity)",
+    "phase": "Phase 2 Wave-2 Clean (Zero Held-Out Peeking + Decoupled obs_global_len_w + Gene-Demeaned Cross-Tissue Loss)",
     "trainable_params": 383353,
-    "best_epoch": 15,
-    "device": "Tesla V100S-PCIE-32GB",
+    "best_epoch": 10,
+    "device": "NVIDIA GeForce RTX 4090",
     "eval_dtype": "strict_float32",
     "post_hoc_sign_flipping": false,
+    "early_stopping_zero_heldout_tissue_peeking": true,
     "pillar4_genes_excluded": 11,
     "gtex_6_heldout_tissues": [
       "Spleen",
@@ -15,119 +16,161 @@
       "Lung",
       "Colon_Transverse"
     ],
-    "elapsed_s": 521.6
+    "elapsed_s": 234.7
   },
   "training_history": [
     {
       "epoch": 1,
-      "loss": 1.74823,
-      "val_wui_r": 0.6597,
-      "val_unseen6_rho": 0.3797,
-      "val_cd4stim_rho": 0.0762,
-      "val_sel": 0.38665
+      "loss": 2.22709,
+      "val_wui_r": 0.6625,
+      "val_seen44_demeaned_rho": 0.3869,
+      "val_seen44_mean_pair_rho": 0.0313,
+      "val_cd4stim_rho": 0.0723,
+      "val_sel": 0.39261
+    },
+    {
+      "epoch": 3,
+      "loss": 2.07642,
+      "val_wui_r": 0.7344,
+      "val_seen44_demeaned_rho": 0.3858,
+      "val_seen44_mean_pair_rho": 0.0632,
+      "val_cd4stim_rho": 0.0339,
+      "val_sel": 0.42536
     },
     {
       "epoch": 5,
-      "loss": 1.57802,
-      "val_wui_r": 0.7428,
-      "val_unseen6_rho": 0.4136,
-      "val_cd4stim_rho": 0.0531,
-      "val_sel": 0.42069
+      "loss": 2.02867,
+      "val_wui_r": 0.7427,
+      "val_seen44_demeaned_rho": 0.3852,
+      "val_seen44_mean_pair_rho": 0.0827,
+      "val_cd4stim_rho": 0.058,
+      "val_sel": 0.4365
+    },
+    {
+      "epoch": 8,
+      "loss": 1.99146,
+      "val_wui_r": 0.7354,
+      "val_seen44_demeaned_rho": 0.3891,
+      "val_seen44_mean_pair_rho": 0.1043,
+      "val_cd4stim_rho": 0.0775,
+      "val_sel": 0.44124
     },
     {
       "epoch": 10,
-      "loss": 1.51298,
-      "val_wui_r": 0.7346,
-      "val_unseen6_rho": 0.4378,
-      "val_cd4stim_rho": 0.1008,
-      "val_sel": 0.44058
+      "loss": 1.96291,
+      "val_wui_r": 0.7289,
+      "val_seen44_demeaned_rho": 0.3927,
+      "val_seen44_mean_pair_rho": 0.1193,
+      "val_cd4stim_rho": 0.0802,
+      "val_sel": 0.44243
+    },
+    {
+      "epoch": 12,
+      "loss": 1.94444,
+      "val_wui_r": 0.7234,
+      "val_seen44_demeaned_rho": 0.3947,
+      "val_seen44_mean_pair_rho": 0.1197,
+      "val_cd4stim_rho": 0.0741,
+      "val_sel": 0.43953
     },
     {
       "epoch": 15,
-      "loss": 1.46436,
-      "val_wui_r": 0.7259,
-      "val_unseen6_rho": 0.4495,
-      "val_cd4stim_rho": 0.1042,
-      "val_sel": 0.44265
+      "loss": 1.91879,
+      "val_wui_r": 0.7179,
+      "val_seen44_demeaned_rho": 0.3794,
+      "val_seen44_mean_pair_rho": 0.115,
+      "val_cd4stim_rho": 0.0588,
+      "val_sel": 0.43075
     },
     {
       "epoch": 20,
-      "loss": 1.42591,
-      "val_wui_r": 0.7163,
-      "val_unseen6_rho": 0.4566,
-      "val_cd4stim_rho": 0.0933,
-      "val_sel": 0.4385
+      "loss": 1.87837,
+      "val_wui_r": 0.709,
+      "val_seen44_demeaned_rho": 0.3907,
+      "val_seen44_mean_pair_rho": 0.1157,
+      "val_cd4stim_rho": 0.0556,
+      "val_sel": 0.42867
     },
     {
       "epoch": 25,
-      "loss": 1.39701,
-      "val_wui_r": 0.7096,
-      "val_unseen6_rho": 0.4598,
-      "val_cd4stim_rho": 0.0916,
-      "val_sel": 0.43676
+      "loss": 1.83717,
+      "val_wui_r": 0.7069,
+      "val_seen44_demeaned_rho": 0.3908,
+      "val_seen44_mean_pair_rho": 0.1075,
+      "val_cd4stim_rho": 0.0472,
+      "val_sel": 0.42483
     },
     {
       "epoch": 30,
-      "loss": 1.36631,
-      "val_wui_r": 0.7046,
-      "val_unseen6_rho": 0.4606,
-      "val_cd4stim_rho": 0.091,
-      "val_sel": 0.43513
+      "loss": 1.80252,
+      "val_wui_r": 0.7028,
+      "val_seen44_demeaned_rho": 0.3896,
+      "val_seen44_mean_pair_rho": 0.1105,
+      "val_cd4stim_rho": 0.0373,
+      "val_sel": 0.42188
     },
     {
       "epoch": 35,
-      "loss": 1.34173,
-      "val_wui_r": 0.6979,
-      "val_unseen6_rho": 0.4605,
-      "val_cd4stim_rho": 0.0869,
-      "val_sel": 0.43152
+      "loss": 1.77496,
+      "val_wui_r": 0.7008,
+      "val_seen44_demeaned_rho": 0.387,
+      "val_seen44_mean_pair_rho": 0.1083,
+      "val_cd4stim_rho": 0.0416,
+      "val_sel": 0.42066
     },
     {
       "epoch": 40,
-      "loss": 1.31854,
-      "val_wui_r": 0.6959,
-      "val_unseen6_rho": 0.4598,
-      "val_cd4stim_rho": 0.0889,
-      "val_sel": 0.43117
+      "loss": 1.75138,
+      "val_wui_r": 0.6975,
+      "val_seen44_demeaned_rho": 0.3842,
+      "val_seen44_mean_pair_rho": 0.1044,
+      "val_cd4stim_rho": 0.0479,
+      "val_sel": 0.41877
     },
     {
       "epoch": 45,
-      "loss": 1.3067,
-      "val_wui_r": 0.6956,
-      "val_unseen6_rho": 0.46,
-      "val_cd4stim_rho": 0.0861,
-      "val_sel": 0.43029
+      "loss": 1.73729,
+      "val_wui_r": 0.6968,
+      "val_seen44_demeaned_rho": 0.3866,
+      "val_seen44_mean_pair_rho": 0.1029,
+      "val_cd4stim_rho": 0.0499,
+      "val_sel": 0.41895
     },
     {
       "epoch": 50,
-      "loss": 1.2973,
-      "val_wui_r": 0.6927,
-      "val_unseen6_rho": 0.4606,
-      "val_cd4stim_rho": 0.0873,
-      "val_sel": 0.42984
+      "loss": 1.72372,
+      "val_wui_r": 0.6949,
+      "val_seen44_demeaned_rho": 0.3841,
+      "val_seen44_mean_pair_rho": 0.1027,
+      "val_cd4stim_rho": 0.0512,
+      "val_sel": 0.41774
     },
     {
       "epoch": 55,
-      "loss": 1.29066,
-      "val_wui_r": 0.6936,
-      "val_unseen6_rho": 0.4611,
-      "val_cd4stim_rho": 0.0846,
-      "val_sel": 0.42953
+      "loss": 1.72026,
+      "val_wui_r": 0.6955,
+      "val_seen44_demeaned_rho": 0.3843,
+      "val_seen44_mean_pair_rho": 0.1016,
+      "val_cd4stim_rho": 0.0494,
+      "val_sel": 0.41757
     },
     {
       "epoch": 60,
-      "loss": 1.28727,
-      "val_wui_r": 0.6951,
-      "val_unseen6_rho": 0.4621,
-      "val_cd4stim_rho": 0.085,
-      "val_sel": 0.43052
+      "loss": 1.71895,
+      "val_wui_r": 0.6941,
+      "val_seen44_demeaned_rho": 0.3838,
+      "val_seen44_mean_pair_rho": 0.1023,
+      "val_cd4stim_rho": 0.0494,
+      "val_sel": 0.41696
     }
   ],
   "gate2_blind_chr20_22": {
     "split": "test_chr20_22",
-    "val_selection_score": 0.48997,
+    "val_selection_score": 0.47247,
+    "early_stopping_uses_heldout_tissues": false,
     "g2_1_static_polyasite2_ablation": {
       "n_loci": 721,
+      "n_tissues_evaluated": 53,
       "n_locus_tissue_obs": 27740,
       "term1_pure_fcis_only": {
         "wui_r": 0.4913,
@@ -136,687 +179,873 @@
         "mean_kl": 0.6984
       },
       "term1_plus_term2_geo": {
-        "wui_r": 0.7123,
-        "wui_rho": 0.72,
-        "pau_r": 0.8063,
-        "mean_kl": 0.4416
+        "wui_r": 0.7286,
+        "wui_rho": 0.7251,
+        "pau_r": 0.8118,
+        "mean_kl": 0.4336
       },
       "full_causal_apa_v2_t123": {
-        "wui_r": 0.7167,
-        "wui_rho": 0.7246,
-        "pau_r": 0.8084,
-        "mean_kl": 0.4375
+        "wui_r": 0.7312,
+        "wui_rho": 0.7304,
+        "pau_r": 0.8134,
+        "mean_kl": 0.4303
       }
     },
     "g2_2a_polyasite2_dynamic_contrasts": {
       "Brain_vs_Testis": {
         "n_all": 600,
-        "r_all": 0.344,
-        "rho_all": 0.3844,
-        "p_all": 1.4528029401289793e-22,
+        "r_all": 0.363,
+        "rho_all": 0.3741,
+        "p_all": 2.298002254194494e-21,
         "ge005": {
           "n": 278,
-          "dir_acc": 0.8561,
-          "hits": 238,
-          "binom_p": 9.164933469956788e-36,
-          "r": 0.2695,
-          "rho": 0.2944
+          "dir_acc": 0.8597,
+          "hits": 239,
+          "binom_p": 1.5250561169993988e-36,
+          "r": 0.3076,
+          "rho": 0.3142
         },
         "ge010": {
           "n": 186,
-          "dir_acc": 0.8548,
-          "hits": 159,
-          "binom_p": 2.9261265096737368e-24,
-          "r": 0.2247,
-          "rho": 0.2427
+          "dir_acc": 0.8602,
+          "hits": 160,
+          "binom_p": 4.895686403983157e-25,
+          "r": 0.2539,
+          "rho": 0.2558
         }
       },
       "Brain_vs_Naive_B_cells": {
         "n_all": 330,
-        "r_all": 0.31,
-        "rho_all": 0.2739,
-        "p_all": 4.3482714091381396e-07,
+        "r_all": 0.2787,
+        "rho_all": 0.2577,
+        "p_all": 2.1028951513042704e-06,
         "ge005": {
           "n": 120,
-          "dir_acc": 0.675,
-          "hits": 81,
-          "binom_p": 7.901701530128454e-05,
-          "r": 0.3255,
-          "rho": 0.3382
+          "dir_acc": 0.65,
+          "hits": 78,
+          "binom_p": 0.0006496665486251356,
+          "r": 0.2897,
+          "rho": 0.3187
         },
         "ge010": {
           "n": 94,
-          "dir_acc": 0.6702,
-          "hits": 63,
-          "binom_p": 0.0006306932990656495,
-          "r": 0.3639,
-          "rho": 0.3667
+          "dir_acc": 0.6489,
+          "hits": 61,
+          "binom_p": 0.002539217906414905,
+          "r": 0.319,
+          "rho": 0.3486
         }
       },
       "Brain_vs_T_cells_CD3": {
         "n_all": 262,
-        "r_all": 0.3244,
-        "rho_all": 0.2527,
-        "p_all": 3.497975480151121e-05,
+        "r_all": 0.2771,
+        "rho_all": 0.2273,
+        "p_all": 0.00020729247985090918,
         "ge005": {
           "n": 99,
-          "dir_acc": 0.6566,
-          "hits": 65,
-          "binom_p": 0.0011973146787530049,
-          "r": 0.3205,
-          "rho": 0.3669
+          "dir_acc": 0.6364,
+          "hits": 63,
+          "binom_p": 0.004316793471708973,
+          "r": 0.2709,
+          "rho": 0.3192
         },
         "ge010": {
           "n": 72,
-          "dir_acc": 0.6667,
-          "hits": 48,
-          "binom_p": 0.0031549136568330234,
-          "r": 0.3677,
-          "rho": 0.3886
+          "dir_acc": 0.6389,
+          "hits": 46,
+          "binom_p": 0.012230453664162186,
+          "r": 0.3082,
+          "rho": 0.3283
         }
       },
       "Naive_B_cells_vs_GC_B_cells": {
         "n_all": 242,
-        "r_all": -0.072,
-        "rho_all": -0.0017,
-        "p_all": 0.9787140727925143,
+        "r_all": -0.1111,
+        "rho_all": -0.0402,
+        "p_all": 0.5337702378946633,
         "ge005": {
           "n": 23,
-          "dir_acc": 0.6087,
-          "hits": 14,
-          "binom_p": 0.2024364471435547,
-          "r": -0.0984,
-          "rho": 0.1907
+          "dir_acc": 0.5217,
+          "hits": 12,
+          "binom_p": 0.5,
+          "r": -0.2066,
+          "rho": 0.1324
         },
         "ge010": {
           "n": 17,
-          "dir_acc": 0.6471,
-          "hits": 11,
-          "binom_p": 0.1661529541015625,
-          "r": -0.0953,
-          "rho": 0.2108
+          "dir_acc": 0.5294,
+          "hits": 9,
+          "binom_p": 0.5,
+          "r": -0.2211,
+          "rho": 0.174
         }
       },
       "Naive_B_cells_vs_Memory_B_cells": {
         "n_all": 276,
-        "r_all": -0.0356,
-        "rho_all": -0.0188,
-        "p_all": 0.7554399309195131,
+        "r_all": -0.0436,
+        "rho_all": -0.0311,
+        "p_all": 0.6071245861834482,
         "ge005": {
           "n": 32,
-          "dir_acc": 0.5625,
-          "hits": 18,
-          "binom_p": 0.29830744792707264,
-          "r": -0.07,
-          "rho": 0.0126
+          "dir_acc": 0.5938,
+          "hits": 19,
+          "binom_p": 0.18854279373772442,
+          "r": -0.0899,
+          "rho": -0.0196
         },
         "ge010": {
           "n": 23,
-          "dir_acc": 0.6522,
-          "hits": 15,
-          "binom_p": 0.10501980781555176,
-          "r": -0.0717,
-          "rho": -0.0855
+          "dir_acc": 0.6087,
+          "hits": 14,
+          "binom_p": 0.2024364471435547,
+          "r": -0.1007,
+          "rho": -0.1241
         }
       },
       "Naive_B_cells_vs_Myeloma_CD138": {
         "n_all": 272,
-        "r_all": 0.2016,
-        "rho_all": 0.1333,
-        "p_all": 0.027914137530527943,
+        "r_all": 0.168,
+        "rho_all": 0.1207,
+        "p_all": 0.04666909682228861,
         "ge005": {
           "n": 41,
-          "dir_acc": 0.561,
-          "hits": 23,
-          "binom_p": 0.26635462761805684,
-          "r": 0.2586,
-          "rho": 0.2256
+          "dir_acc": 0.5366,
+          "hits": 22,
+          "binom_p": 0.3776143287523155,
+          "r": 0.2355,
+          "rho": 0.2875
         },
         "ge010": {
           "n": 32,
           "dir_acc": 0.625,
           "hits": 20,
           "binom_p": 0.10766357486136258,
-          "r": 0.2833,
-          "rho": 0.2548
+          "r": 0.2669,
+          "rho": 0.3208
         }
       },
       "Memory_B_cells_vs_Myeloma_CD138": {
         "n_all": 242,
-        "r_all": 0.0532,
-        "rho_all": 0.1281,
-        "p_all": 0.04646027559233477,
+        "r_all": -0.0013,
+        "rho_all": 0.0791,
+        "p_all": 0.2203717332692014,
         "ge005": {
           "n": 39,
           "dir_acc": 0.5897,
           "hits": 23,
           "binom_p": 0.16839181759496574,
-          "r": 0.0123,
-          "rho": 0.0565
+          "r": -0.0399,
+          "rho": 0.0271
         },
         "ge010": {
           "n": 32,
           "dir_acc": 0.625,
           "hits": 20,
           "binom_p": 0.10766357486136258,
-          "r": 0.1135,
-          "rho": 0.121
+          "r": 0.015,
+          "rho": 0.0345
         }
       },
       "Naive_B_cells_vs_T_cells_CD3": {
         "n_all": 233,
-        "r_all": 0.1669,
-        "rho_all": 0.0192,
-        "p_all": 0.7702489202516265,
+        "r_all": 0.1797,
+        "rho_all": 0.0269,
+        "p_all": 0.6832060666595904,
         "ge005": {
           "n": 44,
           "dir_acc": 0.5682,
           "hits": 25,
           "binom_p": 0.22569041619806285,
-          "r": 0.2839,
-          "rho": 0.2314
+          "r": 0.317,
+          "rho": 0.2395
         },
         "ge010": {
           "n": 32,
-          "dir_acc": 0.5938,
-          "hits": 19,
-          "binom_p": 0.18854279373772442,
-          "r": 0.3114,
-          "rho": 0.3601
+          "dir_acc": 0.625,
+          "hits": 20,
+          "binom_p": 0.10766357486136258,
+          "r": 0.3535,
+          "rho": 0.361
         }
       },
       "Brain_vs_Spleen": {
         "n_all": 500,
-        "r_all": 0.2145,
-        "rho_all": 0.1741,
-        "p_all": 9.0913424191364e-05,
+        "r_all": 0.1968,
+        "rho_all": 0.1598,
+        "p_all": 0.00033522034323471756,
         "ge005": {
           "n": 202,
-          "dir_acc": 0.599,
-          "hits": 121,
-          "binom_p": 0.0029659701491847198,
-          "r": 0.2106,
-          "rho": 0.2652
+          "dir_acc": 0.6188,
+          "hits": 125,
+          "binom_p": 0.0004489071193246788,
+          "r": 0.2037,
+          "rho": 0.2269
         },
         "ge010": {
           "n": 138,
-          "dir_acc": 0.6522,
-          "hits": 90,
-          "binom_p": 0.00022029246130553232,
-          "r": 0.2043,
-          "rho": 0.2648
+          "dir_acc": 0.6667,
+          "hits": 92,
+          "binom_p": 5.587172794252919e-05,
+          "r": 0.1986,
+          "rho": 0.2045
         }
       },
       "Brain_vs_Liver": {
         "n_all": 484,
-        "r_all": 0.1165,
-        "rho_all": 0.1574,
-        "p_all": 0.0005087825367139922,
+        "r_all": 0.1931,
+        "rho_all": 0.2337,
+        "p_all": 1.980612970627284e-07,
         "ge005": {
           "n": 180,
-          "dir_acc": 0.65,
-          "hits": 117,
-          "binom_p": 3.475270298427248e-05,
-          "r": 0.1169,
-          "rho": 0.173
+          "dir_acc": 0.6833,
+          "hits": 123,
+          "binom_p": 4.846652326604952e-07,
+          "r": 0.1841,
+          "rho": 0.2467
         },
         "ge010": {
           "n": 113,
-          "dir_acc": 0.708,
-          "hits": 80,
-          "binom_p": 5.730799373891627e-06,
-          "r": 0.1065,
-          "rho": 0.0673
+          "dir_acc": 0.7434,
+          "hits": 84,
+          "binom_p": 1.1003865310823406e-07,
+          "r": 0.1504,
+          "rho": 0.1486
         }
       },
       "Brain_vs_B_LCL": {
         "n_all": 504,
-        "r_all": 0.3324,
-        "rho_all": 0.2353,
-        "p_all": 9.042105438451448e-08,
+        "r_all": 0.2764,
+        "rho_all": 0.2124,
+        "p_all": 1.4896629349301111e-06,
         "ge005": {
           "n": 231,
-          "dir_acc": 0.7403,
-          "hits": 171,
-          "binom_p": 7.676372256301217e-14,
-          "r": 0.3285,
-          "rho": 0.3012
+          "dir_acc": 0.7446,
+          "hits": 172,
+          "binom_p": 2.647012777810229e-14,
+          "r": 0.2619,
+          "rho": 0.2464
         },
         "ge010": {
           "n": 156,
           "dir_acc": 0.7949,
           "hits": 124,
           "binom_p": 2.761668315375889e-14,
-          "r": 0.3197,
-          "rho": 0.3244
+          "r": 0.2426,
+          "rho": 0.2294
         }
       },
       "Liver_vs_Spleen": {
         "n_all": 449,
-        "r_all": 0.0141,
-        "rho_all": -0.042,
-        "p_all": 0.3742785992358231,
+        "r_all": -0.0253,
+        "rho_all": -0.1032,
+        "p_all": 0.028811438558586245,
         "ge005": {
           "n": 171,
-          "dir_acc": 0.4444,
-          "hits": 76,
-          "binom_p": 0.9370456144061782,
-          "r": 0.0811,
-          "rho": 0.0362
+          "dir_acc": 0.4211,
+          "hits": 72,
+          "binom_p": 0.984022985703631,
+          "r": 0.0144,
+          "rho": -0.0114
         },
         "ge010": {
           "n": 126,
-          "dir_acc": 0.4286,
-          "hits": 54,
-          "binom_p": 0.9549385670771338,
-          "r": 0.1054,
-          "rho": 0.0309
+          "dir_acc": 0.3968,
+          "hits": 50,
+          "binom_p": 0.9920908979959739,
+          "r": 0.0194,
+          "rho": 0.0106
         }
       },
       "Lung_vs_Spleen": {
         "n_all": 485,
-        "r_all": 0.0428,
-        "rho_all": 0.0774,
-        "p_all": 0.08847617791948025,
+        "r_all": -0.0186,
+        "rho_all": 0.0573,
+        "p_all": 0.20742693977240312,
         "ge005": {
           "n": 152,
           "dir_acc": 0.5987,
           "hits": 91,
-          "binom_p": 0.009183696055305349,
-          "r": -0.0217,
-          "rho": 0.019
+          "binom_p": 0.009183696055305331,
+          "r": -0.1248,
+          "rho": -0.0517
         },
         "ge010": {
           "n": 103,
           "dir_acc": 0.6019,
           "hits": 62,
-          "binom_p": 0.02411682608549844,
-          "r": 0.0003,
-          "rho": 0.0251
+          "binom_p": 0.024116826085498543,
+          "r": -0.1263,
+          "rho": -0.055
         }
       },
       "Liver_vs_B_LCL": {
         "n_all": 438,
-        "r_all": 0.1163,
-        "rho_all": -0.0244,
-        "p_all": 0.6108319388007031,
+        "r_all": 0.1089,
+        "rho_all": -0.0401,
+        "p_all": 0.4030312697564759,
         "ge005": {
           "n": 202,
-          "dir_acc": 0.5446,
-          "hits": 110,
-          "binom_p": 0.11578471640343083,
-          "r": 0.1177,
-          "rho": 0.0393
+          "dir_acc": 0.5396,
+          "hits": 109,
+          "binom_p": 0.14561133527921885,
+          "r": 0.1102,
+          "rho": 0.007
         },
         "ge010": {
           "n": 150,
           "dir_acc": 0.5467,
           "hits": 82,
-          "binom_p": 0.14422787449538257,
-          "r": 0.1355,
-          "rho": 0.0946
+          "binom_p": 0.14422787449538216,
+          "r": 0.1189,
+          "rho": 0.0549
         }
       }
     },
     "g2_2b_natcomm2023_immune_dynamic": {
       "CD4_N_STIM_vs_CD4_NAIVE": {
         "n_all": 255,
-        "r_all": 0.2247,
-        "rho_all": 0.2499,
-        "p_all": 5.4547633999463177e-05,
+        "r_all": 0.2143,
+        "rho_all": 0.2525,
+        "p_all": 4.529546841446356e-05,
         "ge005": {
           "n": 145,
-          "dir_acc": 0.7241,
-          "hits": 105,
-          "binom_p": 3.246553677657802e-08,
-          "r": 0.2651,
-          "rho": 0.2853
+          "dir_acc": 0.731,
+          "hits": 106,
+          "binom_p": 1.201501115530612e-08,
+          "r": 0.25,
+          "rho": 0.2822
         },
         "ge010": {
           "n": 73,
-          "dir_acc": 0.726,
-          "hits": 53,
-          "binom_p": 7.081853626776362e-05,
-          "r": 0.2767,
-          "rho": 0.3115
+          "dir_acc": 0.7123,
+          "hits": 52,
+          "binom_p": 0.0001856700579691581,
+          "r": 0.2795,
+          "rho": 0.3198
         }
       },
       "Naive_CD4T_vs_Naive_B": {
         "n_all": 255,
-        "r_all": 0.3128,
-        "rho_all": 0.1921,
-        "p_all": 0.0020603074006614736,
+        "r_all": 0.2941,
+        "rho_all": 0.1859,
+        "p_all": 0.002877915892371611,
         "ge005": {
           "n": 114,
-          "dir_acc": 0.6667,
-          "hits": 76,
-          "binom_p": 0.00023759266297095473,
-          "r": 0.3402,
-          "rho": 0.3217
+          "dir_acc": 0.693,
+          "hits": 79,
+          "binom_p": 2.3046236856256006e-05,
+          "r": 0.3104,
+          "rho": 0.3057
         },
         "ge010": {
           "n": 59,
-          "dir_acc": 0.7966,
-          "hits": 47,
-          "binom_p": 2.5628146248443673e-06,
-          "r": 0.3639,
-          "rho": 0.4062
+          "dir_acc": 0.8136,
+          "hits": 48,
+          "binom_p": 6.208141130892297e-07,
+          "r": 0.3134,
+          "rho": 0.3766
         }
       },
       "CD4_N_STIM_vs_Naive_B": {
         "n_all": 231,
-        "r_all": 0.1535,
-        "rho_all": 0.1606,
-        "p_all": 0.014573787931916202,
+        "r_all": 0.1599,
+        "rho_all": 0.182,
+        "p_all": 0.005531787801819331,
         "ge005": {
           "n": 125,
-          "dir_acc": 0.552,
-          "hits": 69,
-          "binom_p": 0.141542619791374,
-          "r": 0.1538,
-          "rho": 0.2093
+          "dir_acc": 0.584,
+          "hits": 73,
+          "binom_p": 0.03660716004272626,
+          "r": 0.1629,
+          "rho": 0.2291
         },
         "ge010": {
           "n": 67,
-          "dir_acc": 0.6269,
-          "hits": 42,
-          "binom_p": 0.02490005714736432,
-          "r": 0.233,
-          "rho": 0.2195
+          "dir_acc": 0.6567,
+          "hits": 44,
+          "binom_p": 0.006966937512143893,
+          "r": 0.2395,
+          "rho": 0.2296
         }
       }
     },
     "g2_3a_gtex_1d_seen_tissue_dynamic": {
       "Brain_Cortex_vs_Whole_Blood": {
         "n_all": 348,
-        "r_all": 0.1744,
-        "rho_all": 0.1638,
-        "p_all": 0.0021735120510561257,
+        "r_all": 0.2055,
+        "rho_all": 0.1452,
+        "p_all": 0.006679958812085879,
         "ge005": {
           "n": 185,
-          "dir_acc": 0.9189,
-          "hits": 170,
-          "binom_p": 9.70326587021084e-35,
-          "r": 0.1682,
-          "rho": 0.1742
+          "dir_acc": 0.8973,
+          "hits": 166,
+          "binom_p": 8.652525224888366e-31,
+          "r": 0.2335,
+          "rho": 0.2002
         },
         "ge010": {
           "n": 121,
           "dir_acc": 0.9669,
           "hits": 117,
           "binom_p": 3.3067209041173574e-30,
-          "r": 0.2293,
-          "rho": 0.2158
+          "r": 0.2854,
+          "rho": 0.2396
         }
       },
       "Brain_Cerebellum_vs_Whole_Blood": {
         "n_all": 343,
-        "r_all": 0.1973,
-        "rho_all": 0.209,
-        "p_all": 9.640395392720866e-05,
+        "r_all": 0.2025,
+        "rho_all": 0.1692,
+        "p_all": 0.001665387898293393,
         "ge005": {
           "n": 187,
-          "dir_acc": 0.9091,
-          "hits": 170,
-          "binom_p": 3.1419389522662924e-33,
-          "r": 0.2051,
-          "rho": 0.2205
+          "dir_acc": 0.8984,
+          "hits": 168,
+          "binom_p": 2.677710055673234e-31,
+          "r": 0.2156,
+          "rho": 0.216
         },
         "ge010": {
           "n": 127,
-          "dir_acc": 0.9291,
-          "hits": 118,
-          "binom_p": 1.1259762243016883e-25,
-          "r": 0.1436,
-          "rho": 0.1053
+          "dir_acc": 0.9213,
+          "hits": 117,
+          "binom_p": 1.3417168405529993e-24,
+          "r": 0.1732,
+          "rho": 0.1425
         }
       },
       "Testis_vs_Whole_Blood": {
         "n_all": 375,
-        "r_all": 0.1399,
-        "rho_all": 0.1054,
-        "p_all": 0.0413176378407243,
+        "r_all": 0.1697,
+        "rho_all": 0.1677,
+        "p_all": 0.0011121925146959902,
         "ge005": {
           "n": 188,
-          "dir_acc": 0.5745,
-          "hits": 108,
-          "binom_p": 0.02432173349894313,
-          "r": 0.1856,
-          "rho": 0.172
+          "dir_acc": 0.5957,
+          "hits": 112,
+          "binom_p": 0.0052493873033634345,
+          "r": 0.2079,
+          "rho": 0.2029
         },
         "ge010": {
           "n": 102,
-          "dir_acc": 0.6078,
-          "hits": 62,
-          "binom_p": 0.018533383719280226,
-          "r": 0.2051,
-          "rho": 0.1932
+          "dir_acc": 0.5784,
+          "hits": 59,
+          "binom_p": 0.06854940287801707,
+          "r": 0.2052,
+          "rho": 0.2011
         }
       },
       "Brain_Cortex_vs_Testis": {
         "n_all": 421,
-        "r_all": 0.2229,
-        "rho_all": 0.1603,
-        "p_all": 0.0009617260870868005,
+        "r_all": 0.2833,
+        "rho_all": 0.1734,
+        "p_all": 0.00035107156565465614,
         "ge005": {
           "n": 203,
-          "dir_acc": 0.931,
-          "hits": 189,
-          "binom_p": 1.2283795589767578e-40,
-          "r": 0.1926,
-          "rho": 0.1842
+          "dir_acc": 0.9163,
+          "hits": 186,
+          "binom_p": 2.038070135027131e-37,
+          "r": 0.28,
+          "rho": 0.2558
         },
         "ge010": {
           "n": 146,
-          "dir_acc": 0.9589,
-          "hits": 140,
-          "binom_p": 1.4189095865767263e-34,
-          "r": 0.2091,
-          "rho": 0.1507
+          "dir_acc": 0.9521,
+          "hits": 139,
+          "binom_p": 2.859862949297417e-33,
+          "r": 0.292,
+          "rho": 0.2533
         }
       },
       "Brain_Cortex_vs_Muscle_Skeletal": {
         "n_all": 375,
-        "r_all": 0.0425,
-        "rho_all": 0.0323,
-        "p_all": 0.533427009443139,
+        "r_all": 0.0644,
+        "rho_all": 0.0262,
+        "p_all": 0.6133431527655687,
         "ge005": {
           "n": 206,
-          "dir_acc": 0.9223,
-          "hits": 190,
-          "binom_p": 2.932574183102482e-39,
-          "r": 0.0228,
-          "rho": 0.0207
+          "dir_acc": 0.9175,
+          "hits": 189,
+          "binom_p": 3.297946222434304e-38,
+          "r": 0.0433,
+          "rho": 0.031
         },
         "ge010": {
           "n": 129,
-          "dir_acc": 0.9457,
-          "hits": 122,
-          "binom_p": 1.5564160233229267e-28,
-          "r": 0.0517,
-          "rho": 0.1068
+          "dir_acc": 0.938,
+          "hits": 121,
+          "binom_p": 2.3952940142278244e-27,
+          "r": 0.0567,
+          "rho": 0.1175
         }
       }
     },
+    "g2_3a_seen44_ec_only": {
+      "seen44_demeaned_r": 0.4151,
+      "seen44_demeaned_rho": 0.429,
+      "seen44_mean_pair_rho": 0.0988,
+      "n_eval_pairs": 14
+    },
     "g2_3b_gtex_2d_unseen_tissue_zeroshot": {
-      "demeaned_6heldout_r": 0.4449,
-      "demeaned_6heldout_rho": 0.469,
-      "mean_pair_rho": 0.0314,
+      "demeaned_6heldout_r": 0.4433,
+      "demeaned_6heldout_rho": 0.449,
+      "demeaned_r": 0.4433,
+      "demeaned_rho": 0.449,
+      "tissue_mean_const_baseline_r": 0.5431,
+      "tissue_mean_const_baseline_rho": 0.4864,
+      "tissue_mean_const_train_ref_r": 0.5398,
+      "tissue_mean_const_train_ref_rho": 0.4828,
+      "mean_pair_rho": 0.0389,
+      "all_15_pairs_mean_rho": 0.0036,
+      "global_len_diagnostic": {
+        "Spleen": {
+          "emp_mean_pdui": 0.7352,
+          "pred_obs_global_len": -0.0267
+        },
+        "Cells_EBV-transformed_lymphocytes": {
+          "emp_mean_pdui": 0.6227,
+          "pred_obs_global_len": -0.5118
+        },
+        "Brain_Frontal_Cortex_BA9": {
+          "emp_mean_pdui": 0.7735,
+          "pred_obs_global_len": 0.2312
+        },
+        "Liver": {
+          "emp_mean_pdui": 0.7097,
+          "pred_obs_global_len": 0.1655
+        },
+        "Lung": {
+          "emp_mean_pdui": 0.7184,
+          "pred_obs_global_len": -0.1455
+        },
+        "Colon_Transverse": {
+          "emp_mean_pdui": 0.724,
+          "pred_obs_global_len": 0.0059
+        }
+      },
+      "non_sibling_pairs_summary": {
+        "tissues": [
+          "Liver",
+          "Lung",
+          "Spleen",
+          "Cells_EBV-transformed_lymphocytes"
+        ],
+        "demeaned_4nonsibling_r": 0.4265,
+        "demeaned_4nonsibling_rho": 0.4791,
+        "tissue_mean_const_4nonsibling_r": 0.5812,
+        "tissue_mean_const_4nonsibling_rho": 0.5235,
+        "mean_pair_rho": -0.0768,
+        "pairs": {
+          "Liver_vs_Lung": {
+            "n_all": 390,
+            "r_all": -0.1979,
+            "rho_all": -0.1942,
+            "p_all": 0.00011358691281400172,
+            "ge005": {
+              "n": 141,
+              "dir_acc": 0.617,
+              "hits": 87,
+              "binom_p": 0.003414776192726397,
+              "r": -0.2963,
+              "rho": -0.2379
+            },
+            "ge010": {
+              "n": 53,
+              "dir_acc": 0.5283,
+              "hits": 28,
+              "binom_p": 0.3919231511047494,
+              "r": -0.317,
+              "rho": -0.2921
+            }
+          },
+          "Liver_vs_Spleen": {
+            "n_all": 370,
+            "r_all": -0.1935,
+            "rho_all": -0.1966,
+            "p_all": 0.00014069247242873848,
+            "ge005": {
+              "n": 82,
+              "dir_acc": 0.3293,
+              "hits": 27,
+              "binom_p": 0.9993898089656612,
+              "r": -0.2229,
+              "rho": -0.1608
+            },
+            "ge010": {
+              "n": 39,
+              "dir_acc": 0.1538,
+              "hits": 6,
+              "binom_p": 0.9999987850460457,
+              "r": -0.2154,
+              "rho": -0.2004
+            }
+          },
+          "Liver_vs_Cells_EBV-transformed_lymphocytes": {
+            "n_all": 352,
+            "r_all": -0.0722,
+            "rho_all": -0.083,
+            "p_all": 0.12030196936187708,
+            "ge005": {
+              "n": 235,
+              "dir_acc": 0.9191,
+              "hits": 216,
+              "binom_p": 8.670851308614576e-44,
+              "r": 0.0101,
+              "rho": 0.0622
+            },
+            "ge010": {
+              "n": 156,
+              "dir_acc": 0.9423,
+              "hits": 147,
+              "binom_p": 1.3887471532566222e-33,
+              "r": -0.0208,
+              "rho": 0.0167
+            }
+          },
+          "Lung_vs_Spleen": {
+            "n_all": 435,
+            "r_all": -0.1016,
+            "rho_all": -0.0813,
+            "p_all": 0.09053522177880377,
+            "ge005": {
+              "n": 102,
+              "dir_acc": 0.8529,
+              "hits": 87,
+              "binom_p": 8.267012541966961e-14,
+              "r": -0.1856,
+              "rho": -0.0701
+            },
+            "ge010": {
+              "n": 46,
+              "dir_acc": 0.8261,
+              "hits": 38,
+              "binom_p": 4.623849960694315e-06,
+              "r": -0.3282,
+              "rho": -0.2895
+            }
+          },
+          "Lung_vs_Cells_EBV-transformed_lymphocytes": {
+            "n_all": 415,
+            "r_all": 0.064,
+            "rho_all": 0.0719,
+            "p_all": 0.14381408281475358,
+            "ge005": {
+              "n": 260,
+              "dir_acc": 0.9577,
+              "hits": 249,
+              "binom_p": 4.188668242050803e-60,
+              "r": 0.0744,
+              "rho": 0.0995
+            },
+            "ge010": {
+              "n": 149,
+              "dir_acc": 0.9664,
+              "hits": 144,
+              "binom_p": 8.297809595716676e-37,
+              "r": 0.0211,
+              "rho": 0.0078
+            }
+          },
+          "Spleen_vs_Cells_EBV-transformed_lymphocytes": {
+            "n_all": 398,
+            "r_all": 0.0195,
+            "rho_all": 0.0225,
+            "p_all": 0.6538489806354331,
+            "ge005": {
+              "n": 257,
+              "dir_acc": 0.965,
+              "hits": 248,
+              "binom_p": 5.239959394556752e-62,
+              "r": 0.0245,
+              "rho": 0.0561
+            },
+            "ge010": {
+              "n": 172,
+              "dir_acc": 0.9709,
+              "hits": 167,
+              "binom_p": 2.03642336284821e-43,
+              "r": -0.0012,
+              "rho": 0.0402
+            }
+          }
+        }
+      },
       "pairs": {
         "Brain_Frontal_Cortex_BA9_vs_Spleen": {
           "n_all": 384,
-          "r_all": 0.1385,
-          "rho_all": 0.1004,
-          "p_all": 0.04934201930648564,
+          "r_all": 0.1865,
+          "rho_all": 0.0772,
+          "p_all": 0.13089747458694548,
           "ge005": {
             "n": 120,
-            "dir_acc": 0.8333,
-            "hits": 100,
-            "binom_p": 2.75419542512704e-14,
-            "r": 0.1943,
-            "rho": 0.1381
+            "dir_acc": 0.8083,
+            "hits": 97,
+            "binom_p": 2.6318048961167515e-12,
+            "r": 0.289,
+            "rho": 0.2279
           },
           "ge010": {
             "n": 71,
-            "dir_acc": 0.8169,
-            "hits": 58,
-            "binom_p": 3.13471442242553e-08,
-            "r": 0.2933,
-            "rho": 0.2373
+            "dir_acc": 0.7887,
+            "hits": 56,
+            "binom_p": 5.207009652378959e-07,
+            "r": 0.3603,
+            "rho": 0.2991
           }
         },
         "Brain_Frontal_Cortex_BA9_vs_Cells_EBV-transformed_lymphocytes": {
           "n_all": 372,
-          "r_all": 0.0758,
-          "rho_all": 0.0637,
-          "p_all": 0.22053083169057047,
+          "r_all": 0.1354,
+          "rho_all": 0.1054,
+          "p_all": 0.042123687285139516,
           "ge005": {
             "n": 279,
-            "dir_acc": 0.957,
-            "hits": 267,
-            "binom_p": 3.9371305582518465e-64,
-            "r": 0.1191,
-            "rho": 0.0903
+            "dir_acc": 0.9534,
+            "hits": 266,
+            "binom_p": 8.119361502822642e-63,
+            "r": 0.1907,
+            "rho": 0.1563
           },
           "ge010": {
             "n": 206,
             "dir_acc": 0.9757,
             "hits": 201,
             "binom_p": 2.9347222305245488e-53,
-            "r": 0.1409,
-            "rho": 0.0577
+            "r": 0.2139,
+            "rho": 0.1465
           }
         },
         "Brain_Frontal_Cortex_BA9_vs_Liver": {
           "n_all": 357,
-          "r_all": 0.1224,
-          "rho_all": 0.0812,
-          "p_all": 0.1258975154060033,
+          "r_all": 0.1409,
+          "rho_all": 0.0513,
+          "p_all": 0.3340619011638625,
           "ge005": {
             "n": 114,
-            "dir_acc": 0.6491,
-            "hits": 74,
-            "binom_p": 0.0009333591136584489,
-            "r": 0.1164,
-            "rho": 0.0429
+            "dir_acc": 0.5439,
+            "hits": 62,
+            "binom_p": 0.19968659344026887,
+            "r": 0.1883,
+            "rho": 0.0648
           },
           "ge010": {
             "n": 74,
-            "dir_acc": 0.6892,
-            "hits": 51,
-            "binom_p": 0.0007581118321409301,
-            "r": 0.2547,
-            "rho": 0.2045
+            "dir_acc": 0.5405,
+            "hits": 40,
+            "binom_p": 0.28069037214949083,
+            "r": 0.3138,
+            "rho": 0.267
           }
         },
         "Brain_Frontal_Cortex_BA9_vs_Lung": {
           "n_all": 409,
-          "r_all": 0.1461,
-          "rho_all": 0.1317,
-          "p_all": 0.007650517471507565,
+          "r_all": 0.1893,
+          "rho_all": 0.115,
+          "p_all": 0.019999809552030998,
           "ge005": {
             "n": 173,
-            "dir_acc": 0.9017,
-            "hits": 156,
-            "binom_p": 1.3004005406622515e-29,
-            "r": 0.2163,
-            "rho": 0.2076
+            "dir_acc": 0.896,
+            "hits": 155,
+            "binom_p": 1.1359627087611275e-28,
+            "r": 0.2955,
+            "rho": 0.2349
           },
           "ge010": {
             "n": 110,
-            "dir_acc": 0.9,
-            "hits": 99,
-            "binom_p": 3.6848965211033737e-19,
-            "r": 0.2436,
-            "rho": 0.219
+            "dir_acc": 0.8909,
+            "hits": 98,
+            "binom_p": 3.0781365329638334e-18,
+            "r": 0.3394,
+            "rho": 0.2845
           }
         },
         "Brain_Frontal_Cortex_BA9_vs_Colon_Transverse": {
           "n_all": 405,
-          "r_all": 0.1155,
-          "rho_all": 0.1098,
-          "p_all": 0.027171681012896017,
+          "r_all": 0.1645,
+          "rho_all": 0.1039,
+          "p_all": 0.036537869971865186,
           "ge005": {
             "n": 182,
             "dir_acc": 0.8956,
             "hits": 163,
             "binom_p": 5.00301176080141e-30,
-            "r": 0.1047,
-            "rho": 0.0764
+            "r": 0.1773,
+            "rho": 0.0858
           },
           "ge010": {
             "n": 107,
-            "dir_acc": 0.9252,
-            "hits": 99,
-            "binom_p": 2.1813516943351456e-21,
-            "r": 0.2058,
-            "rho": 0.1882
+            "dir_acc": 0.8972,
+            "hits": 96,
+            "binom_p": 2.150413303791252e-18,
+            "r": 0.2275,
+            "rho": 0.1948
           }
         },
         "Liver_vs_Spleen": {
           "n_all": 370,
-          "r_all": -0.1832,
-          "rho_all": -0.2148,
-          "p_all": 3.093309094299102e-05,
+          "r_all": -0.1935,
+          "rho_all": -0.1966,
+          "p_all": 0.00014069247242873848,
           "ge005": {
             "n": 82,
-            "dir_acc": 0.3537,
-            "hits": 29,
-            "binom_p": 0.9972820375612168,
-            "r": -0.2248,
-            "rho": -0.2078
+            "dir_acc": 0.3293,
+            "hits": 27,
+            "binom_p": 0.9993898089656612,
+            "r": -0.2229,
+            "rho": -0.1608
           },
           "ge010": {
             "n": 39,
-            "dir_acc": 0.1795,
-            "hits": 7,
-            "binom_p": 0.9999928503693809,
-            "r": -0.225,
-            "rho": -0.1524
+            "dir_acc": 0.1538,
+            "hits": 6,
+            "binom_p": 0.9999987850460457,
+            "r": -0.2154,
+            "rho": -0.2004
           }
         },
         "Colon_Transverse_vs_Spleen": {
           "n_all": 422,
-          "r_all": -0.0984,
-          "rho_all": -0.0212,
-          "p_all": 0.6643119304753908,
+          "r_all": -0.0367,
+          "rho_all": -0.0169,
+          "p_all": 0.7294403480540859,
           "ge005": {
             "n": 101,
-            "dir_acc": 0.3465,
-            "hits": 35,
-            "binom_p": 0.9993340874429002,
-            "r": -0.2076,
-            "rho": -0.1405
+            "dir_acc": 0.3168,
+            "hits": 32,
+            "binom_p": 0.9999345888446655,
+            "r": -0.0264,
+            "rho": 0.0261
           },
           "ge010": {
             "n": 49,
             "dir_acc": 0.3469,
             "hits": 17,
             "binom_p": 0.9893529429293064,
-            "r": -0.2079,
-            "rho": -0.0305
+            "r": -0.1118,
+            "rho": 0.0203
           }
         },
         "Lung_vs_Cells_EBV-transformed_lymphocytes": {
           "n_all": 415,
-          "r_all": -0.0064,
-          "rho_all": 0.0005,
-          "p_all": 0.9924863102478543,
+          "r_all": 0.064,
+          "rho_all": 0.0719,
+          "p_all": 0.14381408281475358,
           "ge005": {
             "n": 260,
-            "dir_acc": 0.9654,
-            "hits": 251,
-            "binom_p": 7.279902393075094e-63,
-            "r": 0.0344,
-            "rho": 0.0656
+            "dir_acc": 0.9577,
+            "hits": 249,
+            "binom_p": 4.188668242050803e-60,
+            "r": 0.0744,
+            "rho": 0.0995
           },
           "ge010": {
             "n": 149,
             "dir_acc": 0.9664,
             "hits": 144,
             "binom_p": 8.297809595716676e-37,
-            "r": -0.035,
-            "rho": -0.0584
+            "r": 0.0211,
+            "rho": 0.0078
           }
         }
       }
@@ -836,42 +1065,63 @@
       },
       "phase2_term12_geo": {
         "n": 58,
-        "acc": 0.6724,
-        "hits": 39,
-        "binom_p": 0.005964069857881589,
-        "rho": 0.424,
-        "topq_n": 15,
-        "topq_acc": 0.9333,
-        "topq_rho": 0.7357
-      },
-      "phase2_full_immune_state": {
-        "n": 58,
         "acc": 0.6379,
         "hits": 37,
         "binom_p": 0.023970162035833492,
-        "rho": 0.4466,
+        "rho": 0.3911,
         "topq_n": 15,
-        "topq_acc": 0.8,
-        "topq_rho": 0.7143
+        "topq_acc": 0.8667,
+        "topq_rho": 0.8429
+      },
+      "phase2_full_immune_state": {
+        "n": 58,
+        "acc": 0.6207,
+        "hits": 36,
+        "binom_p": 0.04347444986495551,
+        "rho": 0.3959,
+        "topq_n": 15,
+        "topq_acc": 0.8667,
+        "topq_rho": 0.7857
       },
       "mcnemar_p2full_vs_p1fcis": {
-        "p2_only_wins": 8,
-        "p1_only_wins": 13,
-        "mcnemar_p": 0.38331031799316406
+        "p2_only_wins": 5,
+        "p1_only_wins": 11,
+        "mcnemar_p": 0.210113525390625
+      },
+      "chrom_train_chr1_17": {
+        "n": 47,
+        "p1_fcis_acc": 0.7021,
+        "p2_full_acc": 0.5745,
+        "p1_rho": 0.4906,
+        "p2_rho": 0.3276
+      },
+      "chrom_unseen_chr18_22": {
+        "n": 11,
+        "p1_fcis_acc": 0.8182,
+        "p2_full_acc": 0.8182,
+        "p1_rho": 0.7818,
+        "p2_rho": 0.8273
+      },
+      "chrom_blind_chr20_22": {
+        "n": 6,
+        "p1_fcis_acc": 0.8333,
+        "p2_full_acc": 0.8333,
+        "p1_rho": 0.9429,
+        "p2_rho": 0.8857
       },
       "core_pas_45_125": {
         "n": 45,
         "p1_fcis_acc": 0.8444,
-        "p2_full_acc": 0.6667,
+        "p2_full_acc": 0.6444,
         "p1_rho": 0.665,
-        "p2_rho": 0.5494
+        "p2_rho": 0.4798
       },
       "far_flank_outside_45_125": {
         "n": 13,
         "p1_fcis_acc": 0.3077,
         "p2_full_acc": 0.5385,
         "p1_rho": -0.2912,
-        "p2_rho": -0.0989
+        "p2_rho": 0.022
       }
     },
     "cd4t_lead": {
@@ -879,7 +1129,7 @@
         "n": 227,
         "acc": 0.5859,
         "hits": 133,
-        "binom_p": 0.0057494480761529155,
+        "binom_p": 0.005749448076152915,
         "rho": 0.3202,
         "topq_n": 57,
         "topq_acc": 0.7719,
@@ -887,42 +1137,63 @@
       },
       "phase2_term12_geo": {
         "n": 227,
-        "acc": 0.5595,
-        "hits": 127,
-        "binom_p": 0.04208952289521509,
-        "rho": 0.2279,
+        "acc": 0.5815,
+        "hits": 132,
+        "binom_p": 0.008342657972123968,
+        "rho": 0.2838,
         "topq_n": 57,
         "topq_acc": 0.7544,
-        "topq_rho": 0.5607
+        "topq_rho": 0.6494
       },
       "phase2_full_immune_state": {
         "n": 227,
-        "acc": 0.5463,
-        "hits": 124,
-        "binom_p": 0.09211937628688294,
-        "rho": 0.2323,
+        "acc": 0.5815,
+        "hits": 132,
+        "binom_p": 0.008342657972123968,
+        "rho": 0.273,
         "topq_n": 57,
-        "topq_acc": 0.6842,
-        "topq_rho": 0.4962
+        "topq_acc": 0.7895,
+        "topq_rho": 0.5948
       },
       "mcnemar_p2full_vs_p1fcis": {
-        "p2_only_wins": 41,
-        "p1_only_wins": 50,
-        "mcnemar_p": 0.4018127960698797
+        "p2_only_wins": 39,
+        "p1_only_wins": 40,
+        "mcnemar_p": 1.0
+      },
+      "chrom_train_chr1_17": {
+        "n": 200,
+        "p1_fcis_acc": 0.575,
+        "p2_full_acc": 0.58,
+        "p1_rho": 0.3525,
+        "p2_rho": 0.267
+      },
+      "chrom_unseen_chr18_22": {
+        "n": 27,
+        "p1_fcis_acc": 0.6667,
+        "p2_full_acc": 0.5926,
+        "p1_rho": 0.0085,
+        "p2_rho": 0.2637
+      },
+      "chrom_blind_chr20_22": {
+        "n": 10,
+        "p1_fcis_acc": 0.7,
+        "p2_full_acc": 0.7,
+        "p1_rho": -0.0909,
+        "p2_rho": 0.4545
       },
       "core_pas_45_125": {
         "n": 153,
         "p1_fcis_acc": 0.6732,
-        "p2_full_acc": 0.549,
+        "p2_full_acc": 0.6275,
         "p1_rho": 0.4342,
-        "p2_rho": 0.2989
+        "p2_rho": 0.3611
       },
       "far_flank_outside_45_125": {
         "n": 74,
         "p1_fcis_acc": 0.4054,
-        "p2_full_acc": 0.5405,
-        "p1_rho": -0.0095,
-        "p2_rho": 0.0821
+        "p2_full_acc": 0.4865,
+        "p1_rho": -0.0092,
+        "p2_rho": 0.0683
       }
     },
     "lcl_lead": {
@@ -938,198 +1209,222 @@
       },
       "phase2_term12_geo": {
         "n": 88,
-        "acc": 0.8068,
-        "hits": 71,
-        "binom_p": 2.5769773483004237e-09,
-        "rho": 0.5869,
+        "acc": 0.7614,
+        "hits": 67,
+        "binom_p": 4.601537999537201e-07,
+        "rho": 0.5264,
         "topq_n": 22,
         "topq_acc": 0.8182,
-        "topq_rho": 0.6702
+        "topq_rho": 0.668
       },
       "phase2_full_immune_state": {
         "n": 88,
-        "acc": 0.7955,
-        "hits": 70,
-        "binom_p": 1.0391772520887368e-08,
-        "rho": 0.5473,
+        "acc": 0.75,
+        "hits": 66,
+        "binom_p": 1.4396953747683621e-06,
+        "rho": 0.4937,
         "topq_n": 22,
-        "topq_acc": 0.7727,
-        "topq_rho": 0.6126
+        "topq_acc": 0.8182,
+        "topq_rho": 0.6352
       },
       "mcnemar_p2full_vs_p1fcis": {
-        "p2_only_wins": 16,
-        "p1_only_wins": 7,
-        "mcnemar_p": 0.0931396484375
+        "p2_only_wins": 15,
+        "p1_only_wins": 10,
+        "mcnemar_p": 0.42435622215270996
+      },
+      "chrom_train_chr1_17": {
+        "n": 66,
+        "p1_fcis_acc": 0.7424,
+        "p2_full_acc": 0.7727,
+        "p1_rho": 0.5411,
+        "p2_rho": 0.5534
+      },
+      "chrom_unseen_chr18_22": {
+        "n": 22,
+        "p1_fcis_acc": 0.5455,
+        "p2_full_acc": 0.6818,
+        "p1_rho": 0.2987,
+        "p2_rho": 0.2185
+      },
+      "chrom_blind_chr20_22": {
+        "n": 10,
+        "p1_fcis_acc": 0.6,
+        "p2_full_acc": 0.6,
+        "p1_rho": 0.1152,
+        "p2_rho": -0.1152
       },
       "core_pas_45_125": {
         "n": 70,
         "p1_fcis_acc": 0.7429,
-        "p2_full_acc": 0.7857,
+        "p2_full_acc": 0.7714,
         "p1_rho": 0.5322,
-        "p2_rho": 0.5499
+        "p2_rho": 0.5231
       },
       "far_flank_outside_45_125": {
         "n": 18,
         "p1_fcis_acc": 0.5,
-        "p2_full_acc": 0.8333,
+        "p2_full_acc": 0.6667,
         "p1_rho": 0.2239,
-        "p2_rho": 0.5273
+        "p2_rho": 0.354
       }
     }
   },
   "rbp_interpretability_audit": {
-    "alpha_cis_learned": 0.8691,
-    "ctx_1kb_gate_learned": 0.1932,
+    "alpha_cis_learned": 0.9149,
+    "ctx_1kb_gate_learned": 0.1891,
+    "cpsf6_gamma_rbp": 0.110446,
+    "cpsf6_rbp_base_alpha": 0.106583,
+    "cpsf6_obs_global_len_w": 0.006128,
     "top_positive_rbp_expression_slopes": [
       [
-        "ZNF800",
-        0.1778
-      ],
-      [
-        "RBFOX2",
-        0.157
-      ],
-      [
         "YBX3",
-        0.1246
+        0.142
       ],
       [
-        "FTO",
-        0.1221
+        "ZNF800",
+        0.1395
+      ],
+      [
+        "RBM5",
+        0.1383
+      ],
+      [
+        "TAF15",
+        0.1154
+      ],
+      [
+        "STAU2",
+        0.1134
+      ],
+      [
+        "CPSF6",
+        0.0958
       ],
       [
         "EXOSC5",
-        0.1121
+        0.092
       ],
       [
-        "GEMIN5",
-        0.103
+        "RBFOX2",
+        0.0897
       ],
       [
-        "RBM15",
-        0.0988
+        "FKBP4",
+        0.0838
       ],
       [
-        "ZNF622",
-        0.0974
-      ],
-      [
-        "SRSF1",
-        0.0865
-      ],
-      [
-        "FXR2",
-        0.0824
+        "EIF4E",
+        0.0765
       ]
     ],
     "top_negative_rbp_expression_slopes": [
       [
-        "UCHL5",
-        -0.1719
-      ],
-      [
-        "MTPAP",
-        -0.1234
-      ],
-      [
-        "PCBP1",
-        -0.1231
-      ],
-      [
-        "DDX3X",
-        -0.1109
-      ],
-      [
         "HNRNPUL1",
-        -0.091
+        -0.1361
       ],
       [
-        "SF3B4",
-        -0.0861
-      ],
-      [
-        "DDX6",
-        -0.0829
-      ],
-      [
-        "BCLAF1",
-        -0.0822
-      ],
-      [
-        "MBNL1",
-        -0.0821
+        "FTO",
+        -0.1169
       ],
       [
         "NSUN2",
-        -0.0751
+        -0.1128
+      ],
+      [
+        "MBNL1",
+        -0.0969
+      ],
+      [
+        "PTBP1",
+        -0.0939
+      ],
+      [
+        "FXR1",
+        -0.0886
+      ],
+      [
+        "DDX3X",
+        -0.0878
+      ],
+      [
+        "PUM1",
+        -0.0821
+      ],
+      [
+        "PCBP1",
+        -0.0776
+      ],
+      [
+        "BCLAF1",
+        -0.0731
       ]
     ],
     "top_cd4_activation_rbp_activity_up": [
       [
         "UPF1",
-        0.3329
+        0.3357
       ],
       [
         "FAM120A",
-        0.2869
-      ],
-      [
-        "PTBP1",
-        0.2838
+        0.2967
       ],
       [
         "KHSRP",
-        0.2649
+        0.287
       ],
       [
-        "SND1",
-        0.2369
-      ],
-      [
-        "KHDRBS1",
-        0.2276
+        "PTBP1",
+        0.2354
       ],
       [
         "HNRNPUL1",
-        0.2271
+        0.2336
       ],
       [
-        "U2AF2",
-        0.1851
+        "SND1",
+        0.2088
+      ],
+      [
+        "G3BP1",
+        0.2041
+      ],
+      [
+        "KHDRBS1",
+        0.1825
       ]
     ],
     "top_cd4_activation_rbp_activity_down": [
       [
         "RBM5",
-        -0.3522
-      ],
-      [
-        "PUM2",
-        -0.3071
-      ],
-      [
-        "CPSF6",
-        -0.2759
-      ],
-      [
-        "TROVE2",
-        -0.2627
+        -0.4069
       ],
       [
         "ILF3",
-        -0.2609
+        -0.3011
       ],
       [
-        "XPO5",
-        -0.2146
+        "CPSF6",
+        -0.2903
+      ],
+      [
+        "PUM2",
+        -0.2871
+      ],
+      [
+        "TROVE2",
+        -0.2864
       ],
       [
         "TARDBP",
-        -0.2004
+        -0.211
       ],
       [
-        "GARS",
-        -0.1874
+        "SF3A3",
+        -0.1996
+      ],
+      [
+        "BCLAF1",
+        -0.1795
       ]
     ]
   }

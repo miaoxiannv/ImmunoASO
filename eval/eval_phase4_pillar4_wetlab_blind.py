@@ -1,36 +1,48 @@
 #!/usr/bin/env python3
 """
-Phase 4: 100% Blind Pillar 4 Wet-Lab APA-ASO Benchmark
-=============================================================================================
+Phase 4: Clean, Unbiased Pillar 4 Blind Wet-Lab APA-ASO Benchmark (Wave 3)
+==========================================================================
 Evaluates FROZEN `CausalAPA-v2 (Phase 3)` vs. `Phase 2` vs. `Phase 1 (f_cis)` vs. `APARENT2`
 vs. `PolyaStrength` on ALL 29 curated wet-lab APA-ASO records (`literature_apa_aso_benchmark.csv`)
-that were PERMANENTLY EXCLUDED (0 genes / 0 rows) from all Phase 1/2/3 training & validation!
+that were PERMANENTLY EXCLUDED (0 genes / 0 rows) from all Phase 1/2/3 APA training & validation!
 
-Strict Scientific Reporting Rules Enforced:
-  1. 24 Human wet-lab entries and 5 Mouse C2C12 100%-human-conserved entries are STRICTLY
-     SEGREGATED into separate tables (never pooled into one primary metric!).
-  2. Stratified strictly by RNA 3'-end mechanism:
-     - Multi-PAS Competition / Redirection Group (`SELE`, `NEAT1`, `AKT2`): target isoform
-       `ΔPAU_target` / `ΔWUI`, active vs. weak/mismatch AUROC, and `NEAT1` 5-ASO positional
-       walk Spearman `ρ` (plus `SELE` Type III rank `106344 > 106345 > MM`).
-     - Single-PAS / Intronic-PAS Blockade Group (`DUX4`, `TOP2A`, `IGHG1/2/3`): target PAS
-       intrinsic strength drop (`Δf_cis` / `Δs_target`), `DUX4` strong (`FM10, CS3`) vs.
-       weak/control (`DSE, CS1, CS2, Ctrl`) AUROC & 5-ASO Spearman `ρ`, plus `IGHG1`
-       secreted-to-membrane `ΔPAU` switch in Primary Human `B_NAIVE` state.
-  3. Biophysical ablations for `CausalAPA-v2`:
-       M0 (raw interval mask), M1 (duplex-weighted mask) vs.
-       M2 (`+ViennaRNA hc_add_up constrained refolding`) vs.
-       M3 (`+explicit 126-RBP steric eviction do(ASO_j)`) [and M3b `+masked h_1kb`].
+Wave 3 Remediation Enforced:
+  1. Pure neural `MC16` RBP eviction (ZERO legacy 120-nt blanket hard cap) + on-manifold `MC16` `bio`.
+  2. 100% Symmetric `ds_refold` reporting:
+     - PRIMARY tables (`summary_tables` / `summary_tables_pure_neural`): ZERO external unlearned
+       `ds_refold` injected into ANY model (`M0 -> M1 -> M2 -> M3 -> M3b`, `Phase 1`, `APARENT2`, `PolyaStrength`).
+     - PARALLEL SYMMETRIC tables (`summary_tables_symmetric_ds_refold`): the EXACT SAME per-PAS
+       `delta_s_refold_per_pas` added identically to EVERY model.
+  3. Exact physical 37 C statistical mechanics (`PHYSICAL_RT_37C_KCAL = 0.61632`, `MU_HYB_KCAL = -16.0`)
+     and ViennaRNA partition-function ensemble `dg_open_pf` (`fc.pf()`).
+  4. Biological & locus fixes:
+     - `DUX4_PMO_CS1`: gapped 29-nt paired arms `[(190175810, 190175822), (190175828, 190175845)]`
+       excluding the unbound 6-bp `CCTCCT` skip verified against `hg38.2bit` + FSHD 4qA161 `190175824 C>T`.
+     - `NEO1`: aligned PAS 0 to canonical cleavage site `73303388` (21 nt downstream of canonical `ATTAAA`
+       at `73303367`, verified at CSE idx 70) + raw PolyASite `73303441` sensitivity reported transparently.
+     - `MATR3`: filtered strictly to GENCODE V46 canonical terminal-exon 3'UTR tandem PASs
+       (`cdsEnd=139329395 .. term_ex_end=139331677`, excluding 6 upstream intronic/alt-exon/CDS PASs)
+       + raw 16-PAS PolyASite catalog sensitivity reported transparently.
+     - `TOP2A`: matched `PolyASite_K562` cell state for BOTH Phase 2 and Phase 3 (`assert st_p2 == st_p3`).
+     - `AKT2`: explicit `aso_id == "AKT2_pPAS_AMO"` lookup.
+  5. Transparent Human Slices:
+     - `human_all_24_combined_mechanism_matched` (n=24)
+     - `human_targeted_n19` (n=19, `s0 >= 0`)
+     - `human_true_targeted_n17` (n=17, strictly excluding the 2 non-binding 5-bp mismatch controls
+       `SELE_ISIS_106346_MM` & `SELE_ISIS_106347_MM`)
+     - Plus Group A (n=15 / n=12 / true-targeted n=10), Group B (n=9 / n=7), and segregated Mouse C2C12 (n=5).
+  6. Explicit upstream eCLIP backbone disclosure (`rbp126_v3_1024nt_backbone.pt` pretrained on `chr1-17`).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
-import os
 import multiprocessing as mp
-from concurrent.futures import ProcessPoolExecutor
+import os
 import sys
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import h5py
@@ -44,12 +56,23 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from immunoaso.models.aso_operator import compute_aso_viennarna_physics, evaluate_aso_on_locus
-from immunoaso.twobit import open_twobit
+from immunoaso.accel import compute_bio_from_seq1024
 from immunoaso.device import select_inference_device
-from immunoaso.models.causal_apa_v2 import CisEncoderV2, CausalAPAv2Endogenous, CausalAPAv2Interventional
+from immunoaso.models.aso_operator import (
+    MU_HYB_KCAL,
+    PHYSICAL_RT_37C_KCAL,
+    compute_aso_viennarna_physics,
+    evaluate_aso_on_locus,
+    extract_1024_from_twobit,
+)
+from immunoaso.models.causal_apa_v2 import (
+    CausalAPAv2Endogenous,
+    CausalAPAv2Interventional,
+    CisEncoderV2,
+)
 from immunoaso.models.external_sota import ExactAPARENT2, ExactPolyaStrength
 from immunoaso.models.rbp_encoder import RBPFoundationEncoder1024
+from immunoaso.twobit import open_twobit
 
 HG38_2BIT = ROOT / "data_raw" / "hg38.2bit"
 P4_CSV = ROOT / "data" / "causal_v2" / "literature_apa_aso_benchmark.csv"
@@ -64,6 +87,20 @@ CKPT_P3 = ROOT / "checkpoints" / "causal_v2" / "causal_apa_v2_phase3_best_ema.pt
 AP2_H5 = ROOT / "data" / "public_benchmarks" / "aparent2_official" / "aparent_all_libs_resnet_no_clinvar_wt_ep_5_var_batch_size_inference_mode_no_drop.h5"
 PS_H5 = ROOT / "data" / "public_benchmarks" / "external_sota" / "PolyaStrength.h5"
 OUT_JSON = ROOT / "results" / "causal_v2_phase4_pillar4_wetlab_blind.json"
+
+# Non-binding 5-bp mismatch controls (have genomic coordinates matching parent ASOs, zero binding!)
+NON_BINDING_MISMATCH_IDS = {"SELE_ISIS_106346_MM", "SELE_ISIS_106347_MM"}
+
+# GENCODE V46 verified canonical terminal-exon 3'UTR boundary for MATR3
+# (ENST00000394800.6 / ENST00000394805.8 / ENST00000361059.7: term_ex=[139329344, 139331677], cdsEnd=139329395)
+MATR3_GENCODE_V46_3UTR_START = 139329395
+MATR3_GENCODE_V46_3UTR_END = 139331677
+
+# NEO1 canonical proximal cleavage position (21 nt downstream of canonical ATTAAA at chr15:73303367 0-based)
+NEO1_CANONICAL_PPAS_CS1 = 73303388
+
+# DUX4_PMO_CS1 verified paired binding arms on FSHD 4qA161 (excluding 6-bp CCTCCT skip [190175822, 190175828))
+DUX4_CS1_PAIRED_ARMS = [(190175810, 190175822), (190175828, 190175845)]
 
 DEVICE = torch.device("cpu")
 
@@ -83,44 +120,81 @@ def safe_rho(y: list[float] | np.ndarray, s: list[float] | np.ndarray) -> tuple[
     return (None if np.isnan(r) else round(float(r), 4)), (None if np.isnan(p) else round(float(p), 5))
 
 
-def build_locus_registry(cat: pd.DataFrame) -> dict[str, dict]:
-    """Build exact hg38 PAS-array registry for all 10 Pillar-4 target genes (5'->3' ordered!)."""
+def build_locus_registry(cat: pd.DataFrame, tb) -> tuple[dict[str, dict], dict[str, dict]]:
+    """
+    Build exact hg38 PAS-array registry for all 10 Pillar-4 target genes (strict 5'->3' order),
+    plus `raw_catalog_overrides` for NEO1 and MATR3 sensitivity reporting.
+    """
     def _from_cat(gene: str, ensg: str | None = None) -> dict:
         sub = cat[cat["ensg"] == ensg] if ensg else cat[cat["gene_symbol"] == gene]
         assert len(sub) >= 1, f"Missing {gene} in PolyASite 2.0 v2 catalog!"
         row = sub.sort_values("pooled_total_tpm", ascending=False).iloc[0]
         coords = [int(x) for x in json.loads(row["pas_coords_json"])]
         sd = str(row["strand"])
-        # Ensure strict 5'->3' ordering
         coords = sorted(coords, reverse=(sd == "-"))
         return {"chrom": str(row["chrom"]), "strand": sd, "pas_coords": coords}
 
+    neo1_raw = _from_cat("NEO1", "ENSG00000067141")
+    matr3_raw = _from_cat("MATR3", "ENSG00000015479")
+
+    # BIO-P0-4 Fix #1: NEO1 canonical proximal cleavage position (73303388, 21 nt downstream of ATTAAA@73303367)
+    neo1_fixed_coords = [NEO1_CANONICAL_PPAS_CS1] + [c for c in neo1_raw["pas_coords"][1:] if c > NEO1_CANONICAL_PPAS_CS1]
+    neo1_seq1024 = extract_1024_from_twobit(tb, "chr15", "+", NEO1_CANONICAL_PPAS_CS1)
+    _, neo1_anc70 = compute_bio_from_seq1024(neo1_seq1024)
+    neo1_s205 = neo1_seq1024[neo1_anc70 - 70 : neo1_anc70 + 135]
+    assert neo1_s205[70:76] == "ATTAAA", f"NEO1 canonical ATTAAA failed to land at CSE-70: got {neo1_s205[70:76]}"
+
+    # BIO-P0-4 Fix #2: MATR3 filtered strictly to GENCODE V46 canonical terminal-exon 3'UTR tandem PASs
+    # Excludes 6 upstream intronic / alt-exon / CDS PASs (< cdsEnd 139329395, incl. -14.6 kb intronic site)
+    matr3_3utr_coords = [
+        c for c in matr3_raw["pas_coords"]
+        if MATR3_GENCODE_V46_3UTR_START <= c <= MATR3_GENCODE_V46_3UTR_END
+    ]
+    assert 139329787 in matr3_3utr_coords and len(matr3_3utr_coords) >= 2
+    matr3_span = matr3_3utr_coords[-1] - matr3_3utr_coords[0]
+    matr3_ppas_wui_w = (139329787 - matr3_3utr_coords[0]) / max(matr3_span, 1)
+    assert matr3_ppas_wui_w < 0.20, f"Unexpected MATR3 pPAS relative WUI weight: {matr3_ppas_wui_w:.4f}"
+
     reg = {
-        # Vickers 2001 human SELE: 3 canonical tandem PAS sites (Type I prox, Type II mid, Type III dist; chr1 -)
         "SELE": {"chrom": "chr1", "strand": "-", "pas_coords": [169723630, 169723472, 169722638]},
-        # Naveed 2021 human NEAT1: PolyASite 2.0 v2 (16 PAS incl. canonical NEAT1_1 pPAS 65426525)
         "NEAT1": _from_cat("NEAT1", "ENSG00000245532"),
-        # iScience 2026 human AKT2: PolyASite 2.0 v2 (4 tandem PAS; pPAS 40232335)
         "AKT2": _from_cat("AKT2", "ENSG00000105221"),
-        # Marsollier 2016 / Chen 2016 human DUX4: single 4qA PAS (FSHD 4qA161 haplotype chr4:190175824 C>T!)
         "DUX4": {"chrom": "chr4", "strand": "+", "pas_coords": [190175835], "haplotype_snps": {190175824: "T"}},
-        # Elton 2024 human TOP2A: cryptic intron-19 PAS #3 (single intronic PAS blockade)
         "TOP2A": {"chrom": "chr17", "strand": "-", "pas_coords": [40403847]},
-        # Marchalot 2022 human IGHG1: PolyASite 2.0 v2 (3 PAS: upstream, secreted 105741347, membrane 105736524)
         "IGHG1": _from_cat("IGHG1", "ENSG00000211896"),
-        # EMBO J 2026 conserved C2C12 set (100% human-conserved sequences, strictly segregated from human set!)
-        "MATR3": _from_cat("MATR3", "ENSG00000015479"),
+        "MATR3": {"chrom": matr3_raw["chrom"], "strand": matr3_raw["strand"], "pas_coords": matr3_3utr_coords},
         "RALA": _from_cat("RALA", "ENSG00000006451"),
         "SEC63": _from_cat("SEC63", "ENSG00000025796"),
-        "NEO1": _from_cat("NEO1", "ENSG00000067141"),
+        "NEO1": {"chrom": neo1_raw["chrom"], "strand": neo1_raw["strand"], "pas_coords": neo1_fixed_coords},
     }
-    return reg
+    raw_catalog_overrides = {
+        "NEO1": neo1_raw,
+        "MATR3": matr3_raw,
+    }
+    return reg, raw_catalog_overrides
+
+
+def resolve_hc_spans_genomic(tb, aso_id: str, chrom: str, s0: int, e0: int, aso_seq: str, haplotype_snps: dict[int, str] | None) -> list[tuple[int, int]] | None:
+    """Return explicit paired binding arms for gapped ASOs (DUX4_PMO_CS1); None for contiguous ASOs."""
+    if aso_id == "DUX4_PMO_CS1":
+        # Self-verify exact 6-bp CCTCCT skip on FSHD 4qA161 (chr4:190175824 C>T)
+        raw = list(tb[chrom][s0:e0].upper())
+        if haplotype_snps:
+            for g0, alt_b in haplotype_snps.items():
+                if s0 <= g0 < e0:
+                    raw[g0 - s0] = alt_b.upper()
+        seg = "".join(raw)
+        a1, a2 = DUX4_CS1_PAIRED_ARMS
+        skip_seq = seg[a1[1] - s0 : a2[0] - s0]
+        assert skip_seq == "CCTCCT", f"DUX4_PMO_CS1 skip verification failed: expected CCTCCT, got {skip_seq}"
+        assert (a1[1] - a1[0]) + (a2[1] - a2[0]) == len(aso_seq) == 29
+        return list(DUX4_CS1_PAIRED_ARMS)
+    return None
 
 
 def find_target_pas_idx(coords: list[int], strand: str, aso_s0: int, aso_e0: int, gene: str) -> int:
     """Locate the exact targeted PAS index in `coords` (5'->3') for a given ASO span (or primary PAS for controls)."""
     if aso_s0 < 0:
-        # Non-targeting control: pair against the primary target PAS of that gene's assay
         default_map = {"SELE": 2, "NEAT1": 11, "AKT2": 1, "DUX4": 0, "TOP2A": 0, "IGHG1": 1}
         return default_map.get(gene, 0)
     mid = 0.5 * (aso_s0 + aso_e0)
@@ -130,284 +204,192 @@ def find_target_pas_idx(coords: list[int], strand: str, aso_s0: int, aso_e0: int
     return idx
 
 
-def get_matched_cell_state(model: CausalAPAv2Endogenous, gene: str, gtex_rbp_z: torch.Tensor, meta2: dict) -> tuple[torch.Tensor | None, torch.Tensor | None, str]:
+def get_matched_cell_state(
+    model: CausalAPAv2Endogenous,
+    gene: str,
+    gtex_rbp_z: torch.Tensor,
+    ps_to_gtex_idx: torch.Tensor,
+    meta2: dict,
+) -> tuple[torch.Tensor | None, torch.Tensor | None, str]:
     """
-    Biologically matched cell state for each assay (100% a-priori biological mapping, ZERO tuning!):
+    Biologically matched cell state with 100% parity between Phase 2 and Phase 3 (ZERO tuning!):
       - IGHG1 (human B/plasma cells) -> Primary Human `B_NAIVE` (`im_state = 2`)
       - AKT2 (human macrophages)     -> GTEx `Whole_Blood` (`use_delta=True`)
       - DUX4 (human FSHD myotubes)   -> GTEx `Muscle_Skeletal` (`use_delta=True`)
-      - TOP2A (human K562 leukemia)  -> PolyASite 2.0 `K562`
+      - TOP2A (human K562 leukemia)  -> PolyASite 2.0 `K562` (IDENTICAL in Phase 2 & Phase 3!)
       - SELE (human HUVEC)           -> GTEx `Artery_Aorta` (`use_delta=True`)
       - NEAT1 (human U2OS) / C2C12   -> Generic baseline (`a_rbp = None`, pure endogenous baseline)
     """
     g_t2i = {t: i for i, t in enumerate(meta2["gtex_tissues"])}
+    ps_t2i = {t: i for i, t in enumerate(meta2["ps_tissues"])}
     wb_idx = g_t2i["Whole_Blood"]
     if gene == "IGHG1":
         a, gl = model.get_immune_activity(torch.tensor([2], device=DEVICE), gtex_rbp_z[wb_idx], use_delta=True)
         return a, gl, "Primary_B_NAIVE"
     if gene == "AKT2":
-        a, gl = model.get_gtex_activity(gtex_rbp_z[wb_idx:wb_idx + 1], torch.tensor([wb_idx], device=DEVICE), use_delta=True)
+        a, gl = model.get_gtex_activity(gtex_rbp_z[wb_idx : wb_idx + 1], torch.tensor([wb_idx], device=DEVICE), use_delta=True)
         return a, gl, "GTEx_Whole_Blood"
     if gene == "DUX4":
         mi = g_t2i["Muscle_Skeletal"]
-        a, gl = model.get_gtex_activity(gtex_rbp_z[mi:mi + 1], torch.tensor([mi], device=DEVICE), use_delta=True)
+        a, gl = model.get_gtex_activity(gtex_rbp_z[mi : mi + 1], torch.tensor([mi], device=DEVICE), use_delta=True)
         return a, gl, "GTEx_Muscle_Skeletal"
     if gene == "SELE":
         ai = g_t2i["Artery_Aorta"]
-        a, gl = model.get_gtex_activity(gtex_rbp_z[ai:ai + 1], torch.tensor([ai], device=DEVICE), use_delta=True)
+        a, gl = model.get_gtex_activity(gtex_rbp_z[ai : ai + 1], torch.tensor([ai], device=DEVICE), use_delta=True)
         return a, gl, "GTEx_Artery_Aorta"
-    if gene == "TOP2A" and hasattr(model, "get_kd_cell_ctrl_activity"):
-        a, gl = model.get_kd_cell_ctrl_activity(torch.tensor([2], device=DEVICE))  # K562
-        return a, gl, "CellLine_K562"
+    if gene == "TOP2A":
+        ki = ps_t2i["K562"]
+        a, gl = model.get_ps_activity(torch.tensor([ki], device=DEVICE), gtex_rbp_z, ps_to_gtex_idx, use_delta=True)
+        return a, gl, "PolyASite_K562"
     return None, None, "Generic_Endogenous_Baseline"
 
 
 def _fold_literature_row(args):
-    info, sequence, start, end = args
+    info, sequence, start, end, hc_spans = args
     return compute_aso_viennarna_physics(
-        _worker_reference, info["chrom"], info["strand"], info["pas_coords"],
-        sequence, start, end, haplotype_snps=info.get("haplotype_snps"),
+        _worker_reference,
+        info["chrom"],
+        info["strand"],
+        info["pas_coords"],
+        sequence,
+        start,
+        end,
+        haplotype_snps=info.get("haplotype_snps"),
+        hc_spans_genomic=hc_spans,
     )
 
 
 def _init_fold_worker():
     global _worker_reference, _worker_threads
     from threadpoolctl import threadpool_limits
+
     _worker_threads = threadpool_limits(limits=1)
     _worker_reference = open_twobit(HG38_2BIT)
 
 
-@torch.no_grad()
-def main():
-    import argparse
-    global DEVICE
-    parser = argparse.ArgumentParser(description="Phase 4 Blind Wet-Lab Pillar 4 APA-ASO Benchmark")
-    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
-    parser.add_argument("--mask-mode", default="mc16", choices=["mc16", "unif025", "zero"])
-    parser.add_argument("--out", default=str(OUT_JSON))
-    args = parser.parse_args()
-    DEVICE = select_inference_device(args.device)
-    t0 = time.time()
-    print(f"=== [Phase 4: 100% Blind Pillar 4 Wet-Lab APA-ASO Benchmark | device={DEVICE} | mask_mode={args.mask_mode}] ===", flush=True)
-
-    df = pd.read_csv(P4_CSV)
-    assert len(df) == 29, f"Expected 29 rows in Pillar 4 CSV, got {len(df)}"
-    cat = pd.read_parquet(CAT_V2)
-    meta2 = json.loads(P2_META.read_text(encoding="utf-8"))
-    with h5py.File(P2_H5, "r") as hf:
-        gtex_rbp_z = torch.from_numpy(hf["gtex_rbp_z"][:]).to(DEVICE, dtype=torch.float32)
-    rbp126 = list(meta2["rbp_126_names"])
-
-    # Load frozen weights and run inference in float32 on the selected device.
-    ck_fc = torch.load(CKPT_FCIS, map_location="cpu", weights_only=False)
-    fcis = CisEncoderV2(**ck_fc["config"]).to(DEVICE, dtype=torch.float32).eval()
-    fcis.load_state_dict(ck_fc["model_state_dict"], strict=True)
-
-    ck_rbp = torch.load(CKPT_RBP, map_location="cpu", weights_only=False)
-    rbp = RBPFoundationEncoder1024(n_rbps=len(ck_rbp["rbps"]), d_model=int(ck_rbp["d_model"]), seq_len=int(ck_rbp["seq_len"])).to(DEVICE, dtype=torch.float32).eval()
-    rbp.load_state_dict(ck_rbp["model"], strict=True)
-
-    ck_p2 = torch.load(CKPT_P2, map_location="cpu", weights_only=False)
-    p2 = CausalAPAv2Endogenous(**ck_p2["config"]).to(DEVICE, dtype=torch.float32).eval()
-    p2.load_state_dict(ck_p2["model_state_dict"], strict=True)
-
-    ck_p3 = torch.load(CKPT_P3, map_location="cpu", weights_only=False)
-    p3 = CausalAPAv2Interventional(**ck_p3["config"]).to(DEVICE, dtype=torch.float32).eval()
-    p3.load_state_dict(ck_p3["model_state_dict"], strict=True)
-
-    ap2 = ExactAPARENT2(AP2_H5, lib_idx=11).to(DEVICE, dtype=torch.float32).eval()
-    polya = ExactPolyaStrength(PS_H5).to(DEVICE, dtype=torch.float32).eval()
-
-    tb = open_twobit(str(HG38_2BIT))
-    locus_reg = build_locus_registry(cat)
-
-    fold_inputs = [
-        (locus_reg["RALA" if r.target_gene == "CONTROL" else r.target_gene], r.aso_seq_5to3,
-         int(r.hg38_start_0based), int(r.hg38_end_0based))
-        for r in df.itertuples()
-    ]
-    workers = min(len(df), int(os.environ.get("SLURM_CPUS_PER_TASK", "1")))
-    if workers > 1:
-        # Independent CPU folds. Workers open their own two-bit handle and never touch CUDA.
-        with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn"), initializer=_init_fold_worker) as pool:
-            folded = list(pool.map(_fold_literature_row, fold_inputs))
-    else:
-        folded = [None] * len(df)
-
-    # Evaluate EVERY ONE of the 29 wet-lab ASOs
-    per_aso = []
-    for idx_row, row in df.iterrows():
-        aso_id = str(row["aso_id"])
-        gene = str(row["target_gene"])
-        species = str(row["assay_species"])
-        is_mouse = species.startswith("mouse_")
-        s0, e0 = int(row["hg38_start_0based"]), int(row["hg38_end_0based"])
-        aso_seq = str(row["aso_seq_5to3"]).upper()
-
-        # For EMBO2026_2MOE_Ctrl (non-targeting control for the 4 conserved C2C12 genes), anchor on RALA (theta=0 -> 0.0 everywhere!)
-        eval_gene = "RALA" if gene == "CONTROL" else gene
-        linfo = locus_reg[eval_gene]
-        t_idx = find_target_pas_idx(linfo["pas_coords"], linfo["strand"], s0, e0, eval_gene)
-
-        a_p2, gl_p2, st_name2 = get_matched_cell_state(p2, eval_gene, gtex_rbp_z, meta2)
-        a_p3, gl_p3, st_name3 = get_matched_cell_state(p3, eval_gene, gtex_rbp_z, meta2)
-
-        res = evaluate_aso_on_locus(
-            tb=tb,
-            chrom=linfo["chrom"],
-            strand=linfo["strand"],
-            pas_coords_5to3=linfo["pas_coords"],
-            target_pas_idx=t_idx,
-            aso_seq_5to3=aso_seq,
-            aso_s0=s0,
-            aso_e0=e0,
-            fcis_model=fcis,
-            rbp_model=rbp,
-            p2_model=p2,
-            p3_model=p3,
-            ap2_model=ap2,
-            polya_model=polya,
-            state_a_p2=a_p2,
-            state_gl_p2=gl_p2,
-            state_a_p3=a_p3,
-            state_gl_p3=gl_p3,
-            rbp_names=rbp126,
-            haplotype_snps=linfo.get("haplotype_snps"),
-            device=DEVICE, thermo=folded[idx_row],
-            mask_mode=args.mask_mode,
+def _extract_model_score(rec: dict, model_key: str, metric: str) -> float:
+    m = rec["models"]
+    if "::" not in model_key:
+        d = m[model_key]
+        return float(
+            d["target_strength_drop"]
+            if metric == "strength_drop"
+            else (d["target_pau_drop"] if metric == "pau_drop" else d["delta_wui"])
         )
+    phase_k, ab_k = model_key.split("::")
+    d = m[phase_k][ab_k]
+    return float(
+        d["target_logit_drop"]
+        if metric == "strength_drop"
+        else (d["target_pau_drop"] if metric == "pau_drop" else d["delta_wui"])
+    )
 
-        rec = {
-            "aso_id": aso_id,
-            "target_gene": gene,
-            "species_group": "mouse_c2c12_conserved_5" if is_mouse else "human_primary_24",
-            "assay_species": species,
-            "apa_mechanism_class": str(row["apa_mechanism_class"]),
-            "modeling_head_type": str(row["modeling_head_type"]),
-            "has_target_coordinates": s0 >= 0 and e0 > s0,
-            "is_active": int(row["is_active"]),
-            "efficacy_tier": str(row["efficacy_tier"]),
-            "measured_effect_value": float(row["measured_effect_value"]),
-            "expected_direction": str(row["expected_direction"]),
-            "n_pas_locus": len(linfo["pas_coords"]),
-            "target_pas_idx": t_idx,
-            "cell_state_p3": st_name3,
-            **res,
-        }
-        per_aso.append(rec)
-        p3_m3 = res["models"]["phase3_causal_apa_v2"]["M3_full_hc_refold_plus_rbp_evict"]
-        p1_s = res["models"]["phase1_fcis_seq_mask"]
-        print(
-            f"  [{idx_row+1:2d}/29] {aso_id:<26s} ({'MOUSE' if is_mouse else 'HUMAN'}|{gene:<7s}|act={rec['is_active']}|val={rec['measured_effect_value']:.2f}) "
-            f"θ={res['thermo']['theta_thermo']:.2f} ΔG={res['thermo']['dg_eff_kcal']:+6.1f} | "
-            f"P1 Δfc={p1_s['target_strength_drop']:+5.2f} | P3(M3) Δs={p3_m3['target_logit_drop']:+5.2f} ΔPAU={-p3_m3['target_pau_drop']:+6.3f} ΔWUI={p3_m3['delta_wui']:+6.3f} | "
-            f"Evict={res['top_evicted_rbps'][:2]}",
-            flush=True,
-        )
 
-    # =========================================================================
-    # STRICTLY SEGREGATED & MECHANISM-STRATIFIED METRIC COMPUTATION
-    # =========================================================================
-    def _extract_model_score(rec: dict, model_key: str, metric: str) -> float:
-        m = rec["models"]
-        if model_key in ("aparent2_seq", "aparent2_thermo", "aparent2_n77_seq", "aparent2_n77_thermo", "polya_seq", "polya_thermo", "p1_seq", "p1_thermo"):
-            kmap = {
-                "aparent2_seq": "aparent2_official_seq_mask",
-                "aparent2_thermo": "aparent2_official_hc_thermo",
-                "aparent2_n77_seq": "aparent2_narrow77_seq_mask",
-                "aparent2_n77_thermo": "aparent2_narrow77_hc_thermo",
-                "polya_seq": "polyastrength_seq_mask",
-                "polya_thermo": "polyastrength_hc_thermo",
-                "p1_seq": "phase1_fcis_seq_mask",
-                "p1_thermo": "phase1_fcis_hc_thermo",
-            }[model_key]
-            d = m[kmap]
-            return float(d["target_strength_drop"] if metric == "strength_drop" else (d["target_pau_drop"] if metric == "pau_drop" else d["delta_wui"]))
-        else:
-            # CausalAPA-v2 Phase 2 or Phase 3 with ablation mode
-            phase_k, ab_k = model_key.split("::")
-            d = m[phase_k][ab_k]
-            return float(d["target_logit_drop"] if metric == "strength_drop" else (d["target_pau_drop"] if metric == "pau_drop" else d["delta_wui"]))
+MODEL_SPECS_PURE_NEURAL = [
+    ("APARENT2 [80:110] (seq_mask)", "aparent2_official_80_110_seq_mask"),
+    ("APARENT2 [80:110] (+thermo)", "aparent2_official_80_110_thermo"),
+    ("APARENT2 [77:127] (seq_mask)", "aparent2_wide_77_127_seq_mask"),
+    ("APARENT2 [77:127] (+thermo)", "aparent2_wide_77_127_thermo"),
+    ("PolyaStrength (seq_mask)", "polyastrength_seq_mask"),
+    ("PolyaStrength (+thermo)", "polyastrength_thermo"),
+    ("Phase 1 f_cis (seq_mask)", "phase1_fcis_seq_mask"),
+    ("Phase 1 f_cis (+thermo)", "phase1_fcis_thermo"),
+    ("Phase 2 M0 (raw_seq_mask)", "phase2_causal_apa_v2::M0_raw_seq_mask"),
+    ("Phase 2 M1 (duplex_weighted_mask)", "phase2_causal_apa_v2::M1_duplex_weighted_mask"),
+    ("Phase 2 M2 (thermo_opening)", "phase2_causal_apa_v2::M2_thermo_opening"),
+    ("Phase 2 M3 (pure_neural_rbp_evict)", "phase2_causal_apa_v2::M3_pure_neural_rbp_evict"),
+    ("Phase 2 M3b (+masked_h1kb)", "phase2_causal_apa_v2::M3b_plus_masked_h1kb"),
+    ("Phase 3 M0 (raw_seq_mask)", "phase3_causal_apa_v2::M0_raw_seq_mask"),
+    ("Phase 3 M1 (duplex_weighted_mask)", "phase3_causal_apa_v2::M1_duplex_weighted_mask"),
+    ("Phase 3 M2 (thermo_opening)", "phase3_causal_apa_v2::M2_thermo_opening"),
+    ("Phase 3 M3 (pure_neural_rbp_evict)", "phase3_causal_apa_v2::M3_pure_neural_rbp_evict"),
+    ("Phase 3 M3b (+masked_h1kb)", "phase3_causal_apa_v2::M3b_plus_masked_h1kb"),
+]
 
-    MODEL_SPECS = [
-        ("APARENT2 [80:110] (seq_mask)", "aparent2_seq"),
-        ("APARENT2 [80:110] (+hc_thermo)", "aparent2_thermo"),
-        ("APARENT2 [77:127] (seq_mask)", "aparent2_n77_seq"),
-        ("APARENT2 [77:127] (+hc_thermo)", "aparent2_n77_thermo"),
-        ("PolyaStrength (seq_mask)", "polya_seq"),
-        ("PolyaStrength (+hc_thermo)", "polya_thermo"),
-        ("Phase 1 f_cis (seq_mask)", "p1_seq"),
-        ("Phase 1 f_cis (+hc_thermo)", "p1_thermo"),
-        ("Phase 2 M0 (raw_seq_mask)", "phase2_causal_apa_v2::M0_raw_seq_mask"),
-        ("Phase 2 M1 (duplex_weighted_mask)", "phase2_causal_apa_v2::M1_duplex_weighted_mask"),
-        ("Phase 2 M2 (duplex_plus_hc_refold)", "phase2_causal_apa_v2::M2_duplex_plus_hc_refold"),
-        ("Phase 2 M3 (+hc_refold+126RBP)", "phase2_causal_apa_v2::M3_full_hc_refold_plus_rbp_evict"),
-        ("Phase 3 M0 (raw_seq_mask)", "phase3_causal_apa_v2::M0_raw_seq_mask"),
-        ("Phase 3 M1 (duplex_weighted_mask)", "phase3_causal_apa_v2::M1_duplex_weighted_mask"),
-        ("Phase 3 M2 (duplex_plus_hc_refold)", "phase3_causal_apa_v2::M2_duplex_plus_hc_refold"),
-        ("Phase 3 M3 (+hc_refold+126RBP)", "phase3_causal_apa_v2::M3_full_hc_refold_plus_rbp_evict"),
-        ("Phase 3 M3b (+masked_h1kb)", "phase3_causal_apa_v2::M3b_full_plus_masked_h1kb"),
-    ]
+MODEL_SPECS_SYMMETRIC_DS_REFOLD = [
+    ("APARENT2 [80:110] (+thermo+sym_ds_refold)", "aparent2_official_80_110_thermo_plus_sym_ds_refold"),
+    ("APARENT2 [77:127] (+thermo+sym_ds_refold)", "aparent2_wide_77_127_thermo_plus_sym_ds_refold"),
+    ("PolyaStrength (+thermo+sym_ds_refold)", "polyastrength_thermo_plus_sym_ds_refold"),
+    ("Phase 1 f_cis (+thermo+sym_ds_refold)", "phase1_fcis_thermo_plus_sym_ds_refold"),
+    ("Phase 2 M2 (+thermo+sym_ds_refold)", "phase2_causal_apa_v2::M2_thermo_opening_plus_sym_ds_refold"),
+    ("Phase 2 M3 (+rbp_evict+sym_ds_refold)", "phase2_causal_apa_v2::M3_pure_neural_rbp_evict_plus_sym_ds_refold"),
+    ("Phase 3 M2 (+thermo+sym_ds_refold)", "phase3_causal_apa_v2::M2_thermo_opening_plus_sym_ds_refold"),
+    ("Phase 3 M3 (+rbp_evict+sym_ds_refold)", "phase3_causal_apa_v2::M3_pure_neural_rbp_evict_plus_sym_ds_refold"),
+    ("Phase 3 M3b (+masked_h1kb+sym_ds_refold)", "phase3_causal_apa_v2::M3b_plus_masked_h1kb_plus_sym_ds_refold"),
+]
 
+
+def build_summary_tables(per_aso: list[dict], model_specs: list[tuple[str, str]]) -> dict:
     human_24 = [r for r in per_aso if r["species_group"] == "human_primary_24"]
     mouse_5 = [r for r in per_aso if r["species_group"] == "mouse_c2c12_conserved_5"]
     assert len(human_24) == 24 and len(mouse_5) == 5
 
-    # Group A (Human Multi-PAS Competition / Redirection: SELE 6 + NEAT1 7 + AKT2 2 = 15 entries)
     h_multipas = [r for r in human_24 if r["target_gene"] in ("SELE", "NEAT1", "AKT2")]
     h_sele = [r for r in human_24 if r["target_gene"] == "SELE"]
     h_neat1_walk5 = [r for r in human_24 if r["target_gene"] == "NEAT1" and r["efficacy_tier"] != "inactive_control"]
     h_neat1_all7 = [r for r in human_24 if r["target_gene"] == "NEAT1"]
-    h_akt2 = [r for r in human_24 if r["target_gene"] == "AKT2"]
+    h_akt2_active = [r for r in human_24 if r["aso_id"] == "AKT2_pPAS_AMO"][0]
 
-    # Group B (Human Single-PAS / Intronic-PAS Blockade: DUX4 6 + TOP2A 2 + IGHG1 1 = 9 entries)
     h_single_intronic = [r for r in human_24 if r["target_gene"] in ("DUX4", "TOP2A", "IGHG1")]
     h_dux4_all6 = [r for r in human_24 if r["target_gene"] == "DUX4"]
     h_dux4_tgt5 = [r for r in h_dux4_all6 if r["efficacy_tier"] != "inactive_control"]
 
-    summary_tables = {
+    summary_tables: dict[str, dict] = {
         "human_groupA_multipas_redirection_n15": {},
         "human_groupB_single_intronic_blockade_n9": {},
         "human_all_24_combined_mechanism_matched": {},
         "mouse_c2c12_conserved_n5_segregated": {},
     }
 
-    targeted = {
+    targeted_slices = {
         "human_targeted_n19": ([r for r in human_24 if r["has_target_coordinates"]], 19),
+        "human_true_targeted_n17": (
+            [r for r in human_24 if r["has_target_coordinates"] and r["aso_id"] not in NON_BINDING_MISMATCH_IDS],
+            17,
+        ),
         "human_groupA_targeted_n12": ([r for r in h_multipas if r["has_target_coordinates"]], 12),
+        "human_groupA_true_targeted_n10": (
+            [r for r in h_multipas if r["has_target_coordinates"] and r["aso_id"] not in NON_BINDING_MISMATCH_IDS],
+            10,
+        ),
         "human_groupB_targeted_n7": ([r for r in h_single_intronic if r["has_target_coordinates"]], 7),
     }
-    for key, (rows, expected_count) in targeted.items():
-        assert len(rows) == expected_count
+    for key, (rows, expected_count) in targeted_slices.items():
+        assert len(rows) == expected_count, f"{key}: expected {expected_count}, got {len(rows)}"
         y = [r["is_active"] for r in rows]
         summary_tables[key] = {}
-        for label, mk in MODEL_SPECS:
-            summary_tables[key][label] = {
-                "n": len(y), "n_active": sum(y), "n_weak": len(y) - sum(y),
-                "auroc_target_strength_drop": safe_auroc(y, [_extract_model_score(r, mk, "strength_drop") for r in rows]),
+        for label, mk in model_specs:
+            entry = {
+                "n": len(y),
+                "n_active": int(sum(y)),
+                "n_weak": int(len(y) - sum(y)),
+                "auroc_target_strength_drop": safe_auroc(
+                    y, [_extract_model_score(r, mk, "strength_drop") for r in rows]
+                ),
             }
             if "groupA" in key:
-                summary_tables[key][label]["auroc_target_pau_drop"] = safe_auroc(
-                    y, [_extract_model_score(r, mk, "pau_drop") for r in rows])
+                entry["auroc_target_pau_drop"] = safe_auroc(
+                    y, [_extract_model_score(r, mk, "pau_drop") for r in rows]
+                )
+            summary_tables[key][label] = entry
 
-    for label, mk in MODEL_SPECS:
-        # ---- Human Group A: Multi-PAS (SELE, NEAT1, AKT2; n=15) ----
-        # Score by target_pau_drop (endogenous PAS redirection) AND target_strength_drop (readthrough blockade)
+    for label, mk in model_specs:
+        # ---- Human Group A (n=15) ----
         ya_bin = [r["is_active"] for r in h_multipas]
         sa_pau = [_extract_model_score(r, mk, "pau_drop") for r in h_multipas]
         sa_str = [_extract_model_score(r, mk, "strength_drop") for r in h_multipas]
 
-        # SELE (n=6): active vs mismatch AUROC + Type III 106344 > 106345 check + WUI sign check
         sele_map = {r["aso_id"]: r for r in h_sele}
         s106344_p = _extract_model_score(sele_map["SELE_ISIS_106344"], mk, "pau_drop")
         s106345_p = _extract_model_score(sele_map["SELE_ISIS_106345"], mk, "pau_drop")
         s106344_s = _extract_model_score(sele_map["SELE_ISIS_106344"], mk, "strength_drop")
         s106345_s = _extract_model_score(sele_map["SELE_ISIS_106345"], mk, "strength_drop")
-        sele_wui_ok = int(_extract_model_score(sele_map["SELE_ISIS_106344"], mk, "delta_wui") < 0) + \
-                      int(_extract_model_score(sele_map["SELE_ISIS_106345"], mk, "delta_wui") < 0) + \
-                      int(_extract_model_score(sele_map["SELE_ISIS_135570"], mk, "delta_wui") > 0)
+        sele_wui_ok = (
+            int(_extract_model_score(sele_map["SELE_ISIS_106344"], mk, "delta_wui") < 0)
+            + int(_extract_model_score(sele_map["SELE_ISIS_106345"], mk, "delta_wui") < 0)
+            + int(_extract_model_score(sele_map["SELE_ISIS_135570"], mk, "delta_wui") > 0)
+        )
 
-        # NEAT1 5-ASO positional walk Spearman rho (both strength_drop/readthrough and pau_drop!)
         n5_y = [r["measured_effect_value"] for r in h_neat1_walk5]
         n5_str = [_extract_model_score(r, mk, "strength_drop") for r in h_neat1_walk5]
         n5_pau = [_extract_model_score(r, mk, "pau_drop") for r in h_neat1_walk5]
@@ -416,16 +398,19 @@ def main():
         n7_str = [_extract_model_score(r, mk, "strength_drop") for r in h_neat1_all7]
         n7_pau = [_extract_model_score(r, mk, "pau_drop") for r in h_neat1_all7]
 
-        # AKT2 lengthening check
-        akt_act_wui = _extract_model_score(h_akt2[0], mk, "delta_wui")
-        akt_act_pau = _extract_model_score(h_akt2[0], mk, "pau_drop")
+        akt_act_wui = _extract_model_score(h_akt2_active, mk, "delta_wui")
+        akt_act_pau = _extract_model_score(h_akt2_active, mk, "pau_drop")
 
         summary_tables["human_groupA_multipas_redirection_n15"][label] = {
             "n": 15,
             "auroc_target_pau_drop": safe_auroc(ya_bin, sa_pau),
             "auroc_target_strength_drop": safe_auroc(ya_bin, sa_str),
-            "sele_n6_auroc_pau": safe_auroc([r["is_active"] for r in h_sele], [_extract_model_score(r, mk, "pau_drop") for r in h_sele]),
-            "sele_n6_auroc_str": safe_auroc([r["is_active"] for r in h_sele], [_extract_model_score(r, mk, "strength_drop") for r in h_sele]),
+            "sele_n6_auroc_pau": safe_auroc(
+                [r["is_active"] for r in h_sele], [_extract_model_score(r, mk, "pau_drop") for r in h_sele]
+            ),
+            "sele_n6_auroc_str": safe_auroc(
+                [r["is_active"] for r in h_sele], [_extract_model_score(r, mk, "strength_drop") for r in h_sele]
+            ),
             "sele_106344_gt_106345_pau": bool(s106344_p > s106345_p),
             "sele_106344_gt_106345_str": bool(s106344_s > s106345_s),
             "sele_wui_direction_hits_of_3": sele_wui_ok,
@@ -440,7 +425,7 @@ def main():
             "akt2_lengthen_correct": bool(akt_act_wui > 0.0 and akt_act_pau > 0.0),
         }
 
-        # ---- Human Group B: Single-PAS / Intronic-PAS Blockade (DUX4, TOP2A, IGHG1; n=9) ----
+        # ---- Human Group B (n=9) ----
         yb_bin = [r["is_active"] for r in h_single_intronic]
         sb_str = [_extract_model_score(r, mk, "strength_drop") for r in h_single_intronic]
         d6_bin = [r["is_active"] for r in h_dux4_all6]
@@ -463,8 +448,7 @@ def main():
             "ighg1_sec_pau_drop": round(_extract_model_score(ighg1_r, mk, "pau_drop"), 4),
         }
 
-        # ---- Human All 24 Combined (strictly mechanism-matched score: target_strength_drop across all 24,
-        #      plus within-gene normalized ranking AUROC!) ----
+        # ---- Human All 24 Combined ----
         y24 = [r["is_active"] for r in human_24]
         s24_str = [_extract_model_score(r, mk, "strength_drop") for r in human_24]
         summary_tables["human_all_24_combined_mechanism_matched"][label] = {
@@ -476,7 +460,7 @@ def main():
             "mean_inactive_drop": round(float(np.mean([s for y_, s in zip(y24, s24_str) if y_ == 0])), 4),
         }
 
-        # ---- Mouse C2C12 100%-Human-Conserved Set (n=5, STRICTLY SEPARATE!) ----
+        # ---- Mouse C2C12 Conserved (n=5, segregated) ----
         ym5 = [r["is_active"] for r in mouse_5]
         sm5_str = [_extract_model_score(r, mk, "strength_drop") for r in mouse_5]
         sm5_pau = [_extract_model_score(r, mk, "pau_drop") for r in mouse_5]
@@ -494,55 +478,300 @@ def main():
             "per_gene_delta_wui": {r["target_gene"]: round(_extract_model_score(r, mk, "delta_wui"), 4) for r in m_act},
             "per_gene_pau_drop": {r["target_gene"]: round(_extract_model_score(r, mk, "pau_drop"), 4) for r in m_act},
         }
+    return summary_tables
 
-    # Print crisp console summary tables!
-    print("\n================ [TABLE P4-A] HUMAN MULTI-PAS REDIRECTION (SELE + NEAT1 + AKT2, n=15) ================", flush=True)
-    for label, _ in MODEL_SPECS:
-        d = summary_tables["human_groupA_multipas_redirection_n15"][label]
+
+@torch.no_grad()
+def main():
+    global DEVICE
+    parser = argparse.ArgumentParser(description="Phase 4 Clean Blind Wet-Lab Pillar 4 APA-ASO Benchmark (Wave 3)")
+    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    parser.add_argument("--mask-mode", default="mc16", choices=["mc16", "unif025", "zero"])
+    parser.add_argument("--out", default=str(OUT_JSON))
+    args = parser.parse_args()
+    DEVICE = select_inference_device(args.device)
+    t0 = time.time()
+    print(
+        f"=== [Phase 4 Wave 3: Clean Unbiased Pillar 4 Wet-Lab APA-ASO Benchmark | device={DEVICE} | mask_mode={args.mask_mode}] ===",
+        flush=True,
+    )
+
+    df = pd.read_csv(P4_CSV)
+    assert len(df) == 29, f"Expected 29 rows in Pillar 4 CSV, got {len(df)}"
+    cat = pd.read_parquet(CAT_V2)
+    meta2 = json.loads(P2_META.read_text(encoding="utf-8"))
+    with h5py.File(P2_H5, "r") as hf:
+        gtex_rbp_z = torch.from_numpy(hf["gtex_rbp_z"][:]).to(DEVICE, dtype=torch.float32)
+        ps_to_gtex_idx = torch.from_numpy(hf["ps_to_gtex_idx"][:]).to(DEVICE, dtype=torch.long)
+    rbp126 = list(meta2["rbp_126_names"])
+
+    ck_fc = torch.load(CKPT_FCIS, map_location="cpu", weights_only=False)
+    fcis = CisEncoderV2(**ck_fc["config"]).to(DEVICE, dtype=torch.float32).eval()
+    fcis.load_state_dict(ck_fc["model_state_dict"], strict=True)
+
+    ck_rbp = torch.load(CKPT_RBP, map_location="cpu", weights_only=False)
+    rbp = RBPFoundationEncoder1024(
+        n_rbps=len(ck_rbp["rbps"]), d_model=int(ck_rbp["d_model"]), seq_len=int(ck_rbp["seq_len"])
+    ).to(DEVICE, dtype=torch.float32).eval()
+    rbp.load_state_dict(ck_rbp["model"], strict=True)
+
+    ck_p2 = torch.load(CKPT_P2, map_location="cpu", weights_only=False)
+    p2 = CausalAPAv2Endogenous(**ck_p2["config"]).to(DEVICE, dtype=torch.float32).eval()
+    p2.load_state_dict(ck_p2["model_state_dict"], strict=True)
+
+    ck_p3 = torch.load(CKPT_P3, map_location="cpu", weights_only=False)
+    p3 = CausalAPAv2Interventional(**ck_p3["config"]).to(DEVICE, dtype=torch.float32).eval()
+    p3.load_state_dict(ck_p3["model_state_dict"], strict=True)
+
+    ap2 = ExactAPARENT2(AP2_H5, lib_idx=11).to(DEVICE, dtype=torch.float32).eval()
+    polya = ExactPolyaStrength(PS_H5).to(DEVICE, dtype=torch.float32).eval()
+
+    tb = open_twobit(str(HG38_2BIT))
+    locus_reg, raw_catalog_overrides = build_locus_registry(cat, tb)
+
+    # Pre-resolve gapped ASO paired arms & fold ViennaRNA physics
+    hc_spans_per_row = []
+    fold_inputs = []
+    for r in df.itertuples():
+        eval_gene = "RALA" if r.target_gene == "CONTROL" else str(r.target_gene)
+        linfo = locus_reg[eval_gene]
+        s0, e0 = int(r.hg38_start_0based), int(r.hg38_end_0based)
+        hc_sp = resolve_hc_spans_genomic(
+            tb, str(r.aso_id), linfo["chrom"], s0, e0, str(r.aso_seq_5to3).upper(), linfo.get("haplotype_snps")
+        )
+        hc_spans_per_row.append(hc_sp)
+        fold_inputs.append((linfo, str(r.aso_seq_5to3).upper(), s0, e0, hc_sp))
+
+    workers = min(len(df), int(os.environ.get("SLURM_CPUS_PER_TASK", "1")))
+    if workers > 1:
+        with ProcessPoolExecutor(workers, mp_context=mp.get_context("spawn"), initializer=_init_fold_worker) as pool:
+            folded = list(pool.map(_fold_literature_row, fold_inputs))
+    else:
+        folded = [None] * len(df)
+
+    # Evaluate EVERY ONE of the 29 wet-lab ASOs
+    per_aso = []
+    for idx_row, row in df.iterrows():
+        aso_id = str(row["aso_id"])
+        gene = str(row["target_gene"])
+        species = str(row["assay_species"])
+        is_mouse = species.startswith("mouse_")
+        s0, e0 = int(row["hg38_start_0based"]), int(row["hg38_end_0based"])
+        aso_seq = str(row["aso_seq_5to3"]).upper()
+
+        eval_gene = "RALA" if gene == "CONTROL" else gene
+        linfo = locus_reg[eval_gene]
+        t_idx = find_target_pas_idx(linfo["pas_coords"], linfo["strand"], s0, e0, eval_gene)
+
+        a_p2, gl_p2, st_name2 = get_matched_cell_state(p2, eval_gene, gtex_rbp_z, ps_to_gtex_idx, meta2)
+        a_p3, gl_p3, st_name3 = get_matched_cell_state(p3, eval_gene, gtex_rbp_z, ps_to_gtex_idx, meta2)
+        assert st_name2 == st_name3, f"Cell-state mismatch for {eval_gene}: P2={st_name2} vs P3={st_name3}"
+
+        res = evaluate_aso_on_locus(
+            tb=tb,
+            chrom=linfo["chrom"],
+            strand=linfo["strand"],
+            pas_coords_5to3=linfo["pas_coords"],
+            target_pas_idx=t_idx,
+            aso_seq_5to3=aso_seq,
+            aso_s0=s0,
+            aso_e0=e0,
+            fcis_model=fcis,
+            rbp_model=rbp,
+            p2_model=p2,
+            p3_model=p3,
+            ap2_model=ap2,
+            polya_model=polya,
+            state_a_p2=a_p2,
+            state_gl_p2=gl_p2,
+            state_a_p3=a_p3,
+            state_gl_p3=gl_p3,
+            rbp_names=rbp126,
+            haplotype_snps=linfo.get("haplotype_snps"),
+            hc_spans_genomic=hc_spans_per_row[idx_row],
+            thermo=folded[idx_row],
+            device=DEVICE,
+            mask_mode=args.mask_mode,
+        )
+
+        rec = {
+            "aso_id": aso_id,
+            "target_gene": gene,
+            "species_group": "mouse_c2c12_conserved_5" if is_mouse else "human_primary_24",
+            "assay_species": species,
+            "apa_mechanism_class": str(row["apa_mechanism_class"]),
+            "modeling_head_type": str(row["modeling_head_type"]),
+            "has_target_coordinates": s0 >= 0 and e0 > s0,
+            "is_nonbinding_mismatch_ctrl": aso_id in NON_BINDING_MISMATCH_IDS,
+            "is_active": int(row["is_active"]),
+            "efficacy_tier": str(row["efficacy_tier"]),
+            "measured_effect_value": float(row["measured_effect_value"]),
+            "expected_direction": str(row["expected_direction"]),
+            "n_pas_locus": len(linfo["pas_coords"]),
+            "target_pas_idx": t_idx,
+            "cell_state_p2": st_name2,
+            "cell_state_p3": st_name3,
+            **res,
+        }
+        per_aso.append(rec)
+        p3_m3 = res["models"]["phase3_causal_apa_v2"]["M3_pure_neural_rbp_evict"]
+        p1_t = res["models"]["phase1_fcis_thermo"]
         print(
-            f"  {label:<32s} | AUROC(PAU/Str)={d['auroc_target_pau_drop']}/{d['auroc_target_strength_drop']} | "
-            f"SELE(AUC={d['sele_n6_auroc_pau']}, 44>45={d['sele_106344_gt_106345_pau']}/{d['sele_106344_gt_106345_str']}, WUI={d['sele_wui_direction_hits_of_3']}/3) | "
-            f"NEAT1_walk5 ρ(str/pau)={d['neat1_walk5_rho_str']}/{d['neat1_walk5_rho_pau']} (7-AUC={d['neat1_all7_auroc_str']}) | AKT2 ΔWUI={d['akt2_delta_wui']:+.3f}",
+            f"  [{idx_row+1:2d}/29] {aso_id:<26s} ({'MOUSE' if is_mouse else 'HUMAN'}|{gene:<7s}|act={rec['is_active']}|val={rec['measured_effect_value']:.2f}) "
+            f"θ37={res['thermo']['theta_thermo']:.3f} ΔG_eff={res['thermo']['dg_eff_kcal']:+6.1f} (opPF={res['thermo']['dg_open_kcal']:4.1f}) | "
+            f"P1 Δfc={p1_t['target_strength_drop']:+5.2f} | P3(M3 pure) Δs={p3_m3['target_logit_drop']:+5.2f} ΔPAU={-p3_m3['target_pau_drop']:+6.3f} ΔWUI={p3_m3['delta_wui']:+6.3f} | "
+            f"Evict={res['top_evicted_rbps'][:3]}",
             flush=True,
         )
 
-    print("\n================ [TABLE P4-B] HUMAN SINGLE/INTRONIC PAS BLOCKADE (DUX4 + TOP2A + IGHG1, n=9) ================", flush=True)
-    for label, _ in MODEL_SPECS:
-        d = summary_tables["human_groupB_single_intronic_blockade_n9"][label]
-        print(
-            f"  {label:<32s} | GroupB AUROC={d['auroc_strength_drop']} | "
-            f"DUX4(6-AUC={d['dux4_n6_auroc_strong_vs_weak_ctrl']}, 6-ρ={d['dux4_n6_rho']}, 5-ρ={d['dux4_targeted5_rho']}) | "
-            f"TOP2A Δs={d['top2a_i19_strength_drop']:+.2f} | IGHG1 Δs={d['ighg1_secpas_strength_drop']:+.2f} ΔWUI={d['ighg1_sec_to_mem_delta_wui']:+.3f}",
-            flush=True,
-        )
+    # Verify disjoint SELE_ISIS_106344 vs SELE_ISIS_106345 produce distinct position-specific top evicted RBPs!
+    rec_map = {r["aso_id"]: r for r in per_aso}
+    ev_44 = rec_map["SELE_ISIS_106344"]["top_evicted_rbps"]
+    ev_45 = rec_map["SELE_ISIS_106345"]["top_evicted_rbps"]
+    ev_44_names = [x[0] for x in ev_44[:4]]
+    ev_45_names = [x[0] for x in ev_45[:4]]
+    sele_evict_check = {
+        "SELE_ISIS_106344_top6": ev_44,
+        "SELE_ISIS_106345_top6": ev_45,
+        "top4_names_identical": bool(ev_44_names == ev_45_names),
+        "position_specific_verified": bool(ev_44_names != ev_45_names),
+    }
+    print(f"\n  [RBP Eviction Specificity Check] SELE_106344={ev_44[:4]} vs SELE_106345={ev_45[:4]} (distinct={sele_evict_check['position_specific_verified']})", flush=True)
 
-    print("\n================ [TABLE P4-C] HUMAN ALL 24 COMBINED vs MOUSE C2C12 CONSERVED (n=5, SEGREGATED) ================", flush=True)
-    for label, _ in MODEL_SPECS:
-        dh = summary_tables["human_all_24_combined_mechanism_matched"][label]
-        dm = summary_tables["mouse_c2c12_conserved_n5_segregated"][label]
-        print(
-            f"  {label:<32s} | Human-24 AUROC={dh['auroc_target_strength_drop']} (act={dh['mean_active_drop']:+.2f} vs inact={dh['mean_inactive_drop']:+.2f}) | "
-            f"Mouse-5 AUROC(Str/PAU/WUI)={dm['auroc_strength_drop']}/{dm['auroc_pau_drop']}/{dm['auroc_delta_wui']} (Len={dm['lengthen_wui_hits_of_4']}/4, PAU={dm['prox_pau_drop_hits_of_4']}/4)",
-            flush=True,
+    # Raw PolyASite 2.0 catalog sensitivity for NEO1 (raw 73303441) and MATR3 (raw 16-PAS catalog)
+    sensitivity_raw_catalog: dict[str, dict] = {}
+    for g_raw, aso_raw_id in [("NEO1", "NEO1_pPAS_2MOE_conserved"), ("MATR3", "MATR3_pPAS_AMO_conserved")]:
+        row_raw = df[df["aso_id"] == aso_raw_id].iloc[0]
+        linfo_raw = raw_catalog_overrides[g_raw]
+        s0, e0 = int(row_raw["hg38_start_0based"]), int(row_raw["hg38_end_0based"])
+        t_idx_raw = find_target_pas_idx(linfo_raw["pas_coords"], linfo_raw["strand"], s0, e0, g_raw)
+        a_p2, gl_p2, _ = get_matched_cell_state(p2, g_raw, gtex_rbp_z, ps_to_gtex_idx, meta2)
+        a_p3, gl_p3, _ = get_matched_cell_state(p3, g_raw, gtex_rbp_z, ps_to_gtex_idx, meta2)
+        res_raw = evaluate_aso_on_locus(
+            tb=tb,
+            chrom=linfo_raw["chrom"],
+            strand=linfo_raw["strand"],
+            pas_coords_5to3=linfo_raw["pas_coords"],
+            target_pas_idx=t_idx_raw,
+            aso_seq_5to3=str(row_raw["aso_seq_5to3"]).upper(),
+            aso_s0=s0,
+            aso_e0=e0,
+            fcis_model=fcis,
+            rbp_model=rbp,
+            p2_model=p2,
+            p3_model=p3,
+            ap2_model=ap2,
+            polya_model=polya,
+            state_a_p2=a_p2,
+            state_gl_p2=gl_p2,
+            state_a_p3=a_p3,
+            state_gl_p3=gl_p3,
+            rbp_names=rbp126,
+            device=DEVICE,
+            mask_mode=args.mask_mode,
         )
+        sensitivity_raw_catalog[g_raw] = {
+            "aso_id": aso_raw_id,
+            "raw_pas_coords": linfo_raw["pas_coords"],
+            "raw_target_pas_idx": t_idx_raw,
+            "fixed_pas_coords": locus_reg[g_raw]["pas_coords"],
+            "fixed_target_pas_idx": rec_map[aso_raw_id]["target_pas_idx"],
+            "raw_models_summary": {
+                lbl: {
+                    "target_strength_drop": _extract_model_score({"models": res_raw["models"]}, mk, "strength_drop"),
+                    "target_pau_drop": _extract_model_score({"models": res_raw["models"]}, mk, "pau_drop"),
+                    "delta_wui": _extract_model_score({"models": res_raw["models"]}, mk, "delta_wui"),
+                }
+                for lbl, mk in [
+                    ("APARENT2 [77:127] (+thermo)", "aparent2_wide_77_127_thermo"),
+                    ("PolyaStrength (+thermo)", "polyastrength_thermo"),
+                    ("Phase 1 f_cis (+thermo)", "phase1_fcis_thermo"),
+                    ("Phase 2 M3 (pure_neural_rbp_evict)", "phase2_causal_apa_v2::M3_pure_neural_rbp_evict"),
+                    ("Phase 3 M3 (pure_neural_rbp_evict)", "phase3_causal_apa_v2::M3_pure_neural_rbp_evict"),
+                ]
+            },
+            "fixed_models_summary": {
+                lbl: {
+                    "target_strength_drop": _extract_model_score(rec_map[aso_raw_id], mk, "strength_drop"),
+                    "target_pau_drop": _extract_model_score(rec_map[aso_raw_id], mk, "pau_drop"),
+                    "delta_wui": _extract_model_score(rec_map[aso_raw_id], mk, "delta_wui"),
+                }
+                for lbl, mk in [
+                    ("APARENT2 [77:127] (+thermo)", "aparent2_wide_77_127_thermo"),
+                    ("PolyaStrength (+thermo)", "polyastrength_thermo"),
+                    ("Phase 1 f_cis (+thermo)", "phase1_fcis_thermo"),
+                    ("Phase 2 M3 (pure_neural_rbp_evict)", "phase2_causal_apa_v2::M3_pure_neural_rbp_evict"),
+                    ("Phase 3 M3 (pure_neural_rbp_evict)", "phase3_causal_apa_v2::M3_pure_neural_rbp_evict"),
+                ]
+            },
+        }
+
+    # Build BOTH primary pure-neural AND 100%-symmetric +ds_refold summary tables!
+    summary_pure = build_summary_tables(per_aso, MODEL_SPECS_PURE_NEURAL)
+    summary_sym = build_summary_tables(per_aso, MODEL_SPECS_SYMMETRIC_DS_REFOLD)
+
+    def _print_suite(title: str, tbl: dict, specs: list[tuple[str, str]]):
+        print(f"\n================ [{title}] ================", flush=True)
+        for label, _ in specs:
+            h24 = tbl["human_all_24_combined_mechanism_matched"][label]
+            t19 = tbl["human_targeted_n19"][label]
+            t17 = tbl["human_true_targeted_n17"][label]
+            ga = tbl["human_groupA_multipas_redirection_n15"][label]
+            gb = tbl["human_groupB_single_intronic_blockade_n9"][label]
+            m5 = tbl["mouse_c2c12_conserved_n5_segregated"][label]
+            print(
+                f"  {label:<42s} | H24={h24['auroc_target_strength_drop']} T19={t19['auroc_target_strength_drop']} "
+                f"TrueT17={t17['auroc_target_strength_drop']} | GrpA={ga['auroc_target_strength_drop']}(pau={ga['auroc_target_pau_drop']}) "
+                f"NEAT1ρ={ga['neat1_walk5_rho_str']} | GrpB={gb['auroc_strength_drop']}(D5ρ={gb['dux4_targeted5_rho']}) | "
+                f"M5_Len={m5['lengthen_wui_hits_of_4']}/4",
+                flush=True,
+            )
+
+    _print_suite("PRIMARY PURE-NEURAL (ZERO EXTERNAL ds_refold)", summary_pure, MODEL_SPECS_PURE_NEURAL)
+    _print_suite("100% SYMMETRIC +ds_refold COMPARISON (ALL MODELS)", summary_sym, MODEL_SPECS_SYMMETRIC_DS_REFOLD)
 
     payload = {
         "meta": {
-            "phase": "Phase 4 Blind Wet-Lab Pillar 4 APA-ASO Benchmark",
+            "phase": "Phase 4 Wave 3 Clean Unbiased Pillar 4 Wet-Lab APA-ASO Benchmark",
             "device": str(DEVICE),
             "mask_mode": args.mask_mode,
             "eval_dtype": "strict_float32",
-            "zero_leakage_verified": "All 10 target genes (11 loci) permanently excluded from Phase 1/2/3 training & validation; 0 fitted ASO parameters.",
-            "species_segregation": "24 human primary entries and 5 mouse C2C12 human-conserved entries strictly segregated.",
+            "thermodynamics": {
+                "dg_open_source": "ViennaRNA partition-function ensemble free energy: max(0, pf_con - pf_wt) [dg_open_mfe also logged]",
+                "physical_rt_37c_kcal": PHYSICAL_RT_37C_KCAL,
+                "mu_hyb_kcal": MU_HYB_KCAL,
+                "legacy_scale2_logged_as": "theta_thermo_legacy_scale2",
+            },
+            "ds_refold_protocol": "100% symmetric: primary tables inject ZERO external ds_refold into any model; parallel symmetric tables add identical per-PAS ds_refold to ALL models.",
+            "rbp_eviction_protocol": "Pure neural MC16 RBP occlusion (legacy 120-nt blanket hard cap permanently removed).",
+            "bio_masking_protocol": "On-manifold MC16 random A/C/G/T draws shared deterministically with x1024_mc (zero OOD N-filling under mc16).",
+            "locus_fixes": {
+                "DUX4_PMO_CS1": f"Gapped paired arms {DUX4_CS1_PAIRED_ARMS} excluding 6-bp CCTCCT skip on FSHD 4qA161 (chr4:190175824 C>T).",
+                "NEO1": f"PAS 0 aligned to canonical cleavage site {NEO1_CANONICAL_PPAS_CS1} (21 nt downstream of ATTAAA@73303367, CSE-70 verified); raw catalog 73303441 reported in sensitivity_raw_polyasite_catalog.",
+                "MATR3": f"Filtered strictly to GENCODE V46 canonical terminal-exon 3'UTR [{MATR3_GENCODE_V46_3UTR_START}, {MATR3_GENCODE_V46_3UTR_END}] (excluding 6 upstream intronic/alt-exon/CDS PASs); raw 16-PAS catalog reported in sensitivity_raw_polyasite_catalog.",
+                "TOP2A_parity": "Matched PolyASite_K562 state used identically for BOTH Phase 2 and Phase 3.",
+                "AKT2_lookup": "Explicit aso_id == 'AKT2_pPAS_AMO' filter.",
+            },
+            "zero_leakage_verified": "All 10 target genes (11 loci) permanently excluded from all Phase 1/2/3 APA training & validation; 0 fitted ASO parameters.",
+            "upstream_eclip_backbone_disclosure": (
+                "Frozen upstream RBPFoundationEncoder1024 (`rbp126_v3_1024nt_backbone.pt`) was pretrained on ENCODE eCLIP peaks "
+                "using chromosome split chr1-17 train / chr18-19 val / chr20-22 test (11/12 Pillar 4 genes lie on chr1-17 and AKT2 on chr19), "
+                "while all downstream Phase 1/2/3 APA supervision strictly excluded all 12 Pillar 4 genes (0 genes / 0 rows)."
+            ),
+            "species_segregation": "24 human primary entries and 5 mouse C2C12 human-conserved entries strictly segregated; True-Targeted-17 additionally excludes the 2 non-binding 5-bp mismatch controls (SELE_ISIS_106346_MM, SELE_ISIS_106347_MM).",
             "dux4_haplotype_note": "Evaluated on exact FSHD 4qA161 patient myotube haplotype (chr4:190175824 C>T) matching Marsollier et al. HMG 2016.",
             "elapsed_s": round(time.time() - t0, 1),
         },
-        "summary_tables": summary_tables,
+        "sele_rbp_eviction_specificity_check": sele_evict_check,
+        "summary_tables": summary_pure,
+        "summary_tables_pure_neural": summary_pure,
+        "summary_tables_symmetric_ds_refold": summary_sym,
+        "sensitivity_raw_polyasite_catalog": sensitivity_raw_catalog,
         "per_aso_detailed_results": per_aso,
     }
     out_p = Path(args.out)
     out_p.write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
-    print(f"\n=== PHASE 4 PILLAR 4 BLIND BENCHMARK SAVED -> {out_p} in {payload['meta']['elapsed_s']}s ===", flush=True)
+    print(f"\n=== PHASE 4 WAVE 3 PILLAR 4 BLIND BENCHMARK SAVED -> {out_p} in {payload['meta']['elapsed_s']}s ===", flush=True)
 
 
 if __name__ == "__main__":
