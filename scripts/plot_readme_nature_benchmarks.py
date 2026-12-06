@@ -19,6 +19,7 @@ from pathlib import Path
 import cnsplots as cns
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +38,7 @@ OKABE_ITO = {
     "PolyaStrength": "#009E73",
     "Borzoi 524-kb": "#D55E00",
     "Empirical oracle": "#B0B0B0",
+    "Thermo-only": "#B0B0B0",
 }
 REF_GRAY = "#B0B0B0"
 TEXT_DARK = "#1A1A1A"
@@ -237,72 +239,195 @@ def plot_3aqtl_bar() -> Path:
     return out_pdf
 
 
+def _vec_concordance_sum(pos_mat: np.ndarray, neg_mat: np.ndarray) -> np.ndarray:
+    """Exact Mann-Whitney concordant pair count (ties = 0.5) over batched draws."""
+    diff = pos_mat[:, :, None] - neg_mat[:, None, :]
+    return ((diff > 0.0).astype(float) + 0.5 * (diff == 0.0).astype(float)).sum(axis=(1, 2))
+
+
+def _stratified_boot_auroc(
+    y: np.ndarray,
+    scores: np.ndarray,
+    n_boot: int = 10000,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """Point AUROC and 95% stratified percentile bootstrap CI."""
+    rng = np.random.default_rng(seed)
+    pos = scores[y == 1]
+    neg = scores[y == 0]
+    denom = float(len(pos) * len(neg))
+    obs = float(_vec_concordance_sum(pos[None, :], neg[None, :])[0] / denom)
+    p_idx = rng.integers(0, len(pos), size=(n_boot, len(pos)))
+    n_idx = rng.integers(0, len(neg), size=(n_boot, len(neg)))
+    boot = _vec_concordance_sum(pos[p_idx], neg[n_idx]) / denom
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    return obs, float(lo), float(hi)
+
+
+def _within_gene_boot_concordance(
+    neat_rows: list[dict],
+    dux_rows: list[dict],
+    score_fn,
+    n_boot: int = 10000,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """Within-gene pairwise concordance across NEAT1 (4 pairs) + DUX4 (6 pairs) with 95% CI."""
+    rng = np.random.default_rng(seed)
+    np_ = np.array([score_fn(x) for x in neat_rows if x["is_active"]], dtype=float)
+    nn_ = np.array([score_fn(x) for x in neat_rows if not x["is_active"]], dtype=float)
+    dp_ = np.array([score_fn(x) for x in dux_rows if x["is_active"]], dtype=float)
+    dn_ = np.array([score_fn(x) for x in dux_rows if not x["is_active"]], dtype=float)
+    denom = float(len(np_) * len(nn_) + len(dp_) * len(dn_))
+    obs = float(
+        (_vec_concordance_sum(np_[None, :], nn_[None, :])[0] + _vec_concordance_sum(dp_[None, :], dn_[None, :])[0])
+        / denom
+    )
+    c_n = _vec_concordance_sum(
+        np_[rng.integers(0, len(np_), size=(n_boot, len(np_)))],
+        nn_[rng.integers(0, len(nn_), size=(n_boot, len(nn_)))],
+    )
+    c_d = _vec_concordance_sum(
+        dp_[rng.integers(0, len(dp_), size=(n_boot, len(dp_)))],
+        dn_[rng.integers(0, len(dn_), size=(n_boot, len(dn_)))],
+    )
+    boot = (c_n + c_d) / denom
+    lo, hi = np.percentile(boot, [2.5, 97.5])
+    return obs, float(lo), float(hi)
+
+
 def plot_blind_aso_bar() -> Path:
-    """Figure 3: Blind wet-lab APA-ASO Route A sync MC=64 mechanism-matched AUROC (Nature 119.9 mm)."""
+    """Figure 6: Control-free blind wet-lab APA-ASO concordance with 95% bootstrap CIs (Nature 119.9 mm)."""
     p4a = json.loads((RESULTS_DIR / "causal_v2_phase4_pillar4_wetlab_blind.json").read_text(encoding="utf-8"))
-    mm = p4a["mechanism_matched_summary"]
-    st = p4a["summary_tables_pure_neural"]
+    rows_raw = p4a["per_aso_detailed_results"]
+    tt17 = [
+        x
+        for x in rows_raw
+        if x["species_group"] == "human_primary_24"
+        and x["has_target_coordinates"]
+        and not x["is_nonbinding_mismatch_ctrl"]
+    ]
+    neat1 = [x for x in tt17 if x["target_gene"] == "NEAT1"]
+    dux4 = [x for x in tt17 if x["target_gene"] == "DUX4"]
+    y17 = np.array([int(x["is_active"]) for x in tt17], dtype=int)
+
+    def _get_m(row: dict, key: str) -> dict:
+        if key == "M3":
+            return row["models"]["immunoaso_unified"]["M3_monotonic_evict_phi_only"]
+        return row["models"][key]
+
+    def _mech(row: dict, key: str) -> float:
+        if key == "THERMO":
+            return float(row["thermo"]["theta_thermo"])
+        m = _get_m(row, key)
+        return float(m["single_pas_prob_drop"]) if row["is_single_pas"] else float(m["target_competitive_logodds_drop"])
+
+    def _raw(row: dict, key: str) -> float:
+        if key == "THERMO":
+            return float(row["thermo"]["theta_thermo"])
+        m = _get_m(row, key)
+        return float(m.get("target_logit_drop", m.get("target_strength_drop")))
 
     models = [
-        ("ImmunoASO", "ImmunoASO M3 (pure_neural_rbp_evict)"),
-        ("APARENT2 [80:110]", "APARENT2 [80:110] (+thermo)"),
-        ("APARENT2 [77:127]", "APARENT2 [77:127] (+thermo)"),
-        ("PolyaStrength", "PolyaStrength (+thermo)"),
+        ("ImmunoASO", "M3"),
+        ("APARENT2 [80:110]", "aparent2_official_80_110_thermo"),
+        ("APARENT2 [77:127]", "aparent2_wide_77_127_thermo"),
+        ("PolyaStrength", "polyastrength_thermo"),
+        ("Thermo-only", "THERMO"),
     ]
-    slices = [
-        (
-            "Targeted-19\n(n=19)",
-            lambda jk: float(mm["targeted_n19_paired_decomposition"][jk]["by_mechanism_matched_score"]["all_active_vs_weak"]["auroc"]),
-        ),
-        (
-            "True-Tgt-17\n(n=17)",
-            lambda jk: float(mm["true_targeted_n17_paired_decomposition"][jk]["by_mechanism_matched_score"]["all_active_vs_weak"]["auroc"]),
-        ),
-        (
-            "GrpA PAU\n(n=15)",
-            lambda jk: float(mm["multipas_groupA_n15"][jk]["auroc_target_pau_drop"]),
-        ),
-        (
-            "Mouse-5\n(n=5)",
-            lambda jk: float(st["mouse_c2c12_conserved_n5_segregated"][jk]["auroc_strength_drop"]),
-        ),
+    metrics = [
+        ("Pooled Mech\n(17 ASOs)", "pooled_mech"),
+        ("Pooled Raw\n(17 ASOs)", "pooled_raw"),
+        ("Within-gene\nMech (10 pairs)", "within_mech"),
+        ("Within-gene\nRaw (10 pairs)", "within_raw"),
     ]
-    rows = []
-    for s_label, getter in slices:
-        for m_label, j_key in models:
-            rows.append({"Slice": s_label, "Model": m_label, "AUROC": getter(j_key)})
-    df = pd.DataFrame(rows)
 
-    _init_nature_cns(width_px=340, height_px=195)  # 119.9 mm x 68.8 mm (Nature 1.5 column)
+    records = []
+    ci_lookup: dict[tuple[int, int], tuple[float, float, float]] = {}
+    for m_idx, (met_label, met_key) in enumerate(metrics):
+        for h_idx, (mod_label, mod_key) in enumerate(models):
+            if met_key == "pooled_mech":
+                s = np.array([_mech(x, mod_key) for x in tt17], dtype=float)
+                val, lo, hi = _stratified_boot_auroc(y17, s)
+            elif met_key == "pooled_raw":
+                s = np.array([_raw(x, mod_key) for x in tt17], dtype=float)
+                val, lo, hi = _stratified_boot_auroc(y17, s)
+            elif met_key == "within_mech":
+                val, lo, hi = _within_gene_boot_concordance(neat1, dux4, lambda x, k=mod_key: _mech(x, k))
+            else:
+                val, lo, hi = _within_gene_boot_concordance(neat1, dux4, lambda x, k=mod_key: _raw(x, k))
+            records.append({"Metric": met_label, "Model": mod_label, "Concordance": val})
+            ci_lookup[(h_idx, m_idx)] = (val, lo, hi)
+    df = pd.DataFrame(records)
+
+    _init_nature_cns(width_px=340, height_px=202)  # 119.9 mm x 71.3 mm (Nature 1.5 column)
     palette = [OKABE_ITO[m] for m, _ in models]
     ax = cns.barplot(
         data=df,
-        x="Slice",
-        y="AUROC",
+        x="Metric",
+        y="Concordance",
         hue="Model",
         palette=palette,
         errorbar=None,
-        width=0.76,
+        width=0.80,
     )
     ax.axhline(0.5, color=REF_GRAY, linestyle="--", linewidth=0.5, zorder=0)
+
+    # Overlay exact 95% stratified bootstrap CI whiskers and place rotated labels above caps
+    n_groups = len(metrics)
+    data_patches = [p for p in ax.patches if p.get_width() > 0 and p.get_height() > 0]
+    if len(data_patches) != len(models) * n_groups:
+        raise RuntimeError(f"Expected {len(models) * n_groups} bar patches, found {len(data_patches)}")
+    y_hi_lim = 1.26
+    dy = y_hi_lim * 0.016
+    for idx, p in enumerate(data_patches):
+        h_idx = idx // n_groups
+        m_idx = idx % n_groups
+        val, lo, hi = ci_lookup[(h_idx, m_idx)]
+        if abs(p.get_height() - val) > 1e-6:
+            raise RuntimeError(f"Bar patch height mismatch at ({h_idx}, {m_idx}): {p.get_height()} vs {val}")
+        xc = p.get_x() + p.get_width() / 2.0
+        err_lo = max(0.0, val - lo)
+        err_hi = max(0.0, hi - val)
+        ax.errorbar(
+            xc,
+            val,
+            yerr=[[err_lo], [err_hi]],
+            fmt="none",
+            ecolor=TEXT_DARK,
+            elinewidth=0.6,
+            capsize=1.4,
+            capthick=0.6,
+            zorder=5,
+        )
+        ax.text(
+            xc,
+            max(val, hi) + dy,
+            f"{val:.3f}",
+            ha="center",
+            va="bottom",
+            fontsize=7,
+            fontfamily="Arial",
+            color=TEXT_DARK,
+            rotation=90,
+        )
+
     ax.set_xlabel("")
-    ax.set_ylabel("AUROC", fontsize=7, fontfamily="Arial")
-    ax.set_ylim(0.0, 1.25)
+    ax.set_ylabel("Pairwise concordance (AUROC)", fontsize=7, fontfamily="Arial")
+    ax.set_ylim(0.0, y_hi_lim)
     ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    _annotate_bars(ax, "{:.3f}", offset_frac=0.016, rotate=90)
     ax.legend(
         loc="upper center",
-        bbox_to_anchor=(0.5, 1.19),
-        ncol=2,
+        bbox_to_anchor=(0.5, 1.21),
+        ncol=3,
         frameon=False,
         handlelength=1.0,
         handletextpad=0.35,
-        columnspacing=1.0,
+        columnspacing=0.85,
         fontsize=7,
     )
     _enforce_7pt_and_clean_axes(ax)
     ax.spines["left"].set_bounds(0.0, 1.0)
-    plt.gcf().subplots_adjust(left=0.13, right=0.98, top=0.80, bottom=0.17)
+    plt.gcf().subplots_adjust(left=0.13, right=0.98, top=0.79, bottom=0.17)
 
     out_pdf = OUT_DIR / "盲测湿实验ASO性能对比.pdf"
     cns.savefig(str(out_pdf))
