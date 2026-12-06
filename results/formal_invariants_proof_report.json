@@ -1,0 +1,1652 @@
+{
+  "schema_version": "1.0",
+  "engine": "eval/verify_formal_invariants.py",
+  "environment": {
+    "z3_version": "5.5.0",
+    "sympy_version": "1.13.1",
+    "torch_version": "2.5.1+cpu",
+    "numpy_version": "2.4.6",
+    "cpp_accel_loaded": true
+  },
+  "locked_checkpoint": "checkpoints/causal_v2/immunoaso_unified_best_ema.pt",
+  "locked_sidecar": "data/causal_v2/phase2_pack/phase2_gtex_matched2pas.npz",
+  "summary": {
+    "n_invariants_total": 20,
+    "verdict_counts": {
+      "PROVED": 14,
+      "MIXED_PROVED_AND_COUNTEREXAMPLE": 6
+    },
+    "n_real_code_bugs_discovered": 0,
+    "n_biologically_true_counterexamples": 2,
+    "n_design_limitation_witnesses": 4,
+    "n_z3_unexpected_outcomes": 0,
+    "total_z3_solve_time_ms": 168.44,
+    "total_runtime_seconds": 4.976,
+    "any_unexpected_harness_failure": false
+  },
+  "real_code_bugs_index": [],
+  "biologically_true_counterexamples_index": [
+    {
+      "invariant_id": "INV-05",
+      "witness_id": "INV-05-W1",
+      "description": "Suppressing an intermediate PAS (w_1=0.8 > WUI_WT=0.2255) lowers target PAU by +0.2188 yet SHORTENS the 3'UTR (Delta-WUI = -0.1711 < 0) because displaced cleavage flows to the dominant proximal PAS (w_0=0).",
+      "location": "immunoaso/models/aso_operator.py:607-617"
+    },
+    {
+      "invariant_id": "INV-06",
+      "witness_id": "INV-06-W1",
+      "description": "On locked ImmunoASOUnified (CD4_NAIVE state), evicting real repressive RBPs ILF3 (w_eff=-0.3143) and HNRNPC (w_eff=-0.2426) from rloc=0.90 to 0.10 satisfies Phi_M3 <= Phi_WT yet INCREASES target PAS logit s_0 and usage p_0 (biological de-repression)!",
+      "location": "immunoaso/models/aso_operator.py:1014-1017"
+    }
+  ],
+  "design_limitations_index": [
+    {
+      "invariant_id": "INV-03",
+      "witness_id": "INV-03-W1",
+      "description": "Pure gauge shift c_wt=0, c_bound=+4.0 flips raw target_logit_drop from +1.0 to -1.0 while p_obs, Delta-WUI, and competitive Delta-d_t remain bit-identical.",
+      "location": "immunoaso/models/aso_operator.py:515-687"
+    },
+    {
+      "invariant_id": "INV-09",
+      "witness_id": "INV-09-W1",
+      "description": "When dg_eff <= MU_HYB_KCAL - 40*RT = -40.6528 kcal/mol, _sigmoid_clamped saturates at x=+40.0, which rounds to exact 1.0 in IEEE float64 (exp(-40)=4.25e-18 < 2^-53), so strict theta_thermo < theta_seq_only and strict theta < 1.0 fail despite dg_open = +4.0 kcal/mol.",
+      "location": "immunoaso/models/aso_operator.py:203-206,257-335"
+    },
+    {
+      "invariant_id": "INV-13",
+      "witness_id": "INV-13-W5",
+      "description": "GTExLowRankHead (locked readout_space='pdui') does not clip rbp_z in standardize_rbp_expr; with clamp_pdui=False, extreme rbp_z=+50 outputs pdui=-0.3064 < 0 (clamped cleanly to 0.0 when clamp_pdui=True).",
+      "location": "immunoaso/models/causal_apa_v2.py:1362-1372,1424"
+    },
+    {
+      "invariant_id": "INV-18",
+      "witness_id": "INV-18-W1",
+      "description": "Clamping wui to [1e-5, 1-1e-5] in calibrate_wui_to_pdui flattens output and zeros gradient on [0, 1e-5] and [1-1e-5, 1], breaking strict monotonicity at boundaries.",
+      "location": "immunoaso/models/causal_apa_v2.py:678-679,795-806"
+    }
+  ],
+  "invariants": [
+    {
+      "id": "INV-01",
+      "category": "A_Simplex_Softmax_WUI",
+      "title": "Simplex Conservation & Convexity of Two-State Thermodynamic Mixture",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:515-617"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_UNSAT",
+        "SymPy_Symbolic",
+        "Live_Code_Fuzz"
+      ],
+      "z3_results": [
+        {
+          "check": "convex_mix_and_bilinear_distributivity_lemma",
+          "status": "unsat",
+          "solve_time_ms": 7.904
+        },
+        {
+          "check": "wui_convex_unit_interval_lemma",
+          "status": "unsat",
+          "solve_time_ms": 6.444
+        },
+        {
+          "check": "qf_lra_simplex_and_wui_K2_M4",
+          "K": 2,
+          "M": 4,
+          "status": "unsat",
+          "solve_time_ms": 2.554
+        },
+        {
+          "check": "qf_lra_simplex_and_wui_K3_M4",
+          "K": 3,
+          "M": 4,
+          "status": "unsat",
+          "solve_time_ms": 2.305
+        },
+        {
+          "check": "qf_lra_simplex_and_wui_K4_M4",
+          "K": 4,
+          "M": 4,
+          "status": "unsat",
+          "solve_time_ms": 2.466
+        },
+        {
+          "check": "qf_lra_simplex_and_wui_K8_M4",
+          "K": 8,
+          "M": 4,
+          "status": "unsat",
+          "solve_time_ms": 4.381
+        },
+        {
+          "check": "qf_lra_simplex_and_wui_K16_M4",
+          "K": 16,
+          "M": 4,
+          "status": "unsat",
+          "solve_time_ms": 5.74
+        },
+        {
+          "check": "coupled_nra_K2_full",
+          "K": 2,
+          "status": "unsat",
+          "solve_time_ms": 9.174
+        }
+      ],
+      "sympy_identities": {
+        "wui_convexity_residual": "0",
+        "exact_zero": true
+      },
+      "live_verification": {
+        "K_range": [
+          2,
+          16
+        ],
+        "max_simplex_sum_error": 2.220446049250313e-16,
+        "max_wui_convexity_error": 2.220446049250313e-16,
+        "all_wui_in_unit_interval": true
+      },
+      "counterexamples": [],
+      "wall_time_ms": 335.4
+    },
+    {
+      "id": "INV-02",
+      "category": "A_Simplex_Softmax_WUI",
+      "title": "Exact -inf Softmax Masking, All-False Row Guard & Non-Finite Logit Validation (5 Legacy -1e9 Bugs Patched)",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:29-56",
+        "immunoaso/models/causal_apa_v2.py:512-520",
+        "immunoaso/models/causal_apa_v2.py:740-775",
+        "immunoaso/models/causal_apa_v2.py:1215-1240",
+        "immunoaso/models/causal_apa_v2.py:1930-2200"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_UNSAT",
+        "Z3_SAT_Historical_Motivation",
+        "Live_Adversarial_Execution"
+      ],
+      "z3_results": [
+        {
+          "check": "legacy_minus1e9_valid_logit_below_sentinel",
+          "status": "sat",
+          "solve_time_ms": 0.971,
+          "witness": {
+            "s_valid": -1000000001.0,
+            "sentinel": -1000000000.0
+          }
+        },
+        {
+          "check": "legacy_minus1e9_all_false_mask_leak",
+          "status": "sat",
+          "solve_time_ms": 1.011
+        },
+        {
+          "check": "patched_neg_inf_mask_and_has_valid_guard",
+          "status": "unsat",
+          "solve_time_ms": 1.011
+        }
+      ],
+      "live_verification": {
+        "all_5_legacy_counterexamples_eliminated": true,
+        "checks": {
+          "W1_extreme_neg_2e9": {
+            "passed": true,
+            "probs": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "wui": 0.0
+          },
+          "W2_all_false_mask": {
+            "passed": true,
+            "probs": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "wui": 0.0
+          },
+          "W3_posinf_valid_logit_raises_ValueError": {
+            "passed": true,
+            "detail": "ValueError: Non-finite logit encountered on a valid PAS slot"
+          },
+          "W4_neg1e9_ulp_boundary": {
+            "passed": true,
+            "probs": [
+              1.0,
+              0.0,
+              0.0
+            ],
+            "wui": 0.0
+          },
+          "W5_gtex_all_features_neg2e9": {
+            "passed": true,
+            "bio_mean": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          }
+        }
+      },
+      "counterexamples": [],
+      "wall_time_ms": 16.47
+    },
+    {
+      "id": "INV-03",
+      "category": "A_Simplex_Softmax_WUI",
+      "title": "Shift Invariance of p_obs, Delta-WUI, and Competitive Log-Odds vs Non-Invariance of target_logit_drop",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:515-687"
+      ],
+      "verdict": "MIXED_PROVED_AND_COUNTEREXAMPLE",
+      "classification": "DESIGN_LIMITATION",
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Z3_SAT_Counterexample",
+        "Live_Code_Check"
+      ],
+      "z3_results": [
+        {
+          "check": "pairwise_logit_diff_shift_invariance",
+          "status": "unsat",
+          "solve_time_ms": 0.239
+        },
+        {
+          "check": "target_logit_drop_sign_flip_counterexample",
+          "status": "sat",
+          "solve_time_ms": 2.835,
+          "witness": {
+            "theta": 0.5,
+            "s_wt_t": 2.0,
+            "s_bound_t": 0.0,
+            "c_wt": 0.0,
+            "c_bound": 4.0
+          }
+        }
+      ],
+      "sympy_identities": {
+        "softmax_shift_residual": "0",
+        "competitive_logodds_shift_residual": "0",
+        "target_logit_drop_gauge_shift": "theta*(-c_bound + c_wt)"
+      },
+      "live_verification": {
+        "heterogeneous_per_draw_shift_max_diff_invariants": 4.440892098500626e-16,
+        "invariants_exact_within_1e14": true
+      },
+      "counterexamples": [
+        {
+          "witness_id": "INV-03-W1",
+          "classification": "DESIGN_LIMITATION",
+          "description": "Pure gauge shift c_wt=0, c_bound=+4.0 flips raw target_logit_drop from +1.0 to -1.0 while p_obs, Delta-WUI, and competitive Delta-d_t remain bit-identical.",
+          "original": {
+            "target_logit_drop": 1.0,
+            "target_competitive_logodds_drop": 1.063315466680479,
+            "delta_wui": 0.13423428830105644
+          },
+          "shifted": {
+            "target_logit_drop": -1.0,
+            "target_competitive_logodds_drop": 1.0633154666804796,
+            "delta_wui": 0.13423428830105644
+          }
+        }
+      ],
+      "wall_time_ms": 132.35
+    },
+    {
+      "id": "INV-04",
+      "category": "B_Monotonicity_Biophysics",
+      "title": "Strict Monotonicity of Cis Perturbation in ImmunoASOUnified",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:1850-1889",
+        "immunoaso/models/causal_apa_v2.py:644-680"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Live_Autograd_Jacobian"
+      ],
+      "z3_results": [
+        {
+          "check": "alpha_pt_1_minus_pt_strictly_positive",
+          "status": "unsat",
+          "solve_time_ms": 0.763
+        }
+      ],
+      "sympy_identities": {
+        "dp_t_df_t_minus_alpha_pt_1mpt": "0",
+        "dp_j_df_t_minus_neg_alpha_pt_pj": "0",
+        "out_of_band_cut_logit_derivative_term1": "(-alpha_band*(Z_in + Z_out_rest + exp(l_oob)) + alpha_cis*(Z_out_rest + exp(l_oob) + 1))*exp(l_oob)/((Z_in + Z_out_rest + exp(l_oob))*(Z_out_rest + exp(l_oob) + 1))"
+      },
+      "live_verification": {
+        "unified_d_term2_geo_d_fcis_is_None": true,
+        "unified_max_jacobian_vs_analytic_err": 1.2779460989431612e-08,
+        "unified_min_self_derivative": 0.020921140909194946,
+        "locked_alpha_cis": 0.73753821849823,
+        "locked_alpha_band": 0.1162504181265831,
+        "legacy_CausalAPAv2Endogenous_max_abs_d_term2_d_fcis": 0.032214127480983734,
+        "out_of_band_cut_logit_flip_threshold_p_in": 0.84238
+      },
+      "counterexamples": [],
+      "wall_time_ms": 327.05
+    },
+    {
+      "id": "INV-05",
+      "category": "B_Monotonicity_Biophysics",
+      "title": "Does Suppressing a Target PAS Always Lengthen WUI? (Exact Criterion & Intermediate-PAS Counterexample)",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:607-617"
+      ],
+      "verdict": "MIXED_PROVED_AND_COUNTEREXAMPLE",
+      "classification": "BIOLOGICALLY_TRUE_COUNTEREXAMPLE",
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Z3_SAT_Counterexample",
+        "Live_Code_Check"
+      ],
+      "z3_results": [
+        {
+          "check": "wt_lt_wui_implies_delta_wui_gt_0",
+          "status": "unsat",
+          "solve_time_ms": 0.878
+        },
+        {
+          "check": "intermediate_pas_shortening_counterexample",
+          "status": "sat",
+          "solve_time_ms": 4.545,
+          "witness": {
+            "p_wt": [
+              0.25,
+              0.5,
+              0.25
+            ],
+            "w": [
+              0.0,
+              0.75,
+              1.0
+            ]
+          }
+        }
+      ],
+      "sympy_identities": {
+        "dWUI_ds_t_minus_pt_wt_minus_WUI": "0",
+        "exact_finite_step_identity_residual": "0"
+      },
+      "live_verification": {
+        "exact_finite_formula_error": 2.7755575615628914e-17
+      },
+      "counterexamples": [
+        {
+          "witness_id": "INV-05-W1",
+          "classification": "BIOLOGICALLY_TRUE_COUNTEREXAMPLE",
+          "description": "Suppressing an intermediate PAS (w_1=0.8 > WUI_WT=0.2255) lowers target PAU by +0.2188 yet SHORTENS the 3'UTR (Delta-WUI = -0.1711 < 0) because displaced cleavage flows to the dominant proximal PAS (w_0=0).",
+          "input": {
+            "wui_weights": [
+              0.0,
+              0.8,
+              1.0
+            ],
+            "s_wt": [
+              2.0,
+              1.0,
+              -2.0
+            ],
+            "s_bound": [
+              2.0,
+              -1.0,
+              -2.0
+            ],
+            "target_pas_idx": 1,
+            "theta": 1.0
+          },
+          "observed_output": {
+            "wt_target_pau": 0.26538792877224193,
+            "aso_target_pau": 0.0466126225779739,
+            "target_pau_drop": 0.21877530619426805,
+            "wt_wui": 0.22552322997158297,
+            "aso_wui": 0.05443792360789951,
+            "delta_wui": -0.17108530636368346
+          }
+        }
+      ],
+      "wall_time_ms": 382.75
+    },
+    {
+      "id": "INV-06",
+      "category": "B_Monotonicity_Biophysics",
+      "title": "Monotonic RBP Eviction (Phi_M3 <= Phi_WT) vs Repressive RBP De-Repression Counterexample",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:1014-1017",
+        "immunoaso/models/causal_apa_v2.py:1875-1879,1912"
+      ],
+      "verdict": "MIXED_PROVED_AND_COUNTEREXAMPLE",
+      "classification": "BIOLOGICALLY_TRUE_COUNTEREXAMPLE",
+      "proof_methods": [
+        "Z3_UNSAT",
+        "Z3_SAT_Counterexample",
+        "Live_Locked_Checkpoint_Audit"
+      ],
+      "z3_results": [
+        {
+          "check": "phi_m3_le_phi_wt_and_nonneg",
+          "status": "unsat",
+          "solve_time_ms": 8.657
+        },
+        {
+          "check": "repressor_eviction_increases_logit",
+          "status": "sat",
+          "solve_time_ms": 1.489
+        }
+      ],
+      "live_verification": {
+        "phi_m3_le_phi_wt_verified": true,
+        "repressor_catalog_locked_checkpoint": {
+          "baseline_rbp_base_alpha": {
+            "n_negative_rbps": 61,
+            "n_total_rbps": 126,
+            "top_repressors": [
+              {
+                "rbp": "ILF3",
+                "idx": 59,
+                "w_eff": -0.338547
+              },
+              {
+                "rbp": "FAM120A",
+                "idx": 35,
+                "w_eff": -0.199374
+              },
+              {
+                "rbp": "HNRNPC",
+                "idx": 51,
+                "w_eff": -0.169912
+              },
+              {
+                "rbp": "NSUN2",
+                "idx": 74,
+                "w_eff": -0.162263
+              },
+              {
+                "rbp": "RBM5",
+                "idx": 91,
+                "w_eff": -0.157333
+              },
+              {
+                "rbp": "KHDRBS1",
+                "idx": 60,
+                "w_eff": -0.154905
+              },
+              {
+                "rbp": "XPO5",
+                "idx": 119,
+                "w_eff": -0.140929
+              },
+              {
+                "rbp": "FXR2",
+                "idx": 43,
+                "w_eff": -0.114994
+              }
+            ]
+          },
+          "kd_cells": {
+            "BE2C": {
+              "n_negative_rbps": 69,
+              "n_total_rbps": 126,
+              "top_repressors": [
+                {
+                  "rbp": "NSUN2",
+                  "idx": 74,
+                  "w_eff": -0.496865
+                },
+                {
+                  "rbp": "GARS",
+                  "idx": 45,
+                  "w_eff": -0.371678
+                },
+                {
+                  "rbp": "MORC2",
+                  "idx": 69,
+                  "w_eff": -0.346324
+                },
+                {
+                  "rbp": "ILF3",
+                  "idx": 59,
+                  "w_eff": -0.338547
+                },
+                {
+                  "rbp": "FAM120A",
+                  "idx": 35,
+                  "w_eff": -0.338327
+                },
+                {
+                  "rbp": "EXOSC10",
+                  "idx": 33,
+                  "w_eff": -0.328228
+                },
+                {
+                  "rbp": "METTL1",
+                  "idx": 68,
+                  "w_eff": -0.317287
+                },
+                {
+                  "rbp": "FASTKD2",
+                  "idx": 36,
+                  "w_eff": -0.302662
+                }
+              ]
+            },
+            "HepG2": {
+              "n_negative_rbps": 78,
+              "n_total_rbps": 126,
+              "top_repressors": [
+                {
+                  "rbp": "ILF3",
+                  "idx": 59,
+                  "w_eff": -0.338547
+                },
+                {
+                  "rbp": "NSUN2",
+                  "idx": 74,
+                  "w_eff": -0.291954
+                },
+                {
+                  "rbp": "MORC2",
+                  "idx": 69,
+                  "w_eff": -0.275076
+                },
+                {
+                  "rbp": "DDX1",
+                  "idx": 14,
+                  "w_eff": -0.258012
+                },
+                {
+                  "rbp": "ELAC2",
+                  "idx": 30,
+                  "w_eff": -0.244212
+                },
+                {
+                  "rbp": "EFTUD2",
+                  "idx": 25,
+                  "w_eff": -0.227225
+                },
+                {
+                  "rbp": "YWHAG",
+                  "idx": 122,
+                  "w_eff": -0.225654
+                },
+                {
+                  "rbp": "FKBP4",
+                  "idx": 37,
+                  "w_eff": -0.215487
+                }
+              ]
+            },
+            "K562": {
+              "n_negative_rbps": 76,
+              "n_total_rbps": 126,
+              "top_repressors": [
+                {
+                  "rbp": "ILF3",
+                  "idx": 59,
+                  "w_eff": -0.338547
+                },
+                {
+                  "rbp": "ADAT1",
+                  "idx": 1,
+                  "w_eff": -0.316738
+                },
+                {
+                  "rbp": "ELAVL1",
+                  "idx": 31,
+                  "w_eff": -0.269183
+                },
+                {
+                  "rbp": "EIF4E",
+                  "idx": 28,
+                  "w_eff": -0.264337
+                },
+                {
+                  "rbp": "GEMIN5",
+                  "idx": 46,
+                  "w_eff": -0.241321
+                },
+                {
+                  "rbp": "MORC2",
+                  "idx": 69,
+                  "w_eff": -0.239761
+                },
+                {
+                  "rbp": "UCHL5",
+                  "idx": 117,
+                  "w_eff": -0.22838
+                },
+                {
+                  "rbp": "FXR2",
+                  "idx": 43,
+                  "w_eff": -0.216849
+                }
+              ]
+            }
+          },
+          "immune_states": {
+            "CD4_NAIVE": {
+              "n_negative_rbps": 67,
+              "n_total_rbps": 126,
+              "top_repressors": [
+                {
+                  "rbp": "FAM120A",
+                  "idx": 35,
+                  "w_eff": -0.319892
+                },
+                {
+                  "rbp": "ILF3",
+                  "idx": 59,
+                  "w_eff": -0.31427
+                },
+                {
+                  "rbp": "RBFOX2",
+                  "idx": 88,
+                  "w_eff": -0.28699
+                },
+                {
+                  "rbp": "MATR3",
+                  "idx": 65,
+                  "w_eff": -0.264317
+                },
+                {
+                  "rbp": "HNRNPC",
+                  "idx": 51,
+                  "w_eff": -0.242648
+                },
+                {
+                  "rbp": "KHDRBS1",
+                  "idx": 60,
+                  "w_eff": -0.242553
+                },
+                {
+                  "rbp": "BCCIP",
+                  "idx": 7,
+                  "w_eff": -0.23237
+                },
+                {
+                  "rbp": "TAF15",
+                  "idx": 109,
+                  "w_eff": -0.232274
+                }
+              ]
+            },
+            "CD4_N_STIM": {
+              "n_negative_rbps": 59,
+              "n_total_rbps": 126,
+              "top_repressors": [
+                {
+                  "rbp": "ILF3",
+                  "idx": 59,
+                  "w_eff": -0.516756
+                },
+                {
+                  "rbp": "RBM5",
+                  "idx": 91,
+                  "w_eff": -0.293938
+                },
+                {
+                  "rbp": "XPO5",
+                  "idx": 119,
+                  "w_eff": -0.268327
+                },
+                {
+                  "rbp": "FXR2",
+                  "idx": 43,
+                  "w_eff": -0.263553
+                },
+                {
+                  "rbp": "NOLC1",
+                  "idx": 72,
+                  "w_eff": -0.250719
+                },
+                {
+                  "rbp": "RBFOX2",
+                  "idx": 88,
+                  "w_eff": -0.220692
+                },
+                {
+                  "rbp": "TAF15",
+                  "idx": 109,
+                  "w_eff": -0.210148
+                },
+                {
+                  "rbp": "GARS",
+                  "idx": 45,
+                  "w_eff": -0.205527
+                }
+              ]
+            },
+            "B_NAIVE": {
+              "n_negative_rbps": 58,
+              "n_total_rbps": 126,
+              "top_repressors": [
+                {
+                  "rbp": "ILF3",
+                  "idx": 59,
+                  "w_eff": -0.43116
+                },
+                {
+                  "rbp": "RBFOX2",
+                  "idx": 88,
+                  "w_eff": -0.281505
+                },
+                {
+                  "rbp": "XPO5",
+                  "idx": 119,
+                  "w_eff": -0.243826
+                },
+                {
+                  "rbp": "RBM5",
+                  "idx": 91,
+                  "w_eff": -0.226592
+                },
+                {
+                  "rbp": "FXR2",
+                  "idx": 43,
+                  "w_eff": -0.224644
+                },
+                {
+                  "rbp": "EIF4E",
+                  "idx": 28,
+                  "w_eff": -0.218882
+                },
+                {
+                  "rbp": "EXOSC5",
+                  "idx": 34,
+                  "w_eff": -0.208465
+                },
+                {
+                  "rbp": "DROSHA",
+                  "idx": 24,
+                  "w_eff": -0.205065
+                }
+              ]
+            }
+          }
+        }
+      },
+      "counterexamples": [
+        {
+          "witness_id": "INV-06-W1",
+          "classification": "BIOLOGICALLY_TRUE_COUNTEREXAMPLE",
+          "description": "On locked ImmunoASOUnified (CD4_NAIVE state), evicting real repressive RBPs ILF3 (w_eff=-0.3143) and HNRNPC (w_eff=-0.2426) from rloc=0.90 to 0.10 satisfies Phi_M3 <= Phi_WT yet INCREASES target PAS logit s_0 and usage p_0 (biological de-repression)!",
+          "evicted_rbps": [
+            "ILF3",
+            "HNRNPC"
+          ],
+          "delta_s0": 0.26878,
+          "delta_p0": 0.055223,
+          "wt_p0": 0.262462,
+          "m3_p0": 0.317685
+        }
+      ],
+      "wall_time_ms": 25.91
+    },
+    {
+      "id": "INV-07",
+      "category": "B_Monotonicity_Biophysics",
+      "title": "Strict Monotonicity & Bounded Slope (-1, 0) of score_cis_band_calibrated w.r.t. d0",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:391-429",
+        "immunoaso/models/causal_apa_v2.py:1758-1775"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Live_Autograd_Verification"
+      ],
+      "z3_results": [
+        {
+          "check": "slope_in_open_minus1_0_and_strict_decrease",
+          "status": "unsat",
+          "solve_time_ms": 0.906
+        }
+      ],
+      "sympy_identities": {
+        "d_score_d_d0": "-exp(d0)/(S_out + exp(d0))",
+        "exact_formula_residual": "0"
+      },
+      "live_verification": {
+        "strictly_decreasing_over_d0_grid": true,
+        "max_autograd_vs_analytic_error": 8.881784197001252e-16,
+        "observed_slope_range": [
+          -0.99980556,
+          -9.473e-05
+        ],
+        "clip_val_saturation_note": {
+          "d0_50_clipped": -16.118095,
+          "d0_60_clipped": -16.118095,
+          "flattens_when_clipped": true
+        }
+      },
+      "counterexamples": [],
+      "wall_time_ms": 273.78
+    },
+    {
+      "id": "INV-08",
+      "category": "B_Monotonicity_Biophysics",
+      "title": "Exact Jensen Gap Bound: Pre-Nonlinear Logit Blending vs Two-State Thermodynamic Mixture",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:515-610",
+        "immunoaso/models/aso_operator.py:1353-1525"
+      ],
+      "verdict": "PROVED",
+      "classification": "DESIGN_LIMITATION",
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Z3_SAT_Tightness",
+        "Live_Code_Comparison"
+      ],
+      "z3_results": [
+        {
+          "check": "strict_upper_bound_lt_max_theta_1mtheta",
+          "status": "unsat",
+          "solve_time_ms": 4.811
+        },
+        {
+          "check": "tightness_theta_0p7_gt_0p699",
+          "status": "sat",
+          "solve_time_ms": 1.27
+        }
+      ],
+      "sympy_identities": {
+        "theta_half_factored_gap": "(u - v)**2*(u*v - 1)/(2*(u**2 + 1)*(v**2 + 1)*(u*v + 1))",
+        "theta_half_factorization_residual": "0",
+        "theta_half_zero_locus": "a == b OR a == -b (uv == 1)",
+        "limit_theta_0p7_branch_1_minus_theta": "3/10",
+        "limit_theta_0p7_branch_theta": "7/10",
+        "exact_fixed_theta_supremum": "max(theta, 1 - theta)",
+        "exact_global_supremum": "1"
+      },
+      "live_verification": {
+        "theta_0p7_witness": {
+          "a": 50.0,
+          "b": -10.0,
+          "theta": 0.7,
+          "legacy_premean_prob": 0.999665,
+          "sync_prob_exact_mix": 0.300032,
+          "abs_jensen_error": 0.699633,
+          "theoretical_supremum": 0.7
+        },
+        "global_supremum_witness": {
+          "a": 20000.0,
+          "b": -10.0,
+          "theta": 0.999,
+          "abs_jensen_error": 0.99891,
+          "theoretical_supremum": 1.0
+        }
+      },
+      "counterexamples": [],
+      "wall_time_ms": 818.96
+    },
+    {
+      "id": "INV-09",
+      "category": "C_Biophysical_Thermodynamics",
+      "title": "Duplex Occupancy Monotonicity (theta_thermo <= theta_seq_only) & Symmetric Bounds / Saturation Audit",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:203-206,257-335"
+      ],
+      "verdict": "MIXED_PROVED_AND_COUNTEREXAMPLE",
+      "classification": "DESIGN_LIMITATION",
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Z3_SAT_Boundary",
+        "Live_ViennaRNA_Check"
+      ],
+      "z3_results": [
+        {
+          "check": "theta_thermo_le_theta_seq_only_always",
+          "status": "unsat",
+          "solve_time_ms": 1.419
+        },
+        {
+          "check": "clamped_saturation_equality_witness",
+          "status": "sat",
+          "solve_time_ms": 1.147
+        }
+      ],
+      "sympy_identities": {
+        "dtheta_ddg_open": "-1/(4*RT*cosh((dg_open + dg_seq - mu)/(2*RT))**2)",
+        "exact_residual_vs_neg_theta_1mtheta_over_RT": "0"
+      },
+      "live_verification": {
+        "sigmoid_clamped_40_equals_1p0_f64": true,
+        "sigmoid_clamped_neg40": 4.248354255291589e-18,
+        "threshold_kcal_saturation": -40.6528,
+        "symmetric_oob_value_error_both_strands": true,
+        "plus_oob_error": "ValueError: ASO span (185, 205) exceeds chromosome chr1 length 200",
+        "minus_oob_error": "ValueError: ASO span (185, 205) exceeds chromosome chr1 length 200"
+      },
+      "counterexamples": [
+        {
+          "witness_id": "INV-09-W1",
+          "classification": "DESIGN_LIMITATION",
+          "description": "When dg_eff <= MU_HYB_KCAL - 40*RT = -40.6528 kcal/mol, _sigmoid_clamped saturates at x=+40.0, which rounds to exact 1.0 in IEEE float64 (exp(-40)=4.25e-18 < 2^-53), so strict theta_thermo < theta_seq_only and strict theta < 1.0 fail despite dg_open = +4.0 kcal/mol.",
+          "input": {
+            "dg_seq_only": -45.0,
+            "dg_open": 4.0,
+            "dg_eff": -41.0
+          },
+          "observed_output": {
+            "theta_seq_only": 1.0,
+            "theta_thermo": 1.0,
+            "equal_to_1_in_f64": true
+          }
+        }
+      ],
+      "wall_time_ms": 184.91
+    },
+    {
+      "id": "INV-10",
+      "category": "C_Biophysical_Thermodynamics",
+      "title": "Opening Energy Non-Negativity, Constraint-Subset Monotonicity & Adversarial ViennaRNA Audit",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:129-185,313-325"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_UNSAT",
+        "Live_ViennaRNA_Adversarial_Suite"
+      ],
+      "z3_results": [
+        {
+          "check": "nonnegativity_and_subset_monotonicity",
+          "status": "unsat",
+          "solve_time_ms": 1.322
+        }
+      ],
+      "live_verification": {
+        "n_adversarial_cases_passed_nonneg": 10,
+        "n_adversarial_cases_total": 10,
+        "adversarial_cases": [
+          {
+            "case": "all_A_60",
+            "len": 60,
+            "pf_wt": -0.0,
+            "pf_con": -0.0,
+            "raw_pf_diff": 0.0,
+            "dg_open_pf": 0.0,
+            "raw_mfe_diff": 0.0
+          },
+          {
+            "case": "all_U_60",
+            "len": 60,
+            "pf_wt": -0.0,
+            "pf_con": -0.0,
+            "raw_pf_diff": 0.0,
+            "dg_open_pf": 0.0,
+            "raw_mfe_diff": 0.0
+          },
+          {
+            "case": "GC_hairpin_60",
+            "len": 60,
+            "pf_wt": -42.033539,
+            "pf_con": -6.495612,
+            "raw_pf_diff": 35.537927,
+            "dg_open_pf": 35.537927,
+            "raw_mfe_diff": 36.1
+          },
+          {
+            "case": "short_19",
+            "len": 19,
+            "pf_wt": -12.104815,
+            "pf_con": -1.969624,
+            "raw_pf_diff": 10.135192,
+            "dg_open_pf": 10.135192,
+            "raw_mfe_diff": 10.2
+          },
+          {
+            "case": "short_10",
+            "len": 10,
+            "pf_wt": -0.7166,
+            "pf_con": -0.000489,
+            "raw_pf_diff": 0.716112,
+            "dg_open_pf": 0.716112,
+            "raw_mfe_diff": 0.3
+          },
+          {
+            "case": "short_5",
+            "len": 5,
+            "pf_wt": -0.0,
+            "pf_con": -0.0,
+            "raw_pf_diff": 0.0,
+            "dg_open_pf": 0.0,
+            "raw_mfe_diff": 0.0
+          },
+          {
+            "case": "len_1",
+            "len": 1,
+            "pf_wt": -0.0,
+            "pf_con": -0.0,
+            "raw_pf_diff": 0.0,
+            "dg_open_pf": 0.0,
+            "raw_mfe_diff": 0.0
+          },
+          {
+            "case": "all_N_40",
+            "len": 40,
+            "pf_wt": -0.0,
+            "pf_con": -0.0,
+            "raw_pf_diff": 0.0,
+            "dg_open_pf": 0.0,
+            "raw_mfe_diff": 0.0
+          },
+          {
+            "case": "hc_full_20",
+            "len": 20,
+            "pf_wt": -12.104815,
+            "pf_con": -0.0,
+            "raw_pf_diff": 12.104815,
+            "dg_open_pf": 12.104815,
+            "raw_mfe_diff": 12.1
+          },
+          {
+            "case": "gapped_2arm_50",
+            "len": 50,
+            "pf_wt": -45.622211,
+            "pf_con": -22.290808,
+            "raw_pf_diff": 23.331404,
+            "dg_open_pf": 23.331404,
+            "raw_mfe_diff": 23.4
+          }
+        ],
+        "random_60_min_raw_pf_diff": 0.04341851139906794,
+        "random_60_min_superset_minus_subset_pf_diff": 0.001293171546421945,
+        "empty_rna_raises_clean_ValueError": true,
+        "empty_rna_error": "ValueError: rna_seq must be non-empty",
+        "all_nonneg_and_monotone": true
+      },
+      "counterexamples": [],
+      "wall_time_ms": 953.5
+    },
+    {
+      "id": "INV-11",
+      "category": "D_Coordinates_Strand_Sidecar",
+      "title": "Reverse-Complement Involution, Span-Union Algebra & Strand-Symmetric Tiling Bijection",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:80-81,111-126,208-221",
+        "eval/refresh_autoimmune_aso_phase4_pharma.py:225-237"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_UNSAT",
+        "Live_Property_Fuzz"
+      ],
+      "z3_results": [
+        {
+          "check": "rc_involution_L16_ACGTN",
+          "status": "unsat",
+          "solve_time_ms": 26.745
+        },
+        {
+          "check": "span_union_pointset_equiv_and_commutativity",
+          "status": "unsat",
+          "solve_time_ms": 3.219
+        },
+        {
+          "check": "tile_and_map_1024_bijection_both_strands",
+          "status": "unsat",
+          "solve_time_ms": 0.225
+        }
+      ],
+      "live_verification": {
+        "rc_involution_200_random_passed": true,
+        "merge_sorted_spans_300_random_passed": true,
+        "tile_to_1024_bijection_both_strands_passed": true
+      },
+      "counterexamples": [],
+      "wall_time_ms": 69.95
+    },
+    {
+      "id": "INV-12",
+      "category": "D_Coordinates_Strand_Sidecar",
+      "title": "Sidecar 4-Tier Partition Completeness, Disjointness & Strict Pair Ordering (11,305 Loci)",
+      "code_locations": [
+        "data_prep/build_phase2_matched2pas_gtex.py:196-332,1024-1094",
+        "data/causal_v2/phase2_pack/phase2_gtex_matched2pas.npz"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_UNSAT",
+        "Live_Exhaustive_Dataset_Audit"
+      ],
+      "z3_results": [
+        {
+          "check": "decision_tree_partition_and_pair_ordering",
+          "status": "unsat",
+          "solve_time_ms": 3.585
+        }
+      ],
+      "live_verification": {
+        "n_loci_total": 11305,
+        "tier_counts": {
+          "-1": 2228,
+          "0": 2879,
+          "1": 2029,
+          "2": 3629,
+          "3": 540
+        },
+        "exact_partition_m1_0_1_2_3": true,
+        "tier_m1_iff_no_gtex": true,
+        "has_valid_pair_iff_tier_0_1": true,
+        "n_valid_pairs": 4908,
+        "gtex_train_mask_iff_tier_0_1_2": true,
+        "n_gtex_train_mask": 8537,
+        "strict_pair_index_order_100pct": true,
+        "invalid_pair_sentinel_m1_100pct": true,
+        "h5_strict_5to3_coord_monotonicity_violations": 0
+      },
+      "counterexamples": [],
+      "wall_time_ms": 73.12
+    },
+    {
+      "id": "INV-13",
+      "category": "D_Coordinates_Strand_Sidecar",
+      "title": "Edge-Case Validation Audit (K=1, Duplicate/Unsorted Coords, anchor70, GTExLowRankHead, Non-Contiguous Mask)",
+      "code_locations": [
+        "immunoaso/accel.py:624-644",
+        "immunoaso/csrc/immunoaso_core.cpp:498-524",
+        "immunoaso/models/aso_operator.py:1350-1369",
+        "immunoaso/models/causal_apa_v2.py:1215-1240,1405-1445"
+      ],
+      "verdict": "MIXED_PROVED_AND_COUNTEREXAMPLE",
+      "classification": "DESIGN_LIMITATION",
+      "proof_methods": [
+        "Z3_UNSAT",
+        "Z3_SAT_Counterexample",
+        "Live_Adversarial_Execution",
+        "Cpp_Python_Parity"
+      ],
+      "z3_results": [
+        {
+          "check": "anchor70_in_467_501_always_inbounds_205nt",
+          "status": "unsat",
+          "solve_time_ms": 1.976
+        },
+        {
+          "check": "unsorted_coords_break_wui_unit_bound",
+          "status": "sat",
+          "solve_time_ms": 1.688
+        }
+      ],
+      "proved_subchecks": {
+        "K_equals_1_safe_and_cpp_py_parity": {
+          "passed": true,
+          "cpp_py_max_diff": 0.0,
+          "geo_k1": [
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "anchor70_always_in_467_501_and_cpp_py_parity": {
+          "passed": true,
+          "bio_cpp_py_diff": 0.0,
+          "anchors_observed": [
+            492,
+            467,
+            501
+          ]
+        },
+        "zero_span_dup_coords_rejected": true,
+        "non_monotonic_coords_rejected": true,
+        "gtex_lowrank_nan_base_pdui_sanitized": true,
+        "build_gtex_all_noncontiguous_span_exact_700": {
+          "passed": true,
+          "computed_span_bp": 700.0
+        },
+        "gtex_lowrank_clamped_finite_inputs_in_0_1": true
+      },
+      "counterexamples": [
+        {
+          "witness_id": "INV-13-W5",
+          "classification": "DESIGN_LIMITATION",
+          "description": "GTExLowRankHead (locked readout_space='pdui') does not clip rbp_z in standardize_rbp_expr; with clamp_pdui=False, extreme rbp_z=+50 outputs pdui=-0.3064 < 0 (clamped cleanly to 0.0 when clamp_pdui=True).",
+          "input": {
+            "rbp_z": "all +50.0",
+            "clamp_pdui_false": true
+          },
+          "observed_output": {
+            "pdui_clamp_true": [
+              [
+                0.0033449851907789707
+              ],
+              [
+                0.0
+              ]
+            ],
+            "pdui_clamp_false": [
+              [
+                0.0033449851907789707
+              ],
+              [
+                -0.30644577741622925
+              ]
+            ]
+          },
+          "location": "immunoaso/models/causal_apa_v2.py:1362-1372,1424"
+        }
+      ],
+      "wall_time_ms": 13.08
+    },
+    {
+      "id": "INV-14",
+      "category": "E_NonInterference_Causal_Isolation",
+      "title": "Strict Non-Interference of Pearl do(RBP=0) predict_eclip_kd vs GTEx Observational Heads",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:1980-1984,2017-2109"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_DAG_NonInterference_UNSAT",
+        "Live_Autograd_Jacobian"
+      ],
+      "z3_results": [
+        {
+          "check": "zero_flow_from_observational_gtex_heads_to_kd",
+          "status": "unsat",
+          "solve_time_ms": 0.74
+        }
+      ],
+      "live_verification": {
+        "use_res_False": {
+          "n_forbidden_params_verified_zero": 34,
+          "all_forbidden_grads_None": true,
+          "forbidden_params_sample": {
+            "gamma_rbp": "None",
+            "obs_global_len_w": "None",
+            "cal_gtex_kappa": "None",
+            "cal_gtex_beta": "None",
+            "cal_im_kappa": "None",
+            "cal_im_beta": "None",
+            "kd_res_loc": "None",
+            "kd_res_wid": "None",
+            "kd_res_pos": "None",
+            "kd_res_gl": "None"
+          },
+          "control_causal_param_max_abs_grads": {
+            "rbp_base_alpha": 0.8593178987503052,
+            "delta_kd_cell.weight": 0.7989868521690369,
+            "kd_gamma_scale_raw": 0.19485951960086823,
+            "w_rbp_loc_raw": 0.3138156831264496
+          }
+        },
+        "use_res_True": {
+          "n_forbidden_params_verified_zero": 30,
+          "all_forbidden_grads_None": true,
+          "forbidden_params_sample": {
+            "gamma_rbp": "None",
+            "obs_global_len_w": "None",
+            "cal_gtex_kappa": "None",
+            "cal_gtex_beta": "None",
+            "cal_im_kappa": "None",
+            "cal_im_beta": "None",
+            "delta_gtex.weight": "None",
+            "delta_ps.weight": "None",
+            "delta_im.weight": "None",
+            "global_len_gtex.weight": "None"
+          },
+          "control_causal_param_max_abs_grads": {
+            "rbp_base_alpha": 1.811381459236145,
+            "delta_kd_cell.weight": 1.7504093647003174,
+            "kd_gamma_scale_raw": 0.5585381388664246,
+            "w_rbp_loc_raw": 0.9897505044937134
+          }
+        }
+      },
+      "counterexamples": [],
+      "wall_time_ms": 44.72
+    },
+    {
+      "id": "INV-15",
+      "category": "E_NonInterference_Causal_Isolation",
+      "title": "Strict Non-Interference of GTExLowRankHead vs Tissue-ID Deltas & Held-Out Tissues",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:1263-1531,2219-2276",
+        "data_prep/build_phase2_matched2pas_gtex.py:495-547"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_DAG_NonInterference_UNSAT",
+        "Live_Autograd_and_Perturbation"
+      ],
+      "z3_results": [
+        {
+          "check": "zero_flow_from_tissue_deltas_or_kd_to_gtex_lowrank",
+          "status": "unsat",
+          "solve_time_ms": 0.883
+        }
+      ],
+      "sympy_identities": {
+        "d_pdui_t_dz_tprime_ne_t": "0"
+      },
+      "live_verification": {
+        "non_lowrank_params_with_nonzero_grad": [],
+        "lowrank_params_with_nonzero_grad_count": 18,
+        "heldout6_row_perturbation_seen44_max_abs_diff": 0.0,
+        "delta_gtex_im_kdres_perturbation_max_abs_diff": 0.0,
+        "seen44_standardization_perturbation_invariance": true,
+        "recomputed_rbp_z_vs_sidecar_max_diff": 0.0
+      },
+      "counterexamples": [],
+      "wall_time_ms": 66.69
+    },
+    {
+      "id": "INV-16",
+      "category": "E_NonInterference_Causal_Isolation",
+      "title": "Strict Non-Interference of M3_monotonic_evict_phi_only vs term2_geo",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:1856-1879",
+        "immunoaso/models/aso_operator.py:918-931,1094-1110"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Live_Autograd_Jacobian"
+      ],
+      "z3_results": [
+        {
+          "check": "geo_branch_invariant_to_rloc_evict_when_overridden",
+          "status": "unsat",
+          "solve_time_ms": 0.831
+        }
+      ],
+      "sympy_identities": {
+        "m3_minus_m2_additive_residual": "0"
+      },
+      "live_verification": {
+        "locked_model_geo_uses_rbp": true,
+        "grad_term2_geo_wrt_rloc_evict_is_None": true,
+        "grad_term2_geo_wrt_rwid_evict_is_None": true,
+        "max_abs_diff_term2_geo_M3_vs_M2": 0.0,
+        "max_abs_err_exact_additive_logit_diff": 1.9073486328125e-06,
+        "control_grad_term2_geo_wrt_rloc_wt_max": 0.24054887890815735,
+        "control_grad_term3_base_wrt_rloc_evict_max": 0.3751712739467621
+      },
+      "counterexamples": [],
+      "wall_time_ms": 29.24
+    },
+    {
+      "id": "INV-17",
+      "category": "E_NonInterference_Causal_Isolation",
+      "title": "Rank-1 Additive KD Operator Linear Response & Sign-Identifiability Ceiling (P0-D Structural Limit)",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:2052-2076",
+        "results/p0_diagnostics/p0d_rbp_family_holdout.json"
+      ],
+      "verdict": "PROVED",
+      "classification": "DESIGN_LIMITATION",
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Live_Taylor_Verification",
+        "Empirical_P0D_CrossCheck"
+      ],
+      "z3_results": [
+        {
+          "check": "no_scalar_alpha_flips_same_cov_sign_pair",
+          "status": "unsat",
+          "solve_time_ms": 5.424
+        },
+        {
+          "check": "bayes_accuracy_ceiling_max_q_1mq",
+          "status": "unsat",
+          "solve_time_ms": 3.864
+        }
+      ],
+      "sympy_identities": {
+        "linear_response_dWUI_deps_minus_neg_kg_weff_Cov": "0",
+        "k2_exact_cov_minus_p0_p1_dphi": "0"
+      },
+      "live_verification": {
+        "taylor_o2_verification": {
+          "k_gamma_1.0": {
+            "max_abs_error": 1.144554557060834e-05,
+            "error_over_k_sq": 1.145e-05,
+            "max_relative_error": 0.185024
+          },
+          "k_gamma_0.5": {
+            "max_abs_error": 5.462002464411836e-06,
+            "error_over_k_sq": 2.185e-05,
+            "max_relative_error": 0.085825
+          },
+          "k_gamma_0.1": {
+            "max_abs_error": 3.3539785304495875e-07,
+            "error_over_k_sq": 3.354e-05,
+            "max_relative_error": 0.015735
+          }
+        },
+        "p0d_empirical_ceiling": {
+          "n_events_chr18_19": 1593,
+          "n_rbps_both_classes": 80,
+          "n_rbps_total": 90,
+          "oracle_scalar_sign_pooled_acc": 0.5279,
+          "oracle_scalar_sign_bal_acc": 0.5255
+        },
+        "phase3_kd_direction_heterogeneity": {
+          "labrat_chr1_19_affected_events": 31465,
+          "rbps_with_both_shortening_and_lengthening_genes": 105,
+          "rbps_total_in_subset": 105
+        }
+      },
+      "counterexamples": [],
+      "wall_time_ms": 803.42
+    },
+    {
+      "id": "INV-18",
+      "category": "E_NonInterference_Causal_Isolation",
+      "title": "term2_geo Zero-Sum Centering & PDUI Calibration Monotonicity + Boundary Clamping Audit",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:678-679,795-806",
+        "immunoaso/models/causal_apa_v2.py:1871-1872,1985-1996"
+      ],
+      "verdict": "MIXED_PROVED_AND_COUNTEREXAMPLE",
+      "classification": "DESIGN_LIMITATION",
+      "proof_methods": [
+        "SymPy_Symbolic",
+        "Z3_UNSAT",
+        "Z3_SAT_Boundary",
+        "Live_Autograd_Check"
+      ],
+      "z3_results": [
+        {
+          "check": "term2_geo_zero_sum_and_invalid_zero",
+          "status": "unsat",
+          "solve_time_ms": 5.575
+        },
+        {
+          "check": "calibrate_wui_strict_monotonicity_interior",
+          "status": "unsat",
+          "solve_time_ms": 3.944
+        },
+        {
+          "check": "boundary_clamping_flat_region_witness",
+          "status": "sat",
+          "solve_time_ms": 1.283
+        }
+      ],
+      "sympy_identities": {
+        "term2_geo_sum_residual": "0",
+        "dpdui_dw_residual": "0"
+      },
+      "live_verification": {
+        "term2_geo_max_abs_sum_err": 2.384185791015625e-07,
+        "term2_geo_max_invalid_entry": 0.0,
+        "interior_strictly_increasing_gtex": true,
+        "interior_strictly_increasing_immune": true
+      },
+      "counterexamples": [
+        {
+          "witness_id": "INV-18-W1",
+          "classification": "DESIGN_LIMITATION",
+          "description": "Clamping wui to [1e-5, 1-1e-5] in calibrate_wui_to_pdui flattens output and zeros gradient on [0, 1e-5] and [1-1e-5, 1], breaking strict monotonicity at boundaries.",
+          "wui_inputs": [
+            0.0,
+            5e-06,
+            1e-05,
+            0.99999,
+            1.0
+          ],
+          "pdui_outputs_gtex": [
+            0.00021094156545586884,
+            0.00021094156545586884,
+            0.00021094156545586884,
+            0.9998345375061035,
+            0.9998345375061035
+          ],
+          "autograd_derivatives": [
+            0.0,
+            0.0,
+            15.727948188781738,
+            12.320826530456543,
+            0.0
+          ]
+        }
+      ],
+      "wall_time_ms": 278.13
+    },
+    {
+      "id": "INV-19",
+      "category": "F_Precision_and_PRNG_Algebra",
+      "title": "Exact int64 Coordinate Subtraction vs Float32 Catastrophic Cancellation at 249-Mb Human Coordinates",
+      "code_locations": [
+        "immunoaso/models/causal_apa_v2.py:623,1206,1254,1822",
+        "immunoaso/csrc/immunoaso_core.cpp:500"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_BitVec64_UNSAT",
+        "Z3_IEEE754_FP32_SAT",
+        "Live_Code_Check"
+      ],
+      "z3_results": [
+        {
+          "check": "int64_subtraction_exact_0bp_err_human_genome",
+          "status": "unsat",
+          "solve_time_ms": 32.933
+        },
+        {
+          "check": "fp32_chr1_6bp_cancellation_to_0bp",
+          "status": "sat",
+          "solve_time_ms": 0.182
+        }
+      ],
+      "live_verification": {
+        "chr1_coords": [
+          248956416,
+          248956422
+        ],
+        "true_distance_bp": 6,
+        "naive_fp32_distance_bp": 0.0,
+        "build_pair_features_log1p_dist_over_10": 0.19459101557731628,
+        "expected_log1p_6_over_10": 0.19459101490553132,
+        "pair_features_abs_err": 6.717849609927384e-10,
+        "cpp_double_precision_note_above_2pow53": {
+          "coords": [
+            9007199254740992,
+            9007199254740993
+          ],
+          "cpp_rel_pos_loses_1bp_above_2pow53": [
+            0.0,
+            1.0
+          ],
+          "python_int_exact_rel_pos": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "counterexamples": [],
+      "wall_time_ms": 39.97
+    },
+    {
+      "id": "INV-20",
+      "category": "F_Precision_and_PRNG_Algebra",
+      "title": "SplitMix64 64-Bit Bijectivity, Sync-MC Prefix-Nesting & Exact Strand Complementarity",
+      "code_locations": [
+        "immunoaso/models/aso_operator.py:375-448"
+      ],
+      "verdict": "PROVED",
+      "classification": null,
+      "proof_methods": [
+        "Z3_BitVec64_UNSAT_Compositional",
+        "Live_Property_Check"
+      ],
+      "z3_results": [
+        {
+          "step": "add_gamma_mod_2p64",
+          "status": "unsat",
+          "solve_time_ms": 0.156
+        },
+        {
+          "step": "xorshift_r30",
+          "status": "unsat",
+          "solve_time_ms": 0.301
+        },
+        {
+          "step": "mul_M1_mod_2p64",
+          "status": "unsat",
+          "solve_time_ms": 0.141
+        },
+        {
+          "step": "xorshift_r27",
+          "status": "unsat",
+          "solve_time_ms": 0.155
+        },
+        {
+          "step": "mul_M2_mod_2p64",
+          "status": "unsat",
+          "solve_time_ms": 0.108
+        },
+        {
+          "step": "xorshift_r31",
+          "status": "unsat",
+          "solve_time_ms": 0.24
+        }
+      ],
+      "live_verification": {
+        "prefix_nested_MC16_in_MC64": true,
+        "coordinate_permutation_equivariant": true,
+        "strand_index_mirror_1024_minus_i": true,
+        "watson_crick_complement_3_minus_b": true
+      },
+      "counterexamples": [],
+      "wall_time_ms": 11.82
+    }
+  ]
+}

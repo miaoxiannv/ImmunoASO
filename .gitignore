@@ -9,6 +9,7 @@ build/
 .mypy_cache/
 *.so
 *.dll
+*.dll.prev
 *.dylib
 *.pyd
 
@@ -18,7 +19,7 @@ build/
 venv/
 logs/
 slurm/
-*.bak_pre_wave*
+*.bak_pre_*
 .vscode/
 .idea/
 .DS_Store

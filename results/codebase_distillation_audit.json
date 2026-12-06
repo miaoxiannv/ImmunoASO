@@ -1,0 +1,728 @@
+{
+  "schema_version": "1.0",
+  "generated_utc": "2026-12-06T15:10:14Z",
+  "scope": "First-party codebase (.py, .cpp, .hpp, .h, .c, .cu, .ps1, .sh), excluding third-party tools/ and data/public_benchmarks/",
+  "summary": {
+    "before_file_count": 129,
+    "after_file_count": 54,
+    "deleted_file_count": 78,
+    "file_reduction_pct": 58.14,
+    "before_loc": 74141,
+    "after_loc": 44088,
+    "deleted_whole_files_loc": 36245,
+    "deleted_whole_files_loc_pct": 48.89,
+    "distilled_module_trimmed_loc": 1158,
+    "total_removed_loc": 37403,
+    "total_removed_loc_pct": 50.45,
+    "target_min_removed_loc": 37100,
+    "target_min_removed_pct": 50.0,
+    "meets_50pct_target": true,
+    "head_baseline_file_count": 119,
+    "head_baseline_loc": 58245,
+    "net_file_reduction_pct_vs_head": 54.62,
+    "net_loc_reduction_pct_vs_head": 24.31,
+    "net_loc_reduction_pct_vs_pre_distillation": 40.53,
+    "restored_required_producers": [
+      "train/causal_v2/train_phase1_v2_and_sota.py"
+    ]
+  },
+  "removed_empty_directories": [
+    "train/archive_v1",
+    "pipeline/archive_v1",
+    "pipeline",
+    "models"
+  ],
+  "deleted_by_group": {
+    "data (legacy colab/v5 helper scripts)": {
+      "file_count": 9,
+      "loc": 651
+    },
+    "eval (superseded v1-v10 benchmarks)": {
+      "file_count": 19,
+      "loc": 10063
+    },
+    "models (legacy top-level stubs)": {
+      "file_count": 3,
+      "loc": 300
+    },
+    "pipeline (legacy top-level v1-v8)": {
+      "file_count": 6,
+      "loc": 3481
+    },
+    "scripts (abandoned SVG/plot experiments)": {
+      "file_count": 6,
+      "loc": 2647
+    },
+    "train/archive_v1": {
+      "file_count": 8,
+      "loc": 2237
+    },
+    "train/causal_v2 (superseded intermediate/openi)": {
+      "file_count": 9,
+      "loc": 5710
+    },
+    "train/v2_production (legacy v2-v9)": {
+      "file_count": 19,
+      "loc": 12134
+    }
+  },
+  "distilled_shared_helper": {
+    "path": "eval/upgrade_aso_pharma_grade_v10_1.py",
+    "before_loc": 1707,
+    "after_loc": 549,
+    "removed_loc": 1158,
+    "reason": "Retained exact 14 shared pharma helper symbols + 4 transitive helpers imported by eval/refresh_autoimmune_aso_phase4_pharma.py; removed dead legacy v10.1 GPU/local CLI driver."
+  },
+  "docs_updated": [
+    {
+      "path": "MODEL_REGISTRY.md",
+      "action": "Annotated references to deleted legacy scripts with \"(archived in git history)\" while keeping all active script references intact."
+    }
+  ],
+  "verification": {
+    "ast_incoming_imports_to_deleted_files": 0,
+    "py_compile_checked_files": 49,
+    "py_compile_errors": 0,
+    "immunoaso_modules_imported_ok": 18,
+    "immunoaso_import_errors": 0,
+    "pharma_shared_helpers_and_phase4_refresh_import_ok": true,
+    "readme_relative_links_checked": 33,
+    "readme_broken_links": 0,
+    "cli_info": {
+      "command": "python -m immunoaso.cli info",
+      "exit_code": 0,
+      "cpp_accel_enabled": true
+    },
+    "tests": {
+      "test_core": {
+        "command": "python tests/test_core.py",
+        "tests_run": 8,
+        "passed": true,
+        "exit_code": 0
+      },
+      "test_route_c_sidecar": {
+        "command": "python -m unittest tests/test_route_c_sidecar.py",
+        "tests_run": 12,
+        "passed": true,
+        "exit_code": 0
+      },
+      "test_route_c_gtex_head": {
+        "command": "python -m unittest tests/test_route_c_gtex_head.py",
+        "tests_run": 6,
+        "passed": true,
+        "exit_code": 0
+      }
+    },
+    "all_checks_passed": true
+  },
+  "deleted_files": [
+    {
+      "path": "data/build_step2_datasets.py",
+      "loc": 209,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/check_v5_log.py",
+      "loc": 9,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/compute_struct.py",
+      "loc": 51,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/fetch_public_data.py",
+      "loc": 237,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/launch_v5_bg.py",
+      "loc": 9,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/mkdir_phase2.py",
+      "loc": 4,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/run_v5_heartbeat.ps1",
+      "loc": 85,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/setup_colab_v2_env.py",
+      "loc": 39,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "data/start_v5_bg.py",
+      "loc": 8,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/audit_m4_zero_leakage_groupkfold.py",
+      "loc": 74,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/audit_steric_vs_gapmer_alignment.py",
+      "loc": 255,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/audit_trenddb_confounders.py",
+      "loc": 744,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/audit_trenddb_confounders_and_auprc.py",
+      "loc": 572,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_2025_tdp43_trans_kd.py",
+      "loc": 193,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_2026_sc_apaqtl.py",
+      "loc": 247,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_complete_audit_5items.py",
+      "loc": 1011,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_frozen_sota_and_perturbation.py",
+      "loc": 1121,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_head2head_aparent2_and_3aqtl.py",
+      "loc": 1018,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_rigorous_3tests.py",
+      "loc": 676,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_v10_1_final_closure.py",
+      "loc": 1210,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_v8_2026_sc_apaqtl.py",
+      "loc": 668,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/benchmark_vs_aparent2.py",
+      "loc": 287,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/blind_test_vickers2001_sele.py",
+      "loc": 223,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/build_mouse_zeroshot.py",
+      "loc": 186,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/eval_mouse_zeroshot.py",
+      "loc": 148,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/eval_step3c_human_foxp1.py",
+      "loc": 331,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/run_autoimmune_atlas_tlr_audit.py",
+      "loc": 390,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "eval/run_whole_genome_phase2.py",
+      "loc": 709,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "models/apa_oracle.py",
+      "loc": 61,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "models/dual_branch_oracle.py",
+      "loc": 94,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "models/v2_models.py",
+      "loc": 145,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "pipeline/archive_v1/design_steric_aso.py",
+      "loc": 463,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "pipeline/design_autoimmune_aso_v6.py",
+      "loc": 404,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "pipeline/design_autoimmune_aso_v8.py",
+      "loc": 1108,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "pipeline/design_steric_aso_v2.py",
+      "loc": 963,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "pipeline/optimize_aso_thermodynamics_v8.py",
+      "loc": 243,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "pipeline/v2_allosteric_steric_aso.py",
+      "loc": 300,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "scripts/build_figgenie_arch_svg.py",
+      "loc": 405,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "scripts/build_nature_editorial_vector.py",
+      "loc": 452,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "scripts/build_nature_minimal_svg.py",
+      "loc": 353,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "scripts/build_regchat_style_immunoaso.py",
+      "loc": 539,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "scripts/build_regchat_v2_clean.py",
+      "loc": 482,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "scripts/plot_iclr_architecture.py",
+      "loc": 416,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/run_step2b_pau.py",
+      "loc": 254,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/train_milestone1_rdkit_asopt.py",
+      "loc": 333,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/train_milestone1_v2_push90.py",
+      "loc": 332,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/train_real_baseline.py",
+      "loc": 204,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/train_step2_multitask.py",
+      "loc": 260,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/train_step3a_dual_branch.py",
+      "loc": 177,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/train_step3b_gene_softmax.py",
+      "loc": 387,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/archive_v1/train_step5_real_asoptimizer.py",
+      "loc": 290,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/run_openi_borzoi_eval.py",
+      "loc": 281,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/run_openi_phase1.py",
+      "loc": 185,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/run_openi_phase1_v2.py",
+      "loc": 170,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/run_openi_phase2.py",
+      "loc": 113,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/run_openi_phase3.py",
+      "loc": 121,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/train_phase1_fcis_mpra.py",
+      "loc": 719,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/train_phase2_endogenous.py",
+      "loc": 1310,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/causal_v2/train_phase3_causal_kd.py",
+      "loc": 1833,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/export_milestone1_v3_lgbm.py",
+      "loc": 247,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_aso_atlas_chem_gt.py",
+      "loc": 445,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_milestone1_v3_gbdt_push90.py",
+      "loc": 245,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_milestone2_tlr78_real.py",
+      "loc": 328,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v10_causal_apa.py",
+      "loc": 1163,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v2_rbp100_foundation.py",
+      "loc": 387,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v2_rbp126_gene_apa.py",
+      "loc": 394,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v35_rnafm_1024nt_apa.py",
+      "loc": 700,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v3_molgraph_gnn.py",
+      "loc": 518,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v3_rbp126_1024nt_gene_apa.py",
+      "loc": 670,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v45_scaleup_16kb.py",
+      "loc": 682,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v4_unified_16kb.py",
+      "loc": 706,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v5_phastcons_ensemble.py",
+      "loc": 698,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v65_large_ensemble.py",
+      "loc": 753,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v6_struct_ensemble.py",
+      "loc": 737,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v7_alphagenome_competitive.py",
+      "loc": 721,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v81_qc_weighted.py",
+      "loc": 885,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v8_multiomics_gtex.py",
+      "loc": 868,
+      "incoming_imports_from_kept": 0
+    },
+    {
+      "path": "train/v2_production/train_v9_gencode_free.py",
+      "loc": 987,
+      "incoming_imports_from_kept": 0
+    }
+  ],
+  "kept_files": [
+    {
+      "path": "build_cpp.py",
+      "loc": 99
+    },
+    {
+      "path": "data_prep/build_bcell_3aqtl_and_prep_audits.py",
+      "loc": 910
+    },
+    {
+      "path": "data_prep/build_borzoi_v2clean_pack.py",
+      "loc": 291
+    },
+    {
+      "path": "data_prep/build_causal_v2_datasets.py",
+      "loc": 1737
+    },
+    {
+      "path": "data_prep/build_clean_3aqtl_benchmarks_v2.py",
+      "loc": 838
+    },
+    {
+      "path": "data_prep/build_phase1_v2_and_sota_inputs.py",
+      "loc": 382
+    },
+    {
+      "path": "data_prep/build_phase2_locus_pack.py",
+      "loc": 431
+    },
+    {
+      "path": "data_prep/build_phase2_matched2pas_gtex.py",
+      "loc": 1406
+    },
+    {
+      "path": "data_prep/build_phase3_kd_pack.py",
+      "loc": 355
+    },
+    {
+      "path": "data_prep/patch_phase0_biological_gaps.py",
+      "loc": 487
+    },
+    {
+      "path": "data_prep/refresh_wave1_packs.py",
+      "loc": 233
+    },
+    {
+      "path": "eval/bench_100x_speedup.py",
+      "loc": 827
+    },
+    {
+      "path": "eval/eval_phase1_v2_reviewer_clean_4sota.py",
+      "loc": 607
+    },
+    {
+      "path": "eval/eval_phase4_borzoi_fixed_hpc.py",
+      "loc": 405
+    },
+    {
+      "path": "eval/eval_phase4_pillar4_wetlab_blind.py",
+      "loc": 987
+    },
+    {
+      "path": "eval/eval_phase4_unified_4sota_3aqtl.py",
+      "loc": 638
+    },
+    {
+      "path": "eval/fit_cis_d0_readout_calibration.py",
+      "loc": 976
+    },
+    {
+      "path": "eval/p0_diagnostics/run_p0a_mc_rbp_paths.py",
+      "loc": 2075
+    },
+    {
+      "path": "eval/p0_diagnostics/run_p0b_cis_readout.py",
+      "loc": 1867
+    },
+    {
+      "path": "eval/p0_diagnostics/run_p0c_gtex_loo.py",
+      "loc": 2283
+    },
+    {
+      "path": "eval/p0_diagnostics/run_p0d_rbp_family_holdout.py",
+      "loc": 2232
+    },
+    {
+      "path": "eval/refresh_autoimmune_aso_phase4_pharma.py",
+      "loc": 1551
+    },
+    {
+      "path": "eval/upgrade_aso_pharma_grade_v10_1.py",
+      "loc": 549
+    },
+    {
+      "path": "eval/verify_formal_invariants.py",
+      "loc": 2756
+    },
+    {
+      "path": "immunoaso/__init__.py",
+      "loc": 21
+    },
+    {
+      "path": "immunoaso/accel.py",
+      "loc": 1093
+    },
+    {
+      "path": "immunoaso/cli.py",
+      "loc": 157
+    },
+    {
+      "path": "immunoaso/config.py",
+      "loc": 64
+    },
+    {
+      "path": "immunoaso/csrc/immunoaso_core.cpp",
+      "loc": 1186
+    },
+    {
+      "path": "immunoaso/device.py",
+      "loc": 18
+    },
+    {
+      "path": "immunoaso/models/__init__.py",
+      "loc": 23
+    },
+    {
+      "path": "immunoaso/models/apa_predictor.py",
+      "loc": 115
+    },
+    {
+      "path": "immunoaso/models/aso_operator.py",
+      "loc": 2303
+    },
+    {
+      "path": "immunoaso/models/blocks.py",
+      "loc": 43
+    },
+    {
+      "path": "immunoaso/models/causal_apa_v2.py",
+      "loc": 2366
+    },
+    {
+      "path": "immunoaso/models/external_sota.py",
+      "loc": 227
+    },
+    {
+      "path": "immunoaso/models/rbp_encoder.py",
+      "loc": 100
+    },
+    {
+      "path": "immunoaso/models/safety_chem.py",
+      "loc": 155
+    },
+    {
+      "path": "immunoaso/models/v10_causal_apa.py",
+      "loc": 689
+    },
+    {
+      "path": "immunoaso/models/v4_unet_transformer.py",
+      "loc": 245
+    },
+    {
+      "path": "immunoaso/pipeline/__init__.py",
+      "loc": 3
+    },
+    {
+      "path": "immunoaso/pipeline/offtarget.py",
+      "loc": 72
+    },
+    {
+      "path": "immunoaso/twobit.py",
+      "loc": 44
+    },
+    {
+      "path": "scripts/plot_readme_nature_benchmarks.py",
+      "loc": 458
+    },
+    {
+      "path": "tests/test_bug_regression_properties.py",
+      "loc": 1889
+    },
+    {
+      "path": "tests/test_core.py",
+      "loc": 136
+    },
+    {
+      "path": "tests/test_cpp_phase4_accel.py",
+      "loc": 168
+    },
+    {
+      "path": "tests/test_route_a_invariants.py",
+      "loc": 864
+    },
+    {
+      "path": "tests/test_route_c_gtex_head.py",
+      "loc": 465
+    },
+    {
+      "path": "tests/test_route_c_sidecar.py",
+      "loc": 476
+    },
+    {
+      "path": "train/causal_v2/train_gtex_lowrank_head.py",
+      "loc": 1676
+    },
+    {
+      "path": "train/causal_v2/train_immunoaso_unified.py",
+      "loc": 2559
+    },
+    {
+      "path": "train/causal_v2/train_phase1_v2_and_sota.py",
+      "loc": 978
+    },
+    {
+      "path": "train/v2_production/train_v3_rbp126_1024nt.py",
+      "loc": 573
+    }
+  ]
+}

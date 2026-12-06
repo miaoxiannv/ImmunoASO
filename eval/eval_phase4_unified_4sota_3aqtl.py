@@ -40,7 +40,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from immunoaso.device import phase4_device
-from immunoaso.models.causal_apa_v2 import ImmunoASOUnified
+from immunoaso.models.causal_apa_v2 import ImmunoASOUnified, load_unified_checkpoint
 from immunoaso.models.external_sota import (
     ExactAPARENT2,
     ExactPolyaStrength,
@@ -264,7 +264,7 @@ def main():
 
     ck_u = torch.load(CKPT_UNIFIED, map_location="cpu", weights_only=False)
     unified = ImmunoASOUnified(**ck_u["config"]).to(DEVICE, dtype=torch.float32).eval()
-    unified.load_state_dict(ck_u["model_state_dict"], strict=True)
+    load_unified_checkpoint(unified, CKPT_UNIFIED, map_location=DEVICE, allow_legacy_gtex_head_migration=False)
     assert unified.use_h1kb is False
 
     ck_rbp = torch.load(CKPT_RBP, map_location="cpu", weights_only=False)

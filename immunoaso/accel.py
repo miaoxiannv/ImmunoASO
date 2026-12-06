@@ -105,6 +105,39 @@ def _load_cpp_lib():
         "compute_pas_bio_batch": [buf, i, arr(np.int32), f, arr(np.float32), arr(np.int32)],
         "seqs_to_onehot_ncl_batch": [buf, i, i, arr(np.float32)],
         "bpp_tri_to_unpaired_f64": [arr(np.float64), i, i, arr(np.float64)],
+        "immunoaso_sync_mc_project_and_bio": [
+            buf,
+            ctypes.POINTER(ctypes.c_int64),
+            ctypes.POINTER(ctypes.c_int32),
+            ctypes.POINTER(ctypes.c_float),
+            i,
+            i,
+            ctypes.POINTER(ctypes.c_int64),
+            i,
+            i,
+            ctypes.c_uint64,
+            i,
+            i,
+            i,
+            ctypes.POINTER(ctypes.c_int32),
+            ctypes.POINTER(ctypes.c_int32),
+            ctypes.POINTER(ctypes.c_int32),
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+            ctypes.POINTER(ctypes.c_float),
+        ],
+        "softmax_prob_mix_summary_f64": [
+            arr(np.float64),
+            arr(np.float64),
+            arr(np.float64),
+            i,
+            i,
+            i,
+            arr(np.float64),
+            i,
+            arr(np.float64),
+        ],
     }
     for name, args in signatures.items():
         fn = getattr(lib, name, None)
@@ -588,10 +621,21 @@ def _phase4_kernel(name, use_cpp):
     return getattr(_load_cpp_lib(), name, None) if use_cpp else None
 
 
+def _validate_pas_coords_monotonic(pos: np.ndarray) -> None:
+    """Ensure multi-PAS coordinates are monotonic along 5'->3' order with non-zero total span."""
+    if len(pos) >= 2:
+        diffs = np.diff(pos)
+        if not (bool(np.all(diffs >= 0)) or bool(np.all(diffs <= 0))):
+            raise ValueError(f"PAS coordinates must be monotonic along 5'->3' order, got {pos.tolist()}")
+        if int(pos[-1]) == int(pos[0]):
+            raise ValueError(f"PAS coordinates must have non-zero total span when K >= 2, got {pos.tolist()}")
+
+
 def compute_pas_geo_exact(coords, use_cpp=True):
     pos = np.ascontiguousarray(coords, dtype=np.int64)
     if pos.ndim != 1 or not len(pos):
         raise ValueError("expected at least one PAS coordinate")
+    _validate_pas_coords_monotonic(pos)
     fn = _phase4_kernel("compute_pas_geo_exact", use_cpp)
     if fn is None:
         return _geo_reference(pos.tolist())
@@ -660,4 +704,390 @@ def bpp_tri_to_unpaired_f64(bpp, max_bp_span, use_cpp=True):
                     out[j-1] += probability
         return np.clip(1.0 - out, 0.0, 1.0)
     fn(a, n, span, out)
+    return out
+
+
+def _splitmix64_np(x: np.ndarray) -> np.ndarray:
+    """Stateless 64-bit SplitMix64 mixer matching C++ and aso_operator._splitmix64."""
+    with np.errstate(over="ignore"):
+        z = x + np.uint64(0x9E3779B97F4A7C15)
+        z = (z ^ (z >> np.uint64(30))) * np.uint64(0xBF58476D1CE4E5B9)
+        z = (z ^ (z >> np.uint64(27))) * np.uint64(0x94D049BB133111EB)
+        return z ^ (z >> np.uint64(31))
+
+
+def immunoaso_sync_mc_project_and_bio(
+    seqs1024: Sequence[str],
+    pas_coords_1based: Sequence[int],
+    anchors70: Sequence[int],
+    bio_wt: np.ndarray,
+    strand: str,
+    genomic_positions: np.ndarray,
+    mc_samples: int,
+    mc_seed: int,
+    need_oh1024: bool = True,
+    need_oh205: bool = True,
+    need_oh240: bool = False,
+    use_cpp: bool = True,
+) -> Dict[str, object]:
+    """
+    Fused C++17+OpenMP synchronized SplitMix64 genomic draw + multi-PAS projection +
+    one-hot (1024-NLC, 205-NCL, 240-NCL) + exact 8-dim bio computation.
+
+    Produces bit-for-bit identical outputs to the pure-Python projection pipeline
+    across '+' and '-' strands and arbitrary disjoint/overlapping arm unions.
+    """
+    if strand not in ("+", "-"):
+        raise ValueError(f"Unsupported strand: {strand}")
+    K = len(seqs1024)
+    M = int(mc_samples)
+    if len(pas_coords_1based) != K or len(anchors70) != K:
+        raise ValueError("seqs1024, pas_coords_1based, and anchors70 must have identical length")
+    if K == 0 or M <= 0:
+        return {
+            "bio_draws": np.empty((max(0, M), K, 8), dtype=np.float32),
+            "aff1024_ks": [],
+            "aff205_ks": [],
+            "aff240_ks": [],
+            "oh1024_nlc": None,
+            "oh205_ncl": None,
+            "oh240_ncl": None,
+            "spans1024_bounds": {},
+            "spans205_bounds": {},
+        }
+
+    is_minus = 1 if strand == "-" else 0
+    bio_wt_c = np.ascontiguousarray(bio_wt, dtype=np.float32).reshape(K, 8)
+    coords_c = np.ascontiguousarray(pas_coords_1based, dtype=np.int64)
+    anc_c = np.ascontiguousarray(anchors70, dtype=np.int32)
+
+    g_pos = np.ascontiguousarray(genomic_positions, dtype=np.int64).reshape(-1)
+    if g_pos.size > 1 and bool(np.any(g_pos[1:] <= g_pos[:-1])):
+        g_pos = np.unique(g_pos).astype(np.int64, copy=False)
+    n_gpos = int(g_pos.size)
+
+    aff1024_ks: List[int] = []
+    aff205_ks: List[int] = []
+    aff240_ks: List[int] = []
+    aff1024_map = np.full(K, -1, dtype=np.int32)
+    aff205_map = np.full(K, -1, dtype=np.int32)
+    aff240_map = np.full(K, -1, dtype=np.int32)
+    spans1024_bounds: Dict[int, Tuple[int, int]] = {}
+    spans205_bounds: Dict[int, Tuple[int, int]] = {}
+
+    if n_gpos > 0:
+        for k in range(K):
+            cs0 = int(coords_c[k]) - 1
+            s205_lo = min(max(int(anc_c[k]) - 70, 0), 1024 - 205)
+            s205_hi = s205_lo + 205
+            if not is_minus:
+                w_lo = cs0 - 512
+                w_hi = cs0 + 512
+                lo_i = int(np.searchsorted(g_pos, w_lo, side="left"))
+                hi_i = int(np.searchsorted(g_pos, w_hi, side="left"))
+                if hi_i > lo_i:
+                    aff1024_map[k] = len(aff1024_ks)
+                    aff1024_ks.append(k)
+                    spans1024_bounds[k] = (int(g_pos[lo_i] - w_lo), int(g_pos[hi_i - 1] - w_lo) + 1)
+
+                    lo_205 = int(np.searchsorted(g_pos, w_lo + s205_lo, side="left"))
+                    hi_205 = int(np.searchsorted(g_pos, w_lo + s205_hi, side="left"))
+                    if hi_205 > lo_205:
+                        aff205_map[k] = len(aff205_ks)
+                        aff205_ks.append(k)
+                        spans205_bounds[k] = (
+                            int(g_pos[lo_205] - w_lo) - s205_lo,
+                            int(g_pos[hi_205 - 1] - w_lo) - s205_lo + 1,
+                        )
+                    if need_oh240:
+                        lo_240 = int(np.searchsorted(g_pos, w_lo + 392, side="left"))
+                        hi_240 = int(np.searchsorted(g_pos, w_lo + 632, side="left"))
+                        if hi_240 > lo_240:
+                            aff240_map[k] = len(aff240_ks)
+                            aff240_ks.append(k)
+            else:
+                w_lo = cs0 - 511
+                w_hi = cs0 + 513
+                lo_i = int(np.searchsorted(g_pos, w_lo, side="left"))
+                hi_i = int(np.searchsorted(g_pos, w_hi, side="left"))
+                if hi_i > lo_i:
+                    aff1024_map[k] = len(aff1024_ks)
+                    aff1024_ks.append(k)
+                    spans1024_bounds[k] = (
+                        int((w_hi - 1) - g_pos[hi_i - 1]),
+                        int((w_hi - 1) - g_pos[lo_i]) + 1,
+                    )
+                    lo_205 = int(np.searchsorted(g_pos, w_hi - s205_hi, side="left"))
+                    hi_205 = int(np.searchsorted(g_pos, w_hi - s205_lo, side="left"))
+                    if hi_205 > lo_205:
+                        aff205_map[k] = len(aff205_ks)
+                        aff205_ks.append(k)
+                        spans205_bounds[k] = (
+                            int((w_hi - 1) - g_pos[hi_205 - 1]) - s205_lo,
+                            int((w_hi - 1) - g_pos[lo_205]) - s205_lo + 1,
+                        )
+                    if need_oh240:
+                        lo_240 = int(np.searchsorted(g_pos, w_hi - 632, side="left"))
+                        hi_240 = int(np.searchsorted(g_pos, w_hi - 392, side="left"))
+                        if hi_240 > lo_240:
+                            aff240_map[k] = len(aff240_ks)
+                            aff240_ks.append(k)
+
+    out_bio = np.empty((M, K, 8), dtype=np.float32)
+    out_oh1024 = (
+        np.empty((len(aff1024_ks), M, 1024, 4), dtype=np.float32)
+        if (need_oh1024 and aff1024_ks)
+        else None
+    )
+    out_oh205 = (
+        np.empty((len(aff205_ks), M, 4, 205), dtype=np.float32)
+        if (need_oh205 and aff205_ks)
+        else None
+    )
+    out_oh240 = (
+        np.empty((len(aff240_ks), M, 4, 240), dtype=np.float32)
+        if (need_oh240 and aff240_ks)
+        else None
+    )
+
+    if not aff1024_ks:
+        out_bio[:] = bio_wt_c[None, :, :]
+        return {
+            "bio_draws": out_bio,
+            "aff1024_ks": aff1024_ks,
+            "aff205_ks": aff205_ks,
+            "aff240_ks": aff240_ks,
+            "oh1024_nlc": out_oh1024,
+            "oh205_ncl": out_oh205,
+            "oh240_ncl": out_oh240,
+            "spans1024_bounds": spans1024_bounds,
+            "spans205_bounds": spans205_bounds,
+        }
+
+    fn = _phase4_kernel("immunoaso_sync_mc_project_and_bio", use_cpp)
+    seed_u64 = int(mc_seed) & 0xFFFFFFFFFFFFFFFF
+    if fn is not None:
+        wt_buf = _sequence_buffer(seqs1024, 1024)
+        null_f32 = ctypes.POINTER(ctypes.c_float)()
+        fn(
+            wt_buf,
+            coords_c.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+            anc_c.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            bio_wt_c.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+            K,
+            is_minus,
+            g_pos.ctypes.data_as(ctypes.POINTER(ctypes.c_int64)),
+            n_gpos,
+            M,
+            ctypes.c_uint64(seed_u64),
+            1 if out_oh1024 is not None else 0,
+            1 if out_oh205 is not None else 0,
+            1 if out_oh240 is not None else 0,
+            aff1024_map.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            aff205_map.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            aff240_map.ctypes.data_as(ctypes.POINTER(ctypes.c_int32)),
+            out_bio.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+            out_oh1024.ctypes.data_as(ctypes.POINTER(ctypes.c_float)) if out_oh1024 is not None else null_f32,
+            out_oh205.ctypes.data_as(ctypes.POINTER(ctypes.c_float)) if out_oh205 is not None else null_f32,
+            out_oh240.ctypes.data_as(ctypes.POINTER(ctypes.c_float)) if out_oh240 is not None else null_f32,
+        )
+        return {
+            "bio_draws": out_bio,
+            "aff1024_ks": aff1024_ks,
+            "aff205_ks": aff205_ks,
+            "aff240_ks": aff240_ks,
+            "oh1024_nlc": out_oh1024,
+            "oh205_ncl": out_oh205,
+            "oh240_ncl": out_oh240,
+            "spans1024_bounds": spans1024_bounds,
+            "spans205_bounds": spans205_bounds,
+        }
+
+    # Pure-Python reference fallback
+    out_bio[:] = bio_wt_c[None, :, :]
+    m_idx = np.arange(M, dtype=np.uint64)[:, None]
+    g_u = g_pos.astype(np.uint64)[None, :]
+    h_m = _splitmix64_np(np.uint64(seed_u64) ^ _splitmix64_np(m_idx))
+    rand_g = ((_splitmix64_np(h_m ^ _splitmix64_np(g_u)) >> np.uint64(62)) & np.uint64(3)).astype(np.int64)
+    dna_alpha = np.array(["A", "C", "G", "T"], dtype="<U1")
+    rows_m = np.arange(M)[:, None]
+
+    for sl1024, k in enumerate(aff1024_ks):
+        cs0 = int(coords_c[k]) - 1
+        if not is_minus:
+            w_lo, w_hi = cs0 - 512, cs0 + 512
+            in_w = (g_pos >= w_lo) & (g_pos < w_hi)
+            s_idx = (g_pos[in_w] - w_lo).astype(np.int64)
+            s_bases = rand_g[:, in_w]
+        else:
+            w_lo, w_hi = cs0 - 511, cs0 + 513
+            in_w = (g_pos >= w_lo) & (g_pos < w_hi)
+            s_idx = ((w_hi - 1) - g_pos[in_w]).astype(np.int64)
+            s_bases = 3 - rand_g[:, in_w]
+        order = np.argsort(s_idx)
+        s_idx = s_idx[order]
+        s_bases = s_bases[:, order]
+
+        wt_oh = seq_to_onehot_ncl(seqs1024[k])
+        batch_ncl = np.repeat(wt_oh[None, :, :], M, axis=0)
+        batch_ncl[:, :, s_idx] = 0.0
+        batch_ncl[rows_m, s_bases, s_idx[None, :]] = 1.0
+        if out_oh1024 is not None:
+            out_oh1024[sl1024] = np.transpose(batch_ncl, (0, 2, 1))
+        sl205 = int(aff205_map[k])
+        if out_oh205 is not None and sl205 >= 0:
+            s205_lo = min(max(int(anc_c[k]) - 70, 0), 1024 - 205)
+            out_oh205[sl205] = batch_ncl[:, :, s205_lo : s205_lo + 205]
+        sl240 = int(aff240_map[k])
+        if out_oh240 is not None and sl240 >= 0:
+            out_oh240[sl240] = batch_ncl[:, :, 392:632]
+
+        wt_chars = np.array(list(seqs1024[k]), dtype="<U1")
+        sub_chars = dna_alpha[s_bases]
+        for m in range(M):
+            chars = wt_chars.copy()
+            chars[s_idx] = sub_chars[m]
+            out_bio[m, k], _ = compute_bio_from_seq1024("".join(chars.tolist()))
+
+    return {
+        "bio_draws": out_bio,
+        "aff1024_ks": aff1024_ks,
+        "aff205_ks": aff205_ks,
+        "aff240_ks": aff240_ks,
+        "oh1024_nlc": out_oh1024,
+        "oh205_ncl": out_oh205,
+        "oh240_ncl": out_oh240,
+        "spans1024_bounds": spans1024_bounds,
+        "spans205_bounds": spans205_bounds,
+    }
+
+
+def softmax_prob_mix_summary_f64(
+    s_wt: np.ndarray,
+    s_draws: np.ndarray,
+    wui_w: np.ndarray,
+    target_pas_idx: int,
+    thetas: Sequence[float] | np.ndarray,
+    use_cpp: bool = True,
+) -> np.ndarray:
+    """
+    Strict IEEE float64 probability-space mixing across one or more occupancy
+    weights `thetas` from shared WT logits `s_wt: (K,)` and bound draws `s_draws: (M, K)`.
+    Returns float64 array of shape `(len(thetas), 12)`.
+    """
+    s_wt_arr = np.asarray(s_wt, dtype=np.float64)
+    if s_wt_arr.ndim != 1 or s_wt_arr.shape[0] < 1:
+        raise ValueError(f"s_wt must be a non-empty 1D array, got shape {s_wt_arr.shape}")
+    s_wt64 = np.ascontiguousarray(s_wt_arr, dtype=np.float64)
+    K = int(s_wt64.shape[0])
+    s_dr_arr = np.asarray(s_draws, dtype=np.float64)
+    if s_dr_arr.ndim == 1:
+        s_dr_arr = s_dr_arr[None, :]
+    elif s_dr_arr.ndim != 2:
+        raise ValueError(f"s_draws must be 1D or 2D, got shape {s_dr_arr.shape}")
+    s_dr64 = np.ascontiguousarray(s_dr_arr, dtype=np.float64)
+    M = int(s_dr64.shape[0])
+    if M < 1 or s_dr64.shape[1] != K:
+        raise ValueError(f"s_draws must have shape (M >= 1, K={K}), got {s_dr64.shape}")
+    wui_arr = np.asarray(wui_w, dtype=np.float64)
+    if wui_arr.ndim != 1 or wui_arr.shape[0] != K:
+        raise ValueError(f"wui_w must be 1D of length K={K}, got shape {wui_arr.shape}")
+    wui_w64 = np.ascontiguousarray(wui_arr, dtype=np.float64)
+    t_idx = int(target_pas_idx)
+    if not (0 <= t_idx < K):
+        raise ValueError(f"target_pas_idx must be in [0, {K}), got {t_idx}")
+    th_arr = np.ascontiguousarray(thetas, dtype=np.float64).reshape(-1)
+    n_th = int(th_arr.shape[0])
+    out = np.empty((n_th, 12), dtype=np.float64)
+    if n_th == 0:
+        return out
+
+    fn = _phase4_kernel("softmax_prob_mix_summary_f64", use_cpp)
+    if fn is not None:
+        fn(s_wt64, s_dr64, wui_w64, M, K, t_idx, th_arr, n_th, out)
+        return out
+
+    # Pure-Python strict IEEE float64 fallback
+    s_t_wt = float(s_wt64[target_pas_idx])
+    s_t_bound_mean = float(np.mean(s_dr64[:, target_pas_idx]))
+    if K == 1:
+        sig = lambda z: float(1.0 / (1.0 + math.exp(-z))) if z >= 0.0 else float(math.exp(z) / (1.0 + math.exp(z)))
+        q_wt = sig(float(s_wt64[0]))
+        q_bound_mean = float(np.mean([sig(float(v)) for v in s_dr64[:, 0]]))
+        for ti, raw_th in enumerate(th_arr):
+            th = float(np.clip(raw_th, 0.0, 1.0))
+            q_obs = (1.0 - th) * q_wt + th * q_bound_mean
+            out[ti] = [
+                s_t_wt,
+                (1.0 - th) * s_t_wt + th * s_t_bound_mean,
+                th * (s_t_wt - s_t_bound_mean),
+                q_wt,
+                q_obs,
+                q_wt - q_obs,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ]
+        return out
+
+    def _lse(x, axis=-1):
+        mx = np.max(x, axis=axis, keepdims=True)
+        return np.squeeze(mx + np.log(np.sum(np.exp(x - mx), axis=axis, keepdims=True)), axis=axis)
+
+    def _sm(x):
+        xm = x - np.max(x, axis=-1, keepdims=True)
+        ex = np.exp(xm)
+        return ex / np.sum(ex, axis=-1, keepdims=True)
+
+    p_wt = _sm(s_wt64)
+    p_bound_mean = np.mean(_sm(s_dr64), axis=0)
+    wui_wt = float(np.dot(p_wt, wui_w64))
+    wui_bm = float(np.dot(p_bound_mean, wui_w64))
+    other = np.ones(K, dtype=bool)
+    other[target_pas_idx] = False
+    lse_all_wt = float(_lse(s_wt64, axis=-1))
+    lse_other_wt = float(_lse(s_wt64[other], axis=-1))
+    d_t_wt = float(s_wt64[target_pas_idx] - lse_other_wt)
+    log_p_wt_t = float(s_wt64[target_pas_idx] - lse_all_wt)
+    log_q_wt_t = float(lse_other_wt - lse_all_wt)
+
+    lse_all_dr = _lse(s_dr64, axis=-1)
+    lse_other_dr = _lse(s_dr64[:, other], axis=-1)
+    log_p_bound_t = float(_lse(s_dr64[:, target_pas_idx] - lse_all_dr, axis=0) - math.log(M))
+    log_q_bound_t = float(_lse(lse_other_dr - lse_all_dr, axis=0) - math.log(M))
+    wt_t_pau = float(p_wt[target_pas_idx])
+    bm_t_pau = float(p_bound_mean[target_pas_idx])
+
+    for ti, raw_th in enumerate(th_arr):
+        th = float(np.clip(raw_th, 0.0, 1.0))
+        aso_t_pau = (1.0 - th) * wt_t_pau + th * bm_t_pau
+        wui_obs = (1.0 - th) * wui_wt + th * wui_bm
+        if th <= 0.0:
+            d_t_obs = d_t_wt
+        elif th >= 1.0:
+            d_t_obs = float(log_p_bound_t - log_q_bound_t)
+        else:
+            l1 = math.log(1.0 - th)
+            lt = math.log(th)
+            d_t_obs = float(
+                np.logaddexp(l1 + log_p_wt_t, lt + log_p_bound_t)
+                - np.logaddexp(l1 + log_q_wt_t, lt + log_q_bound_t)
+            )
+        out[ti] = [
+            s_t_wt,
+            (1.0 - th) * s_t_wt + th * s_t_bound_mean,
+            th * (s_t_wt - s_t_bound_mean),
+            wt_t_pau,
+            aso_t_pau,
+            wt_t_pau - aso_t_pau,
+            d_t_wt,
+            d_t_obs,
+            d_t_wt - d_t_obs,
+            wui_wt,
+            wui_obs,
+            wui_obs - wui_wt,
+        ]
     return out

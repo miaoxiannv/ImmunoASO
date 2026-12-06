@@ -58,8 +58,28 @@ if str(ROOT) not in sys.path:
 from immunoaso.models.causal_apa_v2 import (
     CisEncoderV2,
     ImmunoASOUnified,
+    _safe_masked_log_softmax,
+    _safe_masked_logits_and_softmax,
     compute_mpra_joint_loss,
 )
+
+
+def compute_masked_pas_kl(
+    logits: torch.Tensor,
+    target_pau: torch.Tensor,
+    valid_mask: torch.Tensor,
+) -> torch.Tensor:
+    """
+    NaN-free KL(target_pau || softmax(logits)) over valid PAS slots.
+    Guards padded slots masked with `-inf` so `0 * (+inf)` never enters forward or backward.
+    """
+    vm = valid_mask.bool()
+    if vm.ndim < logits.ndim:
+        vm = vm.unsqueeze(1).expand_as(logits)
+    log_p = _safe_masked_log_softmax(logits, vm, dim=-1)
+    safe_y = torch.where(vm, target_pau.clamp_min(0.0), torch.zeros_like(target_pau))
+    term = torch.where(vm, safe_y * (torch.log(safe_y.clamp_min(1e-7)) - log_p), torch.zeros_like(log_p))
+    return term.sum(dim=-1)
 from immunoaso.models.rbp_encoder import RBPFoundationEncoder1024
 
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -1021,7 +1041,7 @@ def evaluate_endogenous_suite(
         i for i, t in enumerate(ps_tissues) if t not in ps_held_set
     ]
 
-    p_cis_only = F.softmax(f_cis_sub.masked_fill(~vm, -1e9), dim=-1)
+    _, p_cis_only = _safe_masked_logits_and_softmax(f_cis_sub, vm, dim=-1)
     wui_cis_only = (p_cis_only * wui_w).sum(dim=-1).numpy()
 
     out_t12 = model.compose_state_logits(base_sub, vm, wui_w, a_rbp=None)
@@ -1843,8 +1863,7 @@ def main():
             y_ps_pau = torch.from_numpy(ps_pau_dense[b_idx][:, ps_train_tissues]).to(DEVICE)
             m_ps = ~torch.isnan(y_ps_w)
             mf_ps = m_ps.float()
-            log_p_ps = F.log_softmax(o_ps["logits"], dim=-1)
-            kl_bt = (y_ps_pau * (torch.log(y_ps_pau.clamp_min(1e-7)) - log_p_ps) * b_e["valid_mask"].unsqueeze(1).float()).sum(dim=-1)
+            kl_bt = compute_masked_pas_kl(o_ps["logits"], y_ps_pau, b_e["valid_mask"])
             w_tpm = torch.log1p(y_ps_tpm.clamp_min(0.0)) * mf_ps
             loss_ps_kl = (kl_bt * w_tpm).sum() / w_tpm.sum().clamp_min(1.0)
             loss_ps_wui = (F.smooth_l1_loss(o_ps["wui"], torch.nan_to_num(y_ps_w, 0.0), reduction="none", beta=0.05) * mf_ps).sum() / mf_ps.sum().clamp_min(1.0)

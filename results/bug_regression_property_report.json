@@ -1,0 +1,394 @@
+{
+  "schema_version": "1.0",
+  "generated_at_utc": "2026-12-06T15:17:00Z",
+  "suite_path": "tests/test_bug_regression_properties.py",
+  "runner_command": "python -m unittest -v tests/test_bug_regression_properties.py",
+  "environment": {
+    "hypothesis_version": "6.170.29",
+    "torch_version": "2.5.1+cpu",
+    "viennarna_version": "2.7.2",
+    "cpp17_accel_loaded": true,
+    "derandomize": true,
+    "deadline": null
+  },
+  "summary": {
+    "distinct_historical_bugs_covered": 22,
+    "unittest_methods_total": 23,
+    "hypothesis_property_tests_total": 22,
+    "exhaustive_audit_tests_total": 1,
+    "total_hypothesis_examples_executed": 1730,
+    "passed": 23,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "overall_status": "PASS",
+    "setup_seconds": 0.4588,
+    "total_test_seconds": 41.109
+  },
+  "notable_hypothesis_finding": {
+    "bug_ref": "BUG-13",
+    "title": "Non-dyadic d0 precision loss if callers invoke model.to(dtype=torch.float32)",
+    "detail": "CisEncoderV2 registers non-persistent buffer cis_cal_d0 as torch.float64, but calling model.to(dtype=torch.float32) silently demotes cis_cal_d0 to torch.float32, producing a 4.12e-10 discrepancy on non-dyadic values like d0=0.05 (previously masked when tests only checked dyadic 3.25 = 13/4). Instantiating ImmunoASOUnified(...).eval() without .to(dtype=torch.float32) preserves exact float64 cis_cal_d0 and 0.0 diff; production code was not modified by Agent P3 per strict file ownership.",
+    "resolution": "Patched CisEncoderV2._apply to preserve float64 precision of cis_cal_d0 across .float()/.to(dtype=torch.float32) calls and locked this invariant inside BUG-21."
+  },
+  "bugs": [
+    {
+      "bug_id": "BUG-01",
+      "title": "float32 249-Mb coordinate truncation in pairwise PAS distance features",
+      "audit_source": "Wave 2 / Fusion Stage 1 structural verification (docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.build_pair_features",
+        "immunoaso/models/causal_apa_v2.py::CausalAPAv2Endogenous.build_pair_features"
+      ],
+      "root_cause": "Casting 1-based genomic coordinates up to 249 Mb (chr1) to IEEE float32 prior to subtraction caused catastrophic cancellation (24-bit mantissa precision = 16 bp quantum at 249 Mb), collapsing 1-bp separations such as chr1:248,956,422 vs 248,956,423 to 0.0 bp.",
+      "fix": "Cast pas_coords to torch.int64 before pairwise subtraction ((c_i - c_j).abs().float()), guaranteeing 0.0 bp subtraction error across the full human genome before log1p(dist_bp) / 10.0.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug01_int64_pair_distance_249mb_precision",
+      "example_count": 100,
+      "derandomized": true,
+      "elapsed_seconds": 2.2257,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-02",
+      "title": "f_cis cross-PAS coupling inside attention breaking single-PAS cis monotonicity",
+      "audit_source": "Fusion Stage 1 architectural remediation (docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.compute_locus_base_terms"
+      ],
+      "root_cause": "Feeding kinetic f_cis features into cross-PAS attention (geo_blocks) allowed perturbing PAS t's cis strength to non-monotonically distort term2_geo and flip relative logits of unperturbed PASs.",
+      "fix": "Applied strictly positive pointwise term1_cis = softplus(theta_cis) * f_cis + softplus(theta_band) * f_cis_band completely outside geo_blocks, guaranteeing d(term2_geo)/d(f_cis) == 0 and monotonic target PAU response.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug02_fcis_pointwise_monotonicity_zero_geo_coupling",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.9043,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-03",
+      "title": "Opaque 1,280-dim h_1kb black-box branch leakage into endogenous logits",
+      "audit_source": "Fusion Stage 1 architectural remediation (docs/PHASE4_FINAL_FIXED_REPORT_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.compute_locus_base_terms"
+      ],
+      "root_cause": "Legacy 1,280-dim h_1kb bottleneck acted as an opaque SNP-noise side channel that bypassed interpretable 126-RBP binding probabilities and distorted single-nucleotide and ASO perturbations.",
+      "fix": "Permanently locked use_h1kb = False in ImmunoASOUnified and explicitly discarded the h_1kb argument so even +/-1e6, NaN, or Inf tensors yield exact 0.0 diff and zero non-finite outputs.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug03_h1kb_ignored_zero_leakage_even_on_nan_inf",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.8842,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-04",
+      "title": "Universal shortening bias (psi_u) and KD gradient leakage into gamma_rbp, obs_global_len_w, and gtex_lowrank_head",
+      "audit_source": "Wave 2 Track B audit (docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.predict_eclip_kd",
+        "immunoaso/models/causal_apa_v2.py::CausalAPAv2Interventional.predict_eclip_kd"
+      ],
+      "root_cause": "Legacy universal positive slope kd_univ_pos_slope forced all unseen RBPs toward a single shortening polarity, and shared tissue-activity terms leaked KD gradients into observational global-length weights and gamma_rbp (inducing Simpson's Paradox on CPSF6).",
+      "fix": "Deleted kd_univ_*_slope completely so Pearl do(RBP_r=0) applies strictly (-sp(kd_gamma_scale_raw) * w_eff_r) * phi_r (0.0 shift when unbound) and isolated predict_eclip_kd from gamma_rbp, obs_global_len_w, and gtex_lowrank_head.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug04_zero_universal_shortening_bias_and_kd_grad_isolation",
+      "example_count": 60,
+      "derandomized": true,
+      "elapsed_seconds": 1.5716,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-05",
+      "title": "Unseen-20 RBP interventional residual and cell-delta contamination",
+      "audit_source": "Wave 2 Track B & Codex audit (docs/CODEX_AUDIT_REPORT_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.predict_eclip_kd",
+        "checkpoints/causal_v2/immunoaso_unified_best_ema.pt"
+      ],
+      "root_cause": "Non-zero kd_res_* or delta_kd_cell weights in any of the 20 held-out unseen RBP slots would leak experimental KD supervision into zero-shot 2D evaluation.",
+      "fix": "Masked and asserted exact 0.0 weights across all 20 held-out unseen RBP slots in kd_res_loc, kd_res_wid, kd_res_pos, kd_res_gl, and delta_kd_cell, and gated all kd_res_* terms behind use_res=False for zero-shot inference.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug05_unseen20_rbp_residual_and_cell_delta_isolation",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 1.0471,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-06",
+      "title": "Incomplete Pillar-4 alt-contig/primary ENSG exclusions and chromosome split leakage",
+      "audit_source": "Wave 1 Track A audit (docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md)",
+      "affected_components": [
+        "data/causal_v2/zero_leakage_exclusions.json",
+        "data/causal_v2/phase2_pack/phase2_endogenous_meta.json",
+        "data/causal_v2/phase2_pack/phase2_gtex_matched2pas.npz",
+        "data/causal_v2/phase3_pack/phase3_kd_pack.npz"
+      ],
+      "root_cause": "Alt-contig and versioned ENSG identifiers for Pillar-4 wet-lab benchmark genes risked slipping past naive symbol-only filtering into Phase 2/3 packs.",
+      "fix": "Expanded zero_leakage_exclusions.json to all 12 symbols and 17 primary+alt-contig normalized ENSGs and enforced 0 overlap and strict chr1-17=0 / chr18-19=1 / chr20-22=2 split assignment across Phase 2, sidecar, and Phase 3 packs.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug06_zero_leakage_pillar4_embargo_and_chrom_splits",
+      "example_count": 100,
+      "derandomized": true,
+      "elapsed_seconds": 0.468,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-07",
+      "title": "ExactAPARENT2 omitted aparent_lib_conv bias:0 and mismatched cleavage readout bands",
+      "audit_source": "External SOTA forensic audit (docs/EXTERNAL_SOTA_FORENSIC_AUDIT_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/external_sota.py::ExactAPARENT2",
+        "immunoaso/models/external_sota.py::score_aparent2_batch"
+      ],
+      "root_cause": "Early PyTorch port omitted aparent_lib_conv/bias:0 and summed [0:205] instead of official [80:110] / [77:127] cleavage windows, artificially depressing APARENT2 scores.",
+      "fix": "Loaded both kernel:0[:, lib_idx] and bias:0 from aparent_lib_conv (non-zero bias[205] ~ 0.395) and implemented exact official_80_110 and band_77_127 readouts matching Keras lambda_58 to 7.15e-7.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug07_exact_aparent2_lib_bias_and_band_readouts",
+      "example_count": 50,
+      "derandomized": true,
+      "elapsed_seconds": 2.7151,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-08",
+      "title": "ViennaRNA hc_add_up(i, L) 1-nt signature bug and MFE vs partition-function dG_open",
+      "audit_source": "Codex P0-2 & Wave 3 Track C audit (docs/CODEX_AUDIT_REPORT_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/aso_operator.py::_compute_bpp_unpaired",
+        "immunoaso/models/aso_operator.py::compute_aso_viennarna_physics"
+      ],
+      "root_cause": "Passing interval length L as the second argument of fc.hc_add_up(i, option) constrained only 1 nucleotide instead of all 20 nt, leaving bases 19-20 paired and collapsing dG_open; legacy code also used MFE rather than partition-function ensemble free energy.",
+      "fix": "Iterated fc.hc_add_up(pos, RNA.CONSTRAINT_CONTEXT_ALL_LOOPS) over every base in each span, verified min(p_unpaired[span]) >= 0.999999, and computed partition-function opening energy dg_open_pf = max(0.0, pf_con - pf_wt) >= 0.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug08_viennarna_pf_dg_open_nonneg_and_hc_add_up_exact",
+      "example_count": 50,
+      "derandomized": true,
+      "elapsed_seconds": 11.7531,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-09",
+      "title": "M3 spurious de novo RBP motif creation, 120-nt blanket cap, and RBP->term2_geo side-channel leak",
+      "audit_source": "Wave 3 Track C & Route A invariants (docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/aso_operator.py::evaluate_aso_on_locus",
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.compute_locus_base_terms"
+      ],
+      "root_cause": "Random MC base substitutions fabricated spurious de novo RBP motifs (draw > WT), an arbitrary 120-nt blanket cap truncated distal RBP footprints, and perturbed RBP probabilities leaked through geo_uses_rbp into term2_geo.",
+      "fix": "Enforced monotonic eviction min(wt, draw) guaranteeing phi_M3 <= phi_WT, removed the 120-nt cap across the full 1024-nt window, and added rbp_loc_geo/rbp_wid_geo override arguments freezing term2_geo(M3) == term2_geo(M2).",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug09_m3_monotonic_rbp_eviction_and_term2_geo_isolation",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.8088,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-10",
+      "title": "Unsynchronized k*997 MC seeds, overlapping dual-arm double mutation, and minus-strand RC inconsistency",
+      "audit_source": "Route A simulator remediation (immunoaso/models/aso_operator.py)",
+      "affected_components": [
+        "immunoaso/models/aso_operator.py::sample_genomic_bases_sync",
+        "immunoaso/models/aso_operator.py::project_genomic_draws_to_pas_1024",
+        "immunoaso/models/aso_operator.py::_merge_sorted_spans"
+      ],
+      "root_cause": "Per-PAS RNG seeds (mc_seed + k*997) caused overlapping PAS windows and model branches to observe conflicting bases at shared genomic coordinates, and unmerged spans double-mutated overlapping arms.",
+      "fix": "Merged active arms to sorted disjoint genomic intervals and keyed SplitMix64 sampling strictly by (mc_seed, draw_idx, genomic_coord) on the + strand with exact 3-b complementation when projecting onto minus-strand PAS windows.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug10_synchronized_genomic_mc_draws_and_minus_strand_rc",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.6829,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-11",
+      "title": "Pre-nonlinear (1-theta) logit-blending Jensen bias and premature 4-decimal rounding",
+      "audit_source": "Route A simulator remediation (immunoaso/models/aso_operator.py)",
+      "affected_components": [
+        "immunoaso/models/aso_operator.py::summarize_prob_space_mix"
+      ],
+      "root_cause": "Averaging logits/features prior to softmax introduced large Jensen inequality distortion (E[softmax(s)] != softmax(E[s])), broke shift invariance across draws, and premature 4-decimal rounding lost numerical precision.",
+      "fix": "Implemented exact IEEE float64 probability-space mixing p_obs = (1-theta)*p_wt + theta*mean_m(softmax(s_draws[m])) and log-space competitive log-odds Delta d_t invariant to arbitrary per-draw constant shifts.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug11_prob_space_mixing_jensen_and_shift_invariance",
+      "example_count": 100,
+      "derandomized": true,
+      "elapsed_seconds": 0.3592,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-12",
+      "title": "Single-PAS (K == 1) discarded sigmoid probability drop",
+      "audit_source": "Route A simulator remediation (immunoaso/models/aso_operator.py)",
+      "affected_components": [
+        "immunoaso/models/aso_operator.py::summarize_prob_space_mix"
+      ],
+      "root_cause": "Passing K == 1 through multi-PAS softmax collapsed probabilities identically to [1.0] for both WT and ASO-bound draws, discarding the physical single-PAS cleavage probability reduction.",
+      "fix": "Added dedicated K == 1 exact float64 sigmoid probability-space mixing returning single_pas_prob_{wt,obs,drop}, setting is_single_pas=True, and explicitly setting multi-PAS competitive fields to None.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug12_single_pas_k1_sigmoid_prob_mixing",
+      "example_count": 100,
+      "derandomized": true,
+      "elapsed_seconds": 0.2548,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-13",
+      "title": "P0-B missing distal_logit anchor (d0=0.0), encode_cis_205 interference, and clip-abuse guard",
+      "audit_source": "Route A P0-B cis calibration remediation (immunoaso/models/causal_apa_v2.py)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::CisEncoderV2.score_cis_band_calibrated",
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.score_cis_band_calibrated",
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.encode_cis_205"
+      ],
+      "root_cause": "Hard-coded distal_logit=0.0 miscalibrated band log-odds relative to endogenous readthrough scale, while altering checkpoint weights or persistent buffers risked breaking strict=True loading and encode_cis_205 parity.",
+      "fix": "Added non-persistent float64 buffer cis_cal_d0 and strict float64 score_cis_band_calibrated(band, d0, clip_val) computing lse(l[b0:b1]) - lse([l[:b0], l[b1:205], d0]) without ever altering encode_cis_205 or state_dict.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug13_calibrated_cis_band_anchor_and_non_interference",
+      "example_count": 50,
+      "derandomized": true,
+      "elapsed_seconds": 5.8115,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-14",
+      "title": "P0-C hg19->hg38 1-based coordinate liftover, minus-strand transcription direction, and fake-pair fabrication",
+      "audit_source": "Route C P0-C matched-2PAS sidecar remediation (data_prep/build_phase2_matched2pas_gtex.py)",
+      "affected_components": [
+        "data_prep/build_phase2_matched2pas_gtex.py::lift_hg19_1based_base_strict",
+        "data_prep/build_phase2_matched2pas_gtex.py::classify_event_mapping_tier",
+        "data/causal_v2/phase2_pack/phase2_gtex_matched2pas.npz"
+      ],
+      "root_cause": "Off-by-one 0-based/1-based liftover errors, reversed minus-strand endpoint ordering, or fabricating a second PAS index on single-endpoint/colliding events corrupted GTEx PDUI pair alignment.",
+      "fix": "Enforced exact 1-based -> 0-based BED -> 1-based strict liftover rejecting multimap/chr-change/strand-flip, verified +/- strand coordinate ordering and <=250 bp distance, and forced (-1, -1, has_valid_pair=False) for all tier -1/2/3 rows.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug14_matched2pas_liftover_strand_and_fake_pair_prevention",
+      "example_count": 100,
+      "derandomized": true,
+      "elapsed_seconds": 0.2509,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-15",
+      "title": "GTEx held-out 6-tissue Z-score leakage and tissue-ID delta dependency in GTExLowRankHead",
+      "audit_source": "Wave 1 Track A & Route C remediation (docs/ADVERSARIAL_AUDIT_AND_REMEDIATION_20261205.md)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::GTExLowRankHead",
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.predict_gtex_pdui"
+      ],
+      "root_cause": "Standardizing GTEx 126-RBP expression across all 50 tissues leaked held-out tissue distribution statistics, and tissue-ID embedding deltas prevented genuine expression-only zero-shot cross-tissue transfer.",
+      "fix": "Standardized rbp_z strictly on the 44 seen GTEx tissues (perturbation-invariant to the 6 held-out tissues) and built decoupled GTExLowRankHead with zero tissue-ID embeddings (strictly permutation-equivariant to rbp_z).",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug15_gtex_lowrank_zero_tissue_id_and_seen44_standardization",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.3517,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-16",
+      "title": "C++17/OpenMP vs pure-Python parity bugs on lowercase, N bases, empty/edge lengths, and BPP spans",
+      "audit_source": "Wave 1 C++ kernel audit (tests/test_cpp_phase4_accel.py)",
+      "affected_components": [
+        "immunoaso/accel.py::seqs_to_onehot_ncl_batch",
+        "immunoaso/accel.py::compute_pas_geo_exact",
+        "immunoaso/accel.py::compute_pas_bio_batch",
+        "immunoaso/accel.py::bpp_tri_to_unpaired_f64"
+      ],
+      "root_cause": "Case sensitivity in bio hexamer matching zeroed bio[0] on lowercase DNA, and boundary lengths (0, 1, 19, 20, 205, 240, 1024) or degenerate BPP matrices risked divergence between C++17 and Python reference paths.",
+      "fix": "Harmonized uppercase/N/U handling, boundary span guards, and exact float32/float64 reductions across C++17/OpenMP and Python reference implementations.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug16_cpp17_vs_python_edge_case_parity",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.2012,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-17",
+      "title": "Invalid-slot padding leakage and PAS slot-shift / permutation inconsistency",
+      "audit_source": "Route A Gate 5 invariant audit (tests/test_route_a_invariants.py)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.compute_locus_base_terms",
+        "immunoaso/models/causal_apa_v2.py::ImmunoASOUnified.compose_state_logits",
+        "immunoaso/models/aso_operator.py::summarize_prob_space_mix"
+      ],
+      "root_cause": "Unmasked padded slots (K..15) could contaminate LayerNorm, attention keys, or logit means/softmax denominators when invalid slots contained non-zero values.",
+      "fix": "Applied valid_mask zeroing before/after attention blocks, -1e9 attention/softmax key masking, and valid-only normalization so +/-1e6 padding garbage, contiguous slot shifts, and PAS permutations preserve exact outputs.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug17_padding_garbage_shift_and_pas_permutation_invariance",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 1.4862,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-18",
+      "title": "Non-RFC-8259 JSON NaN/Infinity emission in evaluation artifacts",
+      "audit_source": "Route C hygiene & JSON strictness audit (tests/test_route_c_gtex_head.py, tests/test_route_c_sidecar.py)",
+      "affected_components": [
+        "data_prep/build_phase2_matched2pas_gtex.py::sanitize_json",
+        "results/*.json"
+      ],
+      "root_cause": "Python's default json.dumps emits non-standard NaN/Infinity bare literals when NumPy/float metrics are non-finite, breaking strict RFC-8259 parsers.",
+      "fix": "Sanitized all non-finite floats to JSON null via sanitize_json and enforced allow_nan=False / parse_constant rejection across every JSON artifact in results/.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug18b_sanitize_json_eliminates_nan_and_inf_rfc8259 (plus exhaustive test_bug18a_all_committed_results_jsons_strict_rfc8259)",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.3182,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-19",
+      "title": "Codex P0-1 Phase 4 ASO 9-column geometric feature layout mismatch vs Phase 2/3 training schema",
+      "audit_source": "Codex P0-1 audit (docs/CODEX_AUDIT_REPORT_20261205.md)",
+      "affected_components": [
+        "immunoaso/accel.py::compute_pas_geo_exact",
+        "immunoaso/models/aso_operator.py::evaluate_aso_on_locus"
+      ],
+      "root_cause": "Phase 4 inference constructed 8 of 9 geometric columns out of order and substituted unseen features (rank_frac, is_mid) for training features (d_p0, d_pn), inflating NEAT1 Spearman rho (+0.60 vs true -0.10) and IGHG1 amplitude by 2.6x.",
+      "fix": "Unified Phase 4 inference onto exact C++/Python compute_pas_geo_exact matching Phase 2/3 [rel, is_first, is_last, log1p(d_p0)/10, log1p(d_pn)/10, log_span/10, log1p(gap_up)/10, log1p(gap_dn)/10, log_k/3] on both strands.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug19_phase4_9col_geo_schema_exact_alignment",
+      "example_count": 100,
+      "derandomized": true,
+      "elapsed_seconds": 0.2239,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-20",
+      "title": "Wave-1 C++ P1-3 2-bit 32-mer ~0ULL sentinel collision, U/u!=T handling, and empty/unequal chem_feat lengths",
+      "audit_source": "Wave-1 C++ edge-case audit (tests/test_cpp_phase4_accel.py)",
+      "affected_components": [
+        "immunoaso/accel.py::scan_offtargets_2bit",
+        "immunoaso/accel.py::chem_feat_batch_105"
+      ],
+      "root_cause": "Using ~0ULL as both the invalid-kmer sentinel and the valid encoding of T*32 caused invalid 31/32-mers containing N to falsely match T*31/T*32; empty or unequal seq/chem strings risked buffer/length divergence in chem_feat_batch_105.",
+      "fix": "Separated validity into an explicit uint8 flag via pack_kmer_2bit_checked, normalized U/u to T in both C++ and Python, and clamped chem_feat_batch_105 length to min(len(seq), len(chem)) with safe empty-row defaults.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug20_cpp_2bit_sentinel_collision_and_case_edge_cases",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 0.2024,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-21",
+      "title": "Formal-proof boundary & masking fixes: -inf softmax masking, all-False/non-finite guards, symmetric strand bounds, empty ViennaRNA guard, PAS monotonicity, NaN base_pdui, non-contiguous span, and float64 cis_cal_d0 preservation",
+      "audit_source": "Formal Invariants & Counterexamples Audit (docs/FORMAL_INVARIANTS_AND_COUNTEREXAMPLES.md, P1-P7)",
+      "affected_components": [
+        "immunoaso/models/causal_apa_v2.py",
+        "immunoaso/models/aso_operator.py",
+        "immunoaso/accel.py",
+        "immunoaso/csrc/immunoaso_core.cpp"
+      ],
+      "root_cause": "Z3/SymPy adversarial audit uncovered 11 concrete boundary witnesses (7 root causes): -1e9 sentinel leakage on logits < -1e9 or all-False masks, +inf silent NaN, asymmetric +/- strand chromosome-end bounds, empty RNA SWIG TypeError, unsorted/zero-span PAS coordinates breaking WUI in [0,1], NaN base_pdui leakage, non-contiguous valid_mask span indexing, and float32 demotion of cis_cal_d0.",
+      "fix": "Applied surgical patches P1-P7 plus CisEncoderV2._apply float64 guard; recompiled immunoaso_core.dll; formal engine now reports 0 remaining REAL_CODE_BUGs.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug21_formal_proof_boundary_and_masking_invariants",
+      "example_count": 80,
+      "derandomized": true,
+      "elapsed_seconds": 1.15,
+      "status": "PASS"
+    },
+    {
+      "bug_id": "BUG-22",
+      "title": "Padded production training-loss KL NaN under -inf logits, CisEncoderV2._apply recurse/meta safety, and native prob-mix input validation",
+      "audit_source": "Codex CLI (gpt-6.2-astra) Gate 2 Independent Audit",
+      "affected_components": [
+        "train/causal_v2/train_immunoaso_unified.py::compute_masked_pas_kl",
+        "immunoaso/models/causal_apa_v2.py::CisEncoderV2._apply",
+        "immunoaso/accel.py::softmax_prob_mix_summary_f64"
+      ],
+      "root_cause": "Computing F.log_softmax on -inf padded logits before masking evaluated 0*(+inf)=NaN in training KL; CisEncoderV2._apply omitted recurse and called .item() on meta tensors; softmax_prob_mix_summary_f64 dispatched without checking M>=1, K match, or target_pas_idx bounds.",
+      "fix": "Routed padded KL through mask-aware compute_masked_pas_kl, preserved recurse/meta compatibility in CisEncoderV2._apply, and enforced strict shape/index checks before C++/Python dispatch.",
+      "hypothesis_property_test": "TestBugRegressionProperties.test_bug22_padded_training_kl_backward_meta_apply_and_probmix_guards",
+      "example_count": 40,
+      "derandomized": true,
+      "status": "PASS"
+    }
+  ]
+}

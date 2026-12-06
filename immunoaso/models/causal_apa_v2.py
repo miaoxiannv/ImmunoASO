@@ -17,9 +17,47 @@ Phase 1 Module: `CisEncoder` (f_cis)
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+
+def _safe_masked_logits_and_softmax(
+    raw_logits: torch.Tensor,
+    valid_mask: torch.Tensor,
+    dim: int = -1,
+    check_finite: bool = True,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Numerically exact masked softmax free of `-1e9` sentinel leakage, all-False uniform
+    `1/K` leakage, and non-finite valid-logit NaN propagation.
+    """
+    vm = valid_mask.bool()
+    if check_finite and raw_logits.is_floating_point():
+        if not torch.isfinite(raw_logits.masked_fill(~vm, 0.0)).all():
+            raise ValueError("Non-finite logit encountered on a valid PAS slot")
+    has_valid = vm.any(dim=dim, keepdim=True)
+    logits = raw_logits.masked_fill(~vm, float("-inf"))
+    safe_for_sm = torch.where(has_valid, logits, torch.zeros_like(logits))
+    probs = torch.where(has_valid, F.softmax(safe_for_sm, dim=dim), torch.zeros_like(logits))
+    probs = probs * vm.to(probs.dtype)
+    return logits, probs
+
+
+def _safe_masked_log_softmax(
+    masked_logits: torch.Tensor,
+    valid_mask: torch.Tensor,
+    dim: int = -1,
+) -> torch.Tensor:
+    """NaN-free log-softmax on valid slots (0.0 on invalid slots and all-False rows)."""
+    vm = valid_mask.bool()
+    has_valid = vm.any(dim=dim, keepdim=True)
+    safe_in = torch.where(has_valid, masked_logits, torch.zeros_like(masked_logits))
+    lsm = F.log_softmax(safe_in, dim=dim)
+    return torch.where(vm, lsm, torch.zeros_like(lsm))
 
 
 class SEBlock1d(nn.Module):
@@ -333,6 +371,23 @@ class CisEncoderV2(nn.Module):
         # Library-specific 206-dim technical deviation bias (zero-centered across libs; DROPPED at inference!)
         self.lib_bias_206 = nn.Embedding(n_libraries, seq_len + 1)
         nn.init.zeros_(self.lib_bias_206.weight)
+        # Non-persistent scalar distal anchor for calibrated band readout (excluded from state_dict)
+        self.register_buffer("cis_cal_d0", torch.tensor(0.0, dtype=torch.float64), persistent=False)
+
+    def _apply(self, fn, recurse: bool = True):
+        has_buf = (
+            hasattr(self, "cis_cal_d0")
+            and isinstance(self.cis_cal_d0, torch.Tensor)
+            and self.cis_cal_d0.numel() == 1
+        )
+        old_d0 = float(self.cis_cal_d0.item()) if (has_buf and self.cis_cal_d0.device.type != "meta") else None
+        res = super()._apply(fn, recurse=recurse)
+        if has_buf and self.cis_cal_d0.dtype != torch.float64:
+            if self.cis_cal_d0.device.type == "meta":
+                self.cis_cal_d0 = torch.empty((), dtype=torch.float64, device="meta")
+            elif old_d0 is not None:
+                self.cis_cal_d0 = torch.tensor(old_d0, dtype=torch.float64, device=self.cis_cal_d0.device)
+        return res
 
     def centered_lib_bias_table(self) -> torch.Tensor:
         w = self.lib_bias_206.weight
@@ -382,6 +437,46 @@ class CisEncoderV2(nn.Module):
     @torch.no_grad()
     def score_cis_strength(self, x_oh: torch.Tensor) -> torch.Tensor:
         return self.forward(x_oh.float(), lib_ids=None)["f_cis"]
+
+    def score_cis_band_calibrated(
+        self,
+        x_oh: torch.Tensor,
+        band: tuple[int, int] = (80, 110),
+        d0: float | None = None,
+        clip_val: float | None = None,
+    ) -> torch.Tensor:
+        """
+        Calibrated library-free cleavage-band log-odds readout in strict float64.
+
+        Runs `self.forward(x_oh.float(), lib_ids=None)`, replaces ONLY index 205
+        (`distal_logit`) with scalar `d0`, and keeps all out-of-band cleavage positions
+        (`0:b0` and `b1:seq_len`) plus index 205 (`d0`) in the denominator:
+            lse_in  = logsumexp(l[:, b0:b1])
+            lse_out = logsumexp([l[:, :b0], l[:, b1:seq_len], d0])
+            return lse_in - lse_out
+
+        When `d0 is None`, uses the module's non-persistent `cis_cal_d0` buffer (default 0.0).
+        """
+        b0, b1 = int(band[0]), int(band[1])
+        if not (0 <= b0 < b1 <= self.seq_len):
+            raise ValueError(f"Invalid cleavage band ({b0}, {b1}) for seq_len={self.seq_len}")
+        d0_val = float(self.cis_cal_d0.item()) if d0 is None else float(d0)
+        oc = self.forward(x_oh.float(), lib_ids=None)
+        l205 = oc["logits_206"][:, : self.seq_len].to(torch.float64)
+        d0_col = torch.full(
+            (l205.size(0), 1),
+            d0_val,
+            device=l205.device,
+            dtype=torch.float64,
+        )
+        lse_in = torch.logsumexp(l205[:, b0:b1], dim=-1)
+        l_out = torch.cat([l205[:, :b0], l205[:, b1 : self.seq_len], d0_col], dim=-1)
+        lse_out = torch.logsumexp(l_out, dim=-1)
+        score = lse_in - lse_out
+        if clip_val is not None:
+            c = float(clip_val)
+            score = score.clamp(-c, c)
+        return score
 
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters())
@@ -436,10 +531,13 @@ class GeoCompetitiveAttentionBlock(nn.Module):
         pb = self.pair_bias(pair_feat).permute(0, 3, 1, 2)  # (B, H, K, K)
         attn_logits = attn_logits + pb
 
-        # Mask invalid key positions
-        key_mask = (~valid_mask).unsqueeze(1).unsqueeze(2)  # (B, 1, 1, K)
-        attn_logits = attn_logits.masked_fill(key_mask, -1e9)
-        attn = F.softmax(attn_logits, dim=-1)
+        # Mask invalid key positions (exact -inf masking with all-False row guard)
+        key_valid = valid_mask.bool().unsqueeze(1).unsqueeze(2)  # (B, 1, 1, K)
+        has_valid = key_valid.any(dim=-1, keepdim=True)
+        attn_logits = attn_logits.masked_fill(~key_valid, float("-inf"))
+        safe_attn_logits = torch.where(has_valid, attn_logits, torch.zeros_like(attn_logits))
+        attn = torch.where(has_valid, F.softmax(safe_attn_logits, dim=-1), torch.zeros_like(attn_logits))
+        attn = attn * key_valid.to(attn.dtype)
         attn = self.drop(attn)
 
         out = torch.matmul(attn, v).transpose(1, 2).contiguous().view(B, K, D)
@@ -609,8 +707,7 @@ class CausalAPAv2Endogenous(nn.Module):
         n_valid = vm.sum(dim=-1, keepdim=True).clamp_min(1.0)
         mean_cis = (f_cis * vm).sum(dim=-1, keepdim=True) / n_valid
         rel_cis = (f_cis - mean_cis) * vm
-        pure_cis_logits = f_cis.masked_fill(~valid_mask, -1e9)
-        pure_cis_p = F.softmax(pure_cis_logits, dim=-1) * vm
+        _, pure_cis_p = _safe_masked_logits_and_softmax(f_cis, valid_mask, dim=-1)
 
         kin_feats = torch.stack([
             f_cis * 0.25,
@@ -669,8 +766,7 @@ class CausalAPAv2Endogenous(nn.Module):
         wui_w = wui_weights.float()
 
         if a_rbp is None:
-            logits = s_base.masked_fill(~valid_mask, -1e9)
-            probs = F.softmax(logits, dim=-1)
+            logits, probs = _safe_masked_logits_and_softmax(s_base, valid_mask, dim=-1)
             wui = (probs * wui_w).sum(dim=-1)
             return {"logits": logits, "probs": probs, "wui": wui}
 
@@ -679,8 +775,7 @@ class CausalAPAv2Endogenous(nn.Module):
             t3 = torch.einsum("bkr,br->bk", phi, a_rbp.float())
             if global_len is not None:
                 t3 = t3 + global_len.float().unsqueeze(-1) * (rel_pos - 0.5)
-            logits = (s_base + t3).masked_fill(~valid_mask, -1e9)
-            probs = F.softmax(logits, dim=-1)
+            logits, probs = _safe_masked_logits_and_softmax(s_base + t3, valid_mask, dim=-1)
             wui = (probs * wui_w).sum(dim=-1)
             return {"logits": logits, "probs": probs, "wui": wui, "term3_state": t3}
         else:
@@ -688,8 +783,7 @@ class CausalAPAv2Endogenous(nn.Module):
             t3 = torch.einsum("bkr,btr->btk", phi, a_rbp.float())
             if global_len is not None:
                 t3 = t3 + global_len.float().unsqueeze(-1) * (rel_pos.unsqueeze(1) - 0.5)
-            logits = (s_base.unsqueeze(1) + t3).masked_fill(~valid_mask.unsqueeze(1), -1e9)
-            probs = F.softmax(logits, dim=-1)
+            logits, probs = _safe_masked_logits_and_softmax(s_base.unsqueeze(1) + t3, valid_mask.unsqueeze(1), dim=-1)
             wui = (probs * wui_w.unsqueeze(1)).sum(dim=-1)  # (B, T)
             return {"logits": logits, "probs": probs, "wui": wui, "term3_state": t3}
 
@@ -953,15 +1047,14 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
             )
 
         ds_kd = ds_kd * vm_f
-        s_kd = (s_ctrl + ds_kd).masked_fill(~vm, -1e9)
-        p_kd = F.softmax(s_kd, dim=-1)
+        s_kd, p_kd = _safe_masked_logits_and_softmax(s_ctrl + ds_kd, vm, dim=-1)
         wui_kd = (p_kd * wui_w).sum(dim=-1)
         delta_wui = wui_kd - wui_ctrl
 
         # Exact numerically stable KL(p_kd || p_ctrl) (zero log(0) / 0*inf risk!)
-        log_p_kd = F.log_softmax(s_kd, dim=-1)
-        log_p_ctrl = F.log_softmax(s_ctrl, dim=-1)
-        kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
+        log_p_kd = _safe_masked_log_softmax(s_kd, vm, dim=-1)
+        log_p_ctrl = _safe_masked_log_softmax(s_ctrl, vm, dim=-1)
+        kl_diff = (log_p_kd - log_p_ctrl) * vm_f
         kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
 
         # 6 strictly perturbation-response & target-RBP binding features (ZERO gini_comp / baseline entropy!)
@@ -1033,13 +1126,12 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
         ds_pos = torch.einsum("bkd,bd->bk", z_cpa, w_p) * u_c
         ds_kd = (ds_feat + ds_pos + gl_m.unsqueeze(-1) * u_c) * vm_f
 
-        s_kd = (s_ctrl + ds_kd).masked_fill(~vm, -1e9)
-        p_kd = F.softmax(s_kd, dim=-1)
+        s_kd, p_kd = _safe_masked_logits_and_softmax(s_ctrl + ds_kd, vm, dim=-1)
         wui_kd = (p_kd * wui_w).sum(dim=-1)
         delta_wui = wui_kd - wui_ctrl
-        log_p_kd = F.log_softmax(s_kd, dim=-1)
-        log_p_ctrl = F.log_softmax(s_ctrl, dim=-1)
-        kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
+        log_p_kd = _safe_masked_log_softmax(s_kd, vm, dim=-1)
+        log_p_ctrl = _safe_masked_log_softmax(s_ctrl, vm, dim=-1)
+        kl_diff = (log_p_kd - log_p_ctrl) * vm_f
         kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
 
         # 6 strictly perturbation-response & Core-CPA biophysical features (ZERO gini_comp / baseline entropy!)
@@ -1093,6 +1185,403 @@ class CausalAPAv2Interventional(CausalAPAv2Endogenous):
             + 5e-3 * ((self.cpa_feat_w ** 2).mean() + (self.cpa_pos_w ** 2).mean())
             + 5e-2 * (self.cpa_global_len ** 2).sum()  # per-subunit ridge forces Core-CPA biophysical features to carry rank!
         )
+
+
+# ==============================================================================
+# Route C: Decoupled GTEx-Blind Low-Rank Tissue-APA Head (`GTExLowRankHead`)
+# ==============================================================================
+GTEX_LOWRANK_FEATURE_VERSION = 1
+
+GTEX_ALL_FEATURE_SPEC = (
+    "cov_wui_rloc:126",
+    "cov_wui_rwid:126",
+    "var_wui:1",
+    "bio_mean:8",
+    "log1p_span_bp:1",
+    "n_valid_pas:1",
+)
+
+GTEX_PAIR_FEATURE_SPEC = (
+    "diff_rloc_dist_minus_prox:126",
+    "diff_rwid_dist_minus_prox:126",
+    "diff_bio_dist_minus_prox:8",
+    "rel_pos_prox:1",
+    "rel_pos_dist:1",
+    "log1p_pair_dist_bp:1",
+    "diff_f_cis_dist_minus_prox:1",
+)
+
+
+def build_gtex_all_locus_features(
+    f_cis: torch.Tensor,          # (B, K) strictly GTEx-blind CisEncoderV2 f_cis
+    bio: torch.Tensor,            # (B, K, 8)
+    rbp_loc: torch.Tensor,        # (B, K, 126) strictly GTEx-blind RBPFoundationEncoder1024
+    rbp_wid: torch.Tensor,        # (B, K, 126)
+    pas_coords: torch.Tensor,     # (B, K) int64
+    wui_weights: torch.Tensor,    # (B, K) float
+    valid_mask: torch.Tensor,     # (B, K) bool
+) -> torch.Tensor:
+    """
+    Build 263-dim 100% GTEx-blind locus feature matrix matching Diagnostic Gate P0-C:
+      [Cov_{p_cis}(wui_w, rloc) (126),
+       Cov_{p_cis}(wui_w, rwid) (126),
+       Var_{p_cis}(wui_w)       (1),
+       E_{p_cis}[bio]           (8),
+       log1p(span_bp)           (1),
+       n_valid_pas              (1)]
+    Uses strict float64 softmax and exact int64 coordinate subtraction.
+    """
+    vm = valid_mask.bool()
+    vm_f64 = vm.to(torch.float64)
+    _, p_cis = _safe_masked_logits_and_softmax(f_cis.to(torch.float64), vm, dim=-1)
+
+    ww64 = wui_weights.to(torch.float64) * vm_f64
+    w_mean = (p_cis * ww64).sum(dim=-1, keepdim=True)
+    w_dev = (ww64 - w_mean) * vm_f64
+    var_w = (p_cis * (w_dev ** 2)).sum(dim=-1, keepdim=True)  # (B, 1)
+
+    pw = p_cis * w_dev  # (B, K)
+    cov_rloc = torch.einsum("bk,bkr->br", pw, rbp_loc.to(torch.float64))
+    cov_rwid = torch.einsum("bk,bkr->br", pw, rbp_wid.to(torch.float64))
+    bio_mean = torch.einsum("bk,bkd->bd", p_cis, bio.to(torch.float64))
+
+    n_valid_raw = vm.sum(dim=-1)  # (B,)
+    has_valid = n_valid_raw > 0
+    coords_i64 = pas_coords.to(torch.int64)
+    i64_max = torch.iinfo(torch.int64).max
+    i64_min = torch.iinfo(torch.int64).min
+    c_min = torch.where(vm, coords_i64, torch.full_like(coords_i64, i64_max)).amin(dim=-1)
+    c_max = torch.where(vm, coords_i64, torch.full_like(coords_i64, i64_min)).amax(dim=-1)
+    span_i64 = torch.where(has_valid, c_max, torch.zeros_like(c_max)) - torch.where(
+        has_valid, c_min, torch.zeros_like(c_min)
+    )
+    span_bp = span_i64.to(torch.float64)
+    log1p_span = torch.log1p(span_bp).unsqueeze(-1)
+    n_valid_f = n_valid_raw.clamp_min(1).to(torch.float64).unsqueeze(-1) * has_valid.to(torch.float64).unsqueeze(-1)
+
+    x_all = torch.cat([cov_rloc, cov_rwid, var_w, bio_mean, log1p_span, n_valid_f], dim=-1)
+    return x_all.to(torch.float32)
+
+
+def build_gtex_pair_features(
+    f_cis: torch.Tensor,          # (B, K) strictly GTEx-blind CisEncoderV2 f_cis
+    bio: torch.Tensor,            # (B, K, 8)
+    rbp_loc: torch.Tensor,        # (B, K, 126) strictly GTEx-blind RBPFoundationEncoder1024
+    rbp_wid: torch.Tensor,        # (B, K, 126)
+    pas_coords: torch.Tensor,     # (B, K) int64
+    wui_weights: torch.Tensor,    # (B, K) float (equals rel_pos)
+    prox_pas_idx: torch.Tensor,   # (B,) int
+    dist_pas_idx: torch.Tensor,   # (B,) int
+    has_valid_pair: torch.Tensor | None = None,  # Optional (B,) bool mask
+) -> torch.Tensor:
+    """
+    Build 264-dim 100% GTEx-blind event-aligned matched-2PAS directional feature matrix:
+      [rloc[dist] - rloc[prox]  (126),
+       rwid[dist] - rwid[prox]  (126),
+       bio[dist]  - bio[prox]   (8),
+       rel_pos_prox             (1),
+       rel_pos_dist             (1),
+       log1p(dist_bp)           (1),
+       f_cis[dist] - f_cis[prox](1)]
+    Non-pair rows (has_valid_pair == False or invalid indices) are cleanly zeroed.
+    """
+    B, K = f_cis.shape
+    dev = f_cis.device
+    ar = torch.arange(B, device=dev, dtype=torch.long)
+    pi = prox_pas_idx.to(device=dev, dtype=torch.long)
+    di = dist_pas_idx.to(device=dev, dtype=torch.long)
+    valid_p = (pi >= 0) & (di >= 0) & (pi < K) & (di < K) & (pi < di)
+    if has_valid_pair is not None:
+        valid_p = valid_p & has_valid_pair.to(device=dev, dtype=torch.bool)
+
+    pi_safe = pi.clamp(0, K - 1)
+    di_safe = di.clamp(0, K - 1)
+
+    diff_rloc = (rbp_loc[ar, di_safe] - rbp_loc[ar, pi_safe]).to(torch.float64)
+    diff_rwid = (rbp_wid[ar, di_safe] - rbp_wid[ar, pi_safe]).to(torch.float64)
+    diff_bio = (bio[ar, di_safe] - bio[ar, pi_safe]).to(torch.float64)
+    rel_p = wui_weights[ar, pi_safe].to(torch.float64).unsqueeze(-1)
+    rel_d = wui_weights[ar, di_safe].to(torch.float64).unsqueeze(-1)
+    coords_i64 = pas_coords.to(torch.int64)
+    dist_bp = (coords_i64[ar, di_safe] - coords_i64[ar, pi_safe]).abs().to(torch.float64)
+    log1p_dist = torch.log1p(dist_bp).unsqueeze(-1)
+    diff_fcis = (f_cis[ar, di_safe] - f_cis[ar, pi_safe]).to(torch.float64).unsqueeze(-1)
+
+    x_pair = torch.cat([diff_rloc, diff_rwid, diff_bio, rel_p, rel_d, log1p_dist, diff_fcis], dim=-1)
+    x_pair = x_pair * valid_p.to(torch.float64).unsqueeze(-1)
+    return x_pair.to(torch.float32)
+
+
+class GTExLowRankHead(nn.Module):
+    """
+    Decoupled Zero-Shot GTEx Cross-Tissue PDUI Low-Rank Bilinear Head (Route C).
+
+    Strictly zero tissue-ID delta/embeddings: tissue variation is driven 100% by
+    126-RBP expression `z_t` standardized strictly on the 44 seen GTEx tissues:
+      - Tissue mean shift:       mu(z_t) = mean_bias + z_t @ mean_w
+      - Low-rank gene x tissue:  R(x_g, z_t) = (x_g_norm @ U) @ (z_t @ V + factor_bias)^T
+      - Supports BOTH:
+          * ALL-locus path (263-dim GTEx-blind features for any multi-PAS locus)
+          * Matched-2PAS PAIR path (264-dim directional dist - prox features when
+            `has_valid_pair == True`)
+          * Hybrid routing (PAIR on `has_valid_pair`, ALL on remaining loci)
+      - Supports either linear PDUI-space (`readout_space="pdui"`) or logit-PDUI space
+        (`readout_space="logit_pdui"`), selected strictly via 26-organ LOO on chr18-19.
+    """
+
+    def __init__(
+        self,
+        n_rbps: int = 126,
+        d_all: int = 263,
+        d_pair: int = 264,
+        rank_all: int = 4,
+        rank_pair: int = 4,
+        x_clip: float = 8.0,
+        readout_space: str = "pdui",
+        default_route: str = "hybrid",
+        logit_eps: float = 0.02,
+    ):
+        super().__init__()
+        if readout_space not in ("pdui", "logit_pdui"):
+            raise ValueError(f"Unsupported readout_space: {readout_space}")
+        if default_route not in ("all", "pair", "hybrid"):
+            raise ValueError(f"Unsupported default_route: {default_route}")
+
+        self.n_rbps = int(n_rbps)
+        self.d_all = int(d_all)
+        self.d_pair = int(d_pair)
+        self.rank_all = int(rank_all)
+        self.rank_pair = int(rank_pair)
+        self.x_clip = float(x_clip)
+        self.readout_space = str(readout_space)
+        self.default_route = str(default_route)
+        self.logit_eps = float(logit_eps)
+        self.feature_spec_all = GTEX_ALL_FEATURE_SPEC
+        self.feature_spec_pair = GTEX_PAIR_FEATURE_SPEC
+
+        # Persistent standardization & version buffers (fitted strictly on 44 seen tissues & chr1-17)
+        self.register_buffer("feature_schema_version", torch.tensor(GTEX_LOWRANK_FEATURE_VERSION, dtype=torch.int64))
+        self.register_buffer("is_fitted", torch.tensor(False, dtype=torch.bool))
+        self.register_buffer("has_pair_path", torch.tensor(False, dtype=torch.bool))
+        self.register_buffer("rbp_z_mean", torch.zeros(self.n_rbps, dtype=torch.float32))
+        self.register_buffer("rbp_z_std", torch.ones(self.n_rbps, dtype=torch.float32))
+        self.register_buffer("x_all_mean", torch.zeros(self.d_all, dtype=torch.float32))
+        self.register_buffer("x_all_std", torch.ones(self.d_all, dtype=torch.float32))
+        self.register_buffer("x_pair_mean", torch.zeros(self.d_pair, dtype=torch.float32))
+        self.register_buffer("x_pair_std", torch.ones(self.d_pair, dtype=torch.float32))
+
+        # Shared / ALL-path tissue mean head: mu(z_t) = mean_bias + z_t @ mean_w
+        self.mean_bias = nn.Parameter(torch.tensor(0.0, dtype=torch.float32))
+        self.mean_w = nn.Parameter(torch.zeros(self.n_rbps, dtype=torch.float32))
+        # PAIR-path tissue mean head (may match ALL-path or be fitted on has_valid_pair loci)
+        self.mean_bias_pair = nn.Parameter(torch.tensor(0.0, dtype=torch.float32))
+        self.mean_w_pair = nn.Parameter(torch.zeros(self.n_rbps, dtype=torch.float32))
+
+        # Static GTEx-blind gene-baseline ridge predictors (base_pdui_g or base_logit_g)
+        self.base_bias_all = nn.Parameter(torch.tensor(0.5, dtype=torch.float32))
+        self.base_w_all = nn.Parameter(torch.zeros(self.d_all, dtype=torch.float32))
+        self.base_bias_pair = nn.Parameter(torch.tensor(0.5, dtype=torch.float32))
+        self.base_w_pair = nn.Parameter(torch.zeros(self.d_pair, dtype=torch.float32))
+
+        # Low-rank gene projection U and tissue projection V + factor intercepts
+        self.U_all = nn.Parameter(torch.zeros(self.d_all, self.rank_all, dtype=torch.float32))
+        self.V_all = nn.Parameter(torch.zeros(self.n_rbps, self.rank_all, dtype=torch.float32))
+        self.factor_bias_all = nn.Parameter(torch.zeros(self.rank_all, dtype=torch.float32))
+
+        self.U_pair = nn.Parameter(torch.zeros(self.d_pair, self.rank_pair, dtype=torch.float32))
+        self.V_pair = nn.Parameter(torch.zeros(self.n_rbps, self.rank_pair, dtype=torch.float32))
+        self.factor_bias_pair = nn.Parameter(torch.zeros(self.rank_pair, dtype=torch.float32))
+
+        # Single monotonic PDUI calibration scalars (preserving mu(z_t) without cancellation)
+        self.cal_scale_all = nn.Parameter(torch.tensor(1.0, dtype=torch.float32))
+        self.cal_shift_all = nn.Parameter(torch.tensor(0.0, dtype=torch.float32))
+        self.cal_scale_pair = nn.Parameter(torch.tensor(1.0, dtype=torch.float32))
+        self.cal_shift_pair = nn.Parameter(torch.tensor(0.0, dtype=torch.float32))
+
+    def get_config(self) -> dict[str, Any]:
+        return {
+            "n_rbps": self.n_rbps,
+            "d_all": self.d_all,
+            "d_pair": self.d_pair,
+            "rank_all": self.rank_all,
+            "rank_pair": self.rank_pair,
+            "x_clip": self.x_clip,
+            "readout_space": self.readout_space,
+            "default_route": self.default_route,
+            "logit_eps": self.logit_eps,
+        }
+
+    def standardize_rbp_expr(self, rbp_expr: torch.Tensor, input_is_standardized: bool = True) -> torch.Tensor:
+        """Standardize tissue RBP log2(TPM+1) expression using seen-44 training statistics."""
+        z = rbp_expr.to(device=self.rbp_z_mean.device, dtype=torch.float32)
+        if z.ndim == 1:
+            z = z.unsqueeze(0)
+        if input_is_standardized:
+            return torch.nan_to_num(z, nan=0.0, posinf=0.0, neginf=0.0)
+        mu = self.rbp_z_mean.unsqueeze(0)
+        sd = self.rbp_z_std.clamp_min(1e-6).unsqueeze(0)
+        z_clean = torch.where(torch.isfinite(z), z, mu.expand_as(z))
+        return (z_clean - mu) / sd
+
+    def _standardize_x(self, x: torch.Tensor, mean_buf: torch.Tensor, std_buf: torch.Tensor) -> torch.Tensor:
+        xf = x.to(device=mean_buf.device, dtype=torch.float32)
+        mu = mean_buf.unsqueeze(0)
+        sd = std_buf.clamp_min(1e-6).unsqueeze(0)
+        x_imp = torch.where(torch.isfinite(xf), xf, mu.expand_as(xf))
+        return ((x_imp - mu) / sd).clamp(-self.x_clip, self.x_clip)
+
+    def _score_branch(
+        self,
+        x_norm: torch.Tensor,           # (B, D)
+        z_t: torch.Tensor,              # (T, R)
+        mean_bias: torch.Tensor,
+        mean_w: torch.Tensor,
+        base_bias: torch.Tensor,
+        base_w: torch.Tensor,
+        U: torch.Tensor,                # (D, r)
+        V: torch.Tensor,                # (R, r)
+        factor_bias: torch.Tensor,      # (r,)
+        cal_scale: torch.Tensor,
+        cal_shift: torch.Tensor,
+        base_pdui: torch.Tensor | None = None,
+        clamp_pdui: bool = True,
+    ) -> dict[str, torch.Tensor]:
+        # Compute in float64 for exact reproducibility across CPU/GPU
+        x64 = x_norm.to(torch.float64)
+        z64 = z_t.to(torch.float64)
+        mu_t = mean_bias.to(torch.float64) + torch.matmul(z64, mean_w.to(torch.float64))  # (T,)
+        g_proj = torch.matmul(x64, U.to(torch.float64))                                   # (B, r)
+        t_proj = torch.matmul(z64, V.to(torch.float64)) + factor_bias.to(torch.float64)   # (T, r)
+        interaction = torch.matmul(g_proj, t_proj.transpose(0, 1))                        # (B, T)
+
+        if base_pdui is not None:
+            bp = base_pdui.to(device=x_norm.device, dtype=torch.float64)
+            if bp.ndim == 1:
+                bp = bp.unsqueeze(-1)
+            bp = torch.where(torch.isfinite(bp), bp, torch.full_like(bp, 0.5))
+            if self.readout_space == "logit_pdui":
+                bp_cl = bp.clamp(self.logit_eps, 1.0 - self.logit_eps)
+                base_g = torch.log(bp_cl / (1.0 - bp_cl))
+            else:
+                base_g = bp.clamp(0.05, 0.95)
+        else:
+            raw_base = (base_bias.to(torch.float64) + torch.matmul(x64, base_w.to(torch.float64))).unsqueeze(-1)
+            base_g = raw_base.clamp(0.05, 0.95) if self.readout_space == "pdui" else raw_base.clamp(-4.0, 4.0)
+
+        cs = cal_scale.to(torch.float64)
+        cb = cal_shift.to(torch.float64)
+        linear_out = base_g + cs * (mu_t.unsqueeze(0) + interaction) + cb
+        if self.readout_space == "logit_pdui":
+            pdui = torch.sigmoid(linear_out)
+        else:
+            pdui = linear_out.clamp(0.0, 1.0) if clamp_pdui else linear_out
+
+        return {
+            "pdui": pdui.to(torch.float32),
+            "pdui_linear": linear_out.to(torch.float32),
+            "base_g": base_g.squeeze(-1).to(torch.float32),
+            "mu_tissue": mu_t.to(torch.float32),
+            "interaction": interaction.to(torch.float32),
+        }
+
+    def forward(
+        self,
+        rbp_expr: torch.Tensor,
+        x_all: torch.Tensor | None = None,
+        x_pair: torch.Tensor | None = None,
+        has_valid_pair: torch.Tensor | None = None,
+        input_is_standardized: bool = True,
+        route: str | None = None,
+        base_pdui: torch.Tensor | None = None,
+        clamp_pdui: bool = True,
+    ) -> dict[str, Any]:
+        """
+        Predict zero-shot GTEx PDUI for `(B, T)` loci x tissues using strictly RBP expression `z_t`.
+        """
+        use_route = self.default_route if route is None else str(route)
+        if use_route not in ("all", "pair", "hybrid", "mean_only"):
+            raise ValueError(f"Unsupported route: {use_route}")
+        if x_all is None and x_pair is None:
+            raise ValueError("At least one of x_all or x_pair must be provided")
+
+        squeeze_t = rbp_expr.ndim == 1
+        z_t = self.standardize_rbp_expr(rbp_expr, input_is_standardized=input_is_standardized)  # (T, R)
+        out: dict[str, Any] = {"route_used": use_route, "readout_space": self.readout_space}
+
+        all_res = None
+        if x_all is not None:
+            x_all_n = self._standardize_x(x_all, self.x_all_mean, self.x_all_std)
+            all_res = self._score_branch(
+                x_all_n, z_t,
+                self.mean_bias, self.mean_w,
+                self.base_bias_all, self.base_w_all,
+                self.U_all, self.V_all, self.factor_bias_all,
+                self.cal_scale_all, self.cal_shift_all,
+                base_pdui=base_pdui, clamp_pdui=clamp_pdui,
+            )
+            out["pdui_all"] = all_res["pdui"].squeeze(-1) if squeeze_t else all_res["pdui"]
+            out["pdui_all_linear"] = all_res["pdui_linear"].squeeze(-1) if squeeze_t else all_res["pdui_linear"]
+            out["mu_tissue"] = all_res["mu_tissue"].squeeze(0) if squeeze_t else all_res["mu_tissue"]
+            out["interaction_all"] = all_res["interaction"].squeeze(-1) if squeeze_t else all_res["interaction"]
+
+        pair_res = None
+        if x_pair is not None:
+            x_pair_n = self._standardize_x(x_pair, self.x_pair_mean, self.x_pair_std)
+            pair_res = self._score_branch(
+                x_pair_n, z_t,
+                self.mean_bias_pair, self.mean_w_pair,
+                self.base_bias_pair, self.base_w_pair,
+                self.U_pair, self.V_pair, self.factor_bias_pair,
+                self.cal_scale_pair, self.cal_shift_pair,
+                base_pdui=base_pdui, clamp_pdui=clamp_pdui,
+            )
+            out["pdui_pair"] = pair_res["pdui"].squeeze(-1) if squeeze_t else pair_res["pdui"]
+            out["pdui_pair_linear"] = pair_res["pdui_linear"].squeeze(-1) if squeeze_t else pair_res["pdui_linear"]
+            out["mu_tissue_pair"] = pair_res["mu_tissue"].squeeze(0) if squeeze_t else pair_res["mu_tissue"]
+            out["interaction_pair"] = pair_res["interaction"].squeeze(-1) if squeeze_t else pair_res["interaction"]
+
+        if use_route == "mean_only":
+            B = x_all.size(0) if x_all is not None else x_pair.size(0)
+            mu_t = self.mean_bias.to(torch.float64) + torch.matmul(z_t.to(torch.float64), self.mean_w.to(torch.float64))
+            lin_m = self.base_bias_all.to(torch.float64) + mu_t.unsqueeze(0).expand(B, -1)
+            if self.readout_space == "logit_pdui":
+                p_m = torch.sigmoid(lin_m)
+            else:
+                p_m = lin_m.clamp(0.0, 1.0) if clamp_pdui else lin_m
+            p_m32 = p_m.to(torch.float32)
+            lin_m32 = lin_m.to(torch.float32)
+            out["pdui"] = p_m32.squeeze(-1) if squeeze_t else p_m32
+            out["pdui_linear"] = lin_m32.squeeze(-1) if squeeze_t else lin_m32
+            out["interaction"] = torch.zeros_like(out["pdui"])
+            return out
+
+        if use_route == "all" or (use_route == "hybrid" and (pair_res is None or not bool(self.has_pair_path.item()))):
+            if all_res is None:
+                raise ValueError("x_all is required for route='all'")
+            p_sel = all_res["pdui"]
+            pl_sel = all_res["pdui_linear"]
+            int_sel = all_res["interaction"]
+        elif use_route == "pair":
+            if pair_res is None:
+                raise ValueError("x_pair is required for route='pair'")
+            p_sel = pair_res["pdui"]
+            pl_sel = pair_res["pdui_linear"]
+            int_sel = pair_res["interaction"]
+        else:
+            # Hybrid routing: PAIR head where has_valid_pair is True, ALL head elsewhere
+            if all_res is None or pair_res is None:
+                raise ValueError("Both x_all and x_pair are required for route='hybrid'")
+            if has_valid_pair is None:
+                raise ValueError("has_valid_pair mask is required for route='hybrid'")
+            m_pair = has_valid_pair.to(device=all_res["pdui"].device, dtype=torch.bool).unsqueeze(-1)
+            p_sel = torch.where(m_pair, pair_res["pdui"], all_res["pdui"])
+            pl_sel = torch.where(m_pair, pair_res["pdui_linear"], all_res["pdui_linear"])
+            int_sel = torch.where(m_pair, pair_res["interaction"], all_res["interaction"])
+
+        out["pdui"] = p_sel.squeeze(-1) if squeeze_t else p_sel
+        out["pdui_linear"] = pl_sel.squeeze(-1) if squeeze_t else pl_sel
+        out["interaction"] = int_sel.squeeze(-1) if squeeze_t else int_sel
+        return out
 
 
 # ==============================================================================
@@ -1151,6 +1640,7 @@ class ImmunoASOUnified(nn.Module):
         n_kd_cells: int = 3,
         n_core_cpa: int = 10,
         cpa_partner_indices: tuple[int, ...] = (11, 12, 13, 76),
+        gtex_lowrank_config: dict | None = None,
     ):
         super().__init__()
         self.use_h1kb = False
@@ -1282,6 +1772,23 @@ class ImmunoASOUnified(nn.Module):
         self.kd_labrat_mag_raw = nn.Parameter(torch.tensor(0.5))
         self.kd_dir_temp_raw = nn.Parameter(torch.tensor(2.5))
 
+        # ---- Route C: Decoupled Zero-Shot GTEx Low-Rank Head (NO tissue-ID delta!) ----
+        default_gtex_lr_cfg = {
+            "n_rbps": self.n_rbps,
+            "d_all": 263,
+            "d_pair": 264,
+            "rank_all": 4,
+            "rank_pair": 4,
+            "x_clip": 8.0,
+            "readout_space": "pdui",
+            "default_route": "hybrid",
+            "logit_eps": 0.02,
+        }
+        if gtex_lowrank_config is not None:
+            default_gtex_lr_cfg.update(gtex_lowrank_config)
+        self.gtex_lowrank_config = default_gtex_lr_cfg
+        self.gtex_lowrank_head = GTExLowRankHead(**self.gtex_lowrank_config)
+
     def set_cis_bn_eval(self) -> None:
         """Freeze BatchNorm1d running stats inside `cis_encoder` during joint fine-tuning (affine weights stay trainable)."""
         for m in self.cis_encoder.modules():
@@ -1295,6 +1802,30 @@ class ImmunoASOUnified(nn.Module):
     ) -> dict[str, torch.Tensor]:
         """Run bundled `CisEncoderV2` for MPRA training/evaluation (pass `lib_ids=None` for variant/human scoring)."""
         return self.cis_encoder(x_oh.float(), lib_ids=lib_ids)
+
+    @property
+    def cis_cal_d0(self) -> torch.Tensor:
+        """Non-persistent scalar distal anchor buffer owned by `self.cis_encoder`."""
+        return self.cis_encoder.cis_cal_d0
+
+    def score_cis_band_calibrated(
+        self,
+        x_oh: torch.Tensor,
+        band: tuple[int, int] = (80, 110),
+        d0: float | None = None,
+        clip_val: float | None = None,
+    ) -> torch.Tensor:
+        """
+        Calibrated library-free cleavage-band log-odds readout delegating to
+        `self.cis_encoder.score_cis_band_calibrated(...)`. Leaves `encode_cis_205`
+        and all endogenous/3'aQTL outputs bit-for-bit untouched.
+        """
+        return self.cis_encoder.score_cis_band_calibrated(
+            x_oh,
+            band=band,
+            d0=d0,
+            clip_val=clip_val,
+        )
 
     def encode_cis_205(self, x_oh: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         """
@@ -1357,6 +1888,8 @@ class ImmunoASOUnified(nn.Module):
         rbp_wid: torch.Tensor | None = None,    # (B, K, 126) in [0, 1]
         pas_coords: torch.Tensor | None = None, # (B, K)
         valid_mask: torch.Tensor | None = None, # (B, K) bool
+        rbp_loc_geo: torch.Tensor | None = None, # Optional (B, K, 126) override for Term 2 geo branch
+        rbp_wid_geo: torch.Tensor | None = None, # Optional (B, K, 126) override for Term 2 geo branch
     ) -> dict[str, torch.Tensor]:
         """Compute tissue-independent Term 1 (pointwise cis), Term 2 (h_1kb-free geo), and RBP map Phi."""
         _ = h_1kb  # Explicitly ignored: use_h1kb == False
@@ -1374,7 +1907,9 @@ class ImmunoASOUnified(nn.Module):
 
         # ---- Term 2: Competitive Locus Geometry (ZERO h_1kb, ZERO f_cis cross-PAS coupling!) ----
         if self.geo_uses_rbp and self.rbp_geo_proj is not None and self.rbp_geo_gate is not None:
-            rbp_cat = torch.cat([rbp_loc.float(), rbp_wid.float()], dim=-1)
+            rbp_loc_g = rbp_loc if rbp_loc_geo is None else rbp_loc_geo
+            rbp_wid_g = rbp_wid if rbp_wid_geo is None else rbp_wid_geo
+            rbp_cat = torch.cat([rbp_loc_g.float(), rbp_wid_g.float()], dim=-1)
             gate_eff = torch.tanh(self.rbp_geo_gate) * 0.25
             h_rbp_geo = self.rbp_geo_proj(rbp_cat) * gate_eff
             node_in = torch.cat([geo.float(), bio.float(), h_rbp_geo], dim=-1)
@@ -1421,8 +1956,7 @@ class ImmunoASOUnified(nn.Module):
         wui_w = wui_weights.float()
 
         if a_rbp is None:
-            logits = s_base.masked_fill(~valid_mask, -1e9)
-            probs = F.softmax(logits, dim=-1)
+            logits, probs = _safe_masked_logits_and_softmax(s_base, valid_mask, dim=-1)
             wui = (probs * wui_w).sum(dim=-1)
             return {"logits": logits, "probs": probs, "wui": wui}
 
@@ -1430,16 +1964,14 @@ class ImmunoASOUnified(nn.Module):
             t3 = torch.einsum("bkr,br->bk", phi, a_rbp.float())
             if global_len is not None:
                 t3 = t3 + global_len.float().unsqueeze(-1) * (rel_pos - 0.5)
-            logits = (s_base + t3).masked_fill(~valid_mask, -1e9)
-            probs = F.softmax(logits, dim=-1)
+            logits, probs = _safe_masked_logits_and_softmax(s_base + t3, valid_mask, dim=-1)
             wui = (probs * wui_w).sum(dim=-1)
             return {"logits": logits, "probs": probs, "wui": wui, "term3_state": t3}
         else:
             t3 = torch.einsum("bkr,btr->btk", phi, a_rbp.float())
             if global_len is not None:
                 t3 = t3 + global_len.float().unsqueeze(-1) * (rel_pos.unsqueeze(1) - 0.5)
-            logits = (s_base.unsqueeze(1) + t3).masked_fill(~valid_mask.unsqueeze(1), -1e9)
-            probs = F.softmax(logits, dim=-1)
+            logits, probs = _safe_masked_logits_and_softmax(s_base.unsqueeze(1) + t3, valid_mask.unsqueeze(1), dim=-1)
             wui = (probs * wui_w.unsqueeze(1)).sum(dim=-1)
             return {"logits": logits, "probs": probs, "wui": wui, "term3_state": t3}
 
@@ -1588,14 +2120,13 @@ class ImmunoASOUnified(nn.Module):
             )
 
         ds_kd = ds_kd * vm_f
-        s_kd = (s_ctrl + ds_kd).masked_fill(~vm, -1e9)
-        p_kd = F.softmax(s_kd, dim=-1)
+        s_kd, p_kd = _safe_masked_logits_and_softmax(s_ctrl + ds_kd, vm, dim=-1)
         wui_kd = (p_kd * wui_w).sum(dim=-1)
         delta_wui = wui_kd - wui_ctrl
 
-        log_p_kd = F.log_softmax(s_kd, dim=-1)
-        log_p_ctrl = F.log_softmax(s_ctrl, dim=-1)
-        kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
+        log_p_kd = _safe_masked_log_softmax(s_kd, vm, dim=-1)
+        log_p_ctrl = _safe_masked_log_softmax(s_ctrl, vm, dim=-1)
+        kl_diff = (log_p_kd - log_p_ctrl) * vm_f
         kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
 
         max_abs_dpau = (torch.sqrt((p_kd - p_ctrl) ** 2 + 1e-8) * vm_f).max(dim=-1).values
@@ -1665,13 +2196,12 @@ class ImmunoASOUnified(nn.Module):
         ds_pos = torch.einsum("bkd,bd->bk", z_cpa, w_p) * u_c
         ds_kd = (ds_feat + ds_pos + gl_m.unsqueeze(-1) * u_c) * vm_f
 
-        s_kd = (s_ctrl + ds_kd).masked_fill(~vm, -1e9)
-        p_kd = F.softmax(s_kd, dim=-1)
+        s_kd, p_kd = _safe_masked_logits_and_softmax(s_ctrl + ds_kd, vm, dim=-1)
         wui_kd = (p_kd * wui_w).sum(dim=-1)
         delta_wui = wui_kd - wui_ctrl
-        log_p_kd = F.log_softmax(s_kd, dim=-1)
-        log_p_ctrl = F.log_softmax(s_ctrl, dim=-1)
-        kl_diff = (log_p_kd - log_p_ctrl).masked_fill(~vm, 0.0)
+        log_p_kd = _safe_masked_log_softmax(s_kd, vm, dim=-1)
+        log_p_ctrl = _safe_masked_log_softmax(s_ctrl, vm, dim=-1)
+        kl_diff = (log_p_kd - log_p_ctrl) * vm_f
         kl_shift = (p_kd * kl_diff * vm_f).sum(dim=-1).clamp_min(0.0)
 
         max_abs_dpau = (torch.sqrt((p_kd - p_ctrl) ** 2 + 1e-8) * vm_f).max(dim=-1).values
@@ -1734,6 +2264,103 @@ class ImmunoASOUnified(nn.Module):
             reg = reg + 2e-2 * (self.rbp_geo_gate ** 2)
         return reg
 
+    def predict_gtex_pdui(
+        self,
+        rbp_expr: torch.Tensor,
+        *,
+        x_all: torch.Tensor | None = None,
+        x_pair: torch.Tensor | None = None,
+        f_cis: torch.Tensor | None = None,
+        bio: torch.Tensor | None = None,
+        rbp_loc: torch.Tensor | None = None,
+        rbp_wid: torch.Tensor | None = None,
+        pas_coords: torch.Tensor | None = None,
+        wui_weights: torch.Tensor | None = None,
+        valid_mask: torch.Tensor | None = None,
+        prox_pas_idx: torch.Tensor | None = None,
+        dist_pas_idx: torch.Tensor | None = None,
+        has_valid_pair: torch.Tensor | None = None,
+        input_is_standardized: bool = True,
+        route: str | None = None,
+        base_pdui: torch.Tensor | None = None,
+        clamp_pdui: bool = True,
+    ) -> dict[str, Any]:
+        """
+        Predict zero-shot GTEx PDUI via the decoupled `self.gtex_lowrank_head` (Route C).
+
+        Zero tissue-ID embeddings or deltas are used. Accepts either precomputed
+        100% GTEx-blind locus features `(x_all, x_pair)` or raw locus tensors
+        `(f_cis, bio, rbp_loc, rbp_wid, pas_coords, wui_weights, valid_mask)` (plus
+        optional `(prox_pas_idx, dist_pas_idx, has_valid_pair)` for matched-2PAS PAIR
+        or hybrid routing). Leaves legacy `get_gtex_activity` and all endogenous/KD/3'aQTL
+        pathways bit-for-bit untouched.
+        """
+        if x_all is None and f_cis is not None:
+            if bio is None or rbp_loc is None or rbp_wid is None or pas_coords is None or wui_weights is None or valid_mask is None:
+                raise ValueError(
+                    "bio, rbp_loc, rbp_wid, pas_coords, wui_weights, and valid_mask must be provided when x_all is None"
+                )
+            x_all = build_gtex_all_locus_features(
+                f_cis, bio, rbp_loc, rbp_wid, pas_coords, wui_weights, valid_mask
+            )
+        if x_pair is None and prox_pas_idx is not None and dist_pas_idx is not None:
+            if f_cis is None or bio is None or rbp_loc is None or rbp_wid is None or pas_coords is None or wui_weights is None:
+                raise ValueError(
+                    "f_cis, bio, rbp_loc, rbp_wid, pas_coords, and wui_weights must be provided to build x_pair"
+                )
+            x_pair = build_gtex_pair_features(
+                f_cis, bio, rbp_loc, rbp_wid, pas_coords, wui_weights,
+                prox_pas_idx, dist_pas_idx, has_valid_pair=has_valid_pair,
+            )
+        return self.gtex_lowrank_head(
+            rbp_expr=rbp_expr,
+            x_all=x_all,
+            x_pair=x_pair,
+            has_valid_pair=has_valid_pair,
+            input_is_standardized=input_is_standardized,
+            route=route,
+            base_pdui=base_pdui,
+            clamp_pdui=clamp_pdui,
+        )
+
     def count_parameters(self) -> int:
         return sum(p.numel() for p in self.parameters())
+
+
+def load_unified_checkpoint(
+    model: ImmunoASOUnified,
+    ckpt_path: str | Path,
+    map_location: str | torch.device = "cpu",
+    allow_legacy_gtex_head_migration: bool = True,
+) -> dict[str, Any]:
+    """
+    Load an `ImmunoASOUnified` checkpoint with strict integrity enforcement.
+
+    - Upgraded checkpoints (containing `gtex_lowrank_head.*` keys) are loaded with
+      `strict=True`.
+    - Pre-upgrade legacy checkpoints (without `gtex_lowrank_head.*` keys) are accepted
+      ONLY when `allow_legacy_gtex_head_migration=True`, and ONLY when every missing
+      key is strictly prefixed with `gtex_lowrank_head.` and there are zero unexpected
+      keys; any other missing or unexpected key raises `RuntimeError` immediately.
+    """
+    ckpt = torch.load(ckpt_path, map_location=map_location, weights_only=False)
+    state_dict = ckpt["model_state_dict"]
+    has_gtex_head_keys = any(k.startswith("gtex_lowrank_head.") for k in state_dict.keys())
+    if has_gtex_head_keys or not allow_legacy_gtex_head_migration:
+        model.load_state_dict(state_dict, strict=True)
+        return ckpt
+
+    incompatible = model.load_state_dict(state_dict, strict=False)
+    if incompatible.unexpected_keys:
+        raise RuntimeError(
+            f"Unexpected keys while loading legacy unified checkpoint {ckpt_path}: "
+            f"{incompatible.unexpected_keys}"
+        )
+    bad_missing = [k for k in incompatible.missing_keys if not k.startswith("gtex_lowrank_head.")]
+    if bad_missing:
+        raise RuntimeError(
+            f"Non-GTEx-head missing keys while loading legacy unified checkpoint {ckpt_path}: "
+            f"{bad_missing}"
+        )
+    return ckpt
 

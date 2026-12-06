@@ -3,7 +3,7 @@
     "task": "ImmunoASO Unified 100%-Paired 4-External-SOTA v2_clean 3'aQTL Benchmark",
     "model_class": "ImmunoASOUnified",
     "checkpoint": "checkpoints/causal_v2/immunoaso_unified_best_ema.pt",
-    "n_parameters": 1333651,
+    "n_parameters": 1336780,
     "use_h1kb": false,
     "geo_uses_rbp": true,
     "device": "cuda",
@@ -14,7 +14,7 @@
     "tandem_vs_ale_protocol": "Stratified by is_strict_tandem_3utr (strict_tandem_3utr vs potential_ALE) across all 3 cohorts and all models.",
     "binom_p_note": "One-sided exact binomial test (H1: directional accuracy > 0.50).",
     "mcnemar_note": "Exact two-sided binomial test on discordant pairs for primary `immunoaso` vs each external SOTA; both unadjusted `mcnemar_p` and within-cohort Benjamini-Hochberg FDR-adjusted `mcnemar_fdr_bh` reported.",
-    "elapsed_s": 7.5
+    "elapsed_s": 3.1
   },
   "cohorts": {
     "lcl_lead": {

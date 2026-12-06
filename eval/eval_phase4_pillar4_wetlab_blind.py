@@ -65,7 +65,7 @@ from immunoaso.models.aso_operator import (
     evaluate_aso_on_locus,
     extract_1024_from_twobit,
 )
-from immunoaso.models.causal_apa_v2 import ImmunoASOUnified
+from immunoaso.models.causal_apa_v2 import ImmunoASOUnified, load_unified_checkpoint
 from immunoaso.models.external_sota import ExactAPARENT2, ExactPolyaStrength
 from immunoaso.models.rbp_encoder import RBPFoundationEncoder1024
 from immunoaso.twobit import open_twobit
@@ -261,31 +261,44 @@ def _init_fold_worker():
     _worker_reference = open_twobit(HG38_2BIT)
 
 
-def _extract_model_score(rec: dict, model_key: str, metric: str) -> float:
+def _extract_model_dict(rec: dict, model_key: str) -> tuple[dict, bool]:
     m = rec["models"]
     if "::" not in model_key:
-        d = m[model_key]
-        return float(
-            d["target_strength_drop"]
-            if metric == "strength_drop"
-            else (d["target_pau_drop"] if metric == "pau_drop" else d["delta_wui"])
-        )
+        return m[model_key], True
     phase_k, ab_k = model_key.split("::")
-    d = m[phase_k][ab_k]
-    return float(
-        d["target_logit_drop"]
-        if metric == "strength_drop"
-        else (d["target_pau_drop"] if metric == "pau_drop" else d["delta_wui"])
-    )
+    return m[phase_k][ab_k], False
+
+
+def _extract_model_score(rec: dict, model_key: str, metric: str) -> float:
+    d, is_cis = _extract_model_dict(rec, model_key)
+    if metric == "strength_drop":
+        return float(d["target_strength_drop"] if is_cis else d["target_logit_drop"])
+    if metric == "pau_drop":
+        return float(d["target_pau_drop"])
+    if metric == "delta_wui":
+        return float(d["delta_wui"])
+    if metric == "competitive_logodds_drop":
+        v = d.get("target_competitive_logodds_drop")
+        return float(v) if v is not None else float("nan")
+    if metric == "single_pas_prob_drop":
+        v = d.get("single_pas_prob_drop")
+        return float(v) if v is not None else float("nan")
+    if metric == "mechanism_matched":
+        if d.get("is_single_pas"):
+            return float(d["single_pas_prob_drop"])
+        return float(d["target_competitive_logodds_drop"])
+    raise ValueError(f"Unknown metric: {metric}")
 
 
 MODEL_SPECS_PURE_NEURAL = [
     ("ImmunoASO M0 (raw_seq_mask)", "immunoaso_unified::M0_raw_seq_mask"),
     ("ImmunoASO M1 (duplex_weighted_mask)", "immunoaso_unified::M1_duplex_weighted_mask"),
     ("ImmunoASO M2 (thermo_opening)", "immunoaso_unified::M2_thermo_opening"),
-    ("ImmunoASO M3 (pure_neural_rbp_evict)", "immunoaso_unified::M3_pure_neural_rbp_evict"),
+    ("ImmunoASO M3 (pure_neural_rbp_evict)", "immunoaso_unified::M3_monotonic_evict_phi_only"),
     ("ImmunoASO Cis-Only (seq_mask)", "immunoaso_cis_only_seq_mask"),
     ("ImmunoASO Cis-Only (+thermo)", "immunoaso_cis_only_thermo"),
+    ("ImmunoASO Cis-Cal[80:110] (seq_mask)", "immunoaso_cis_band80_110_d0cal_seq_mask"),
+    ("ImmunoASO Cis-Cal[80:110] (+thermo)", "immunoaso_cis_band80_110_d0cal_thermo"),
     ("APARENT2 [80:110] (seq_mask)", "aparent2_official_80_110_seq_mask"),
     ("APARENT2 [80:110] (+thermo)", "aparent2_official_80_110_thermo"),
     ("APARENT2 [77:127] (seq_mask)", "aparent2_wide_77_127_seq_mask"),
@@ -296,12 +309,211 @@ MODEL_SPECS_PURE_NEURAL = [
 
 MODEL_SPECS_SYMMETRIC_DS_REFOLD = [
     ("ImmunoASO M2 (+thermo+sym_ds_refold)", "immunoaso_unified::M2_thermo_opening_plus_sym_ds_refold"),
-    ("ImmunoASO M3 (+rbp_evict+sym_ds_refold)", "immunoaso_unified::M3_pure_neural_rbp_evict_plus_sym_ds_refold"),
+    ("ImmunoASO M3 (+rbp_evict+sym_ds_refold)", "immunoaso_unified::M3_monotonic_evict_phi_only_plus_sym_ds_refold"),
     ("ImmunoASO Cis-Only (+thermo+sym_ds_refold)", "immunoaso_cis_only_thermo_plus_sym_ds_refold"),
+    ("ImmunoASO Cis-Cal[80:110] (+thermo+sym_ds_refold)", "immunoaso_cis_band80_110_d0cal_thermo_plus_sym_ds_refold"),
     ("APARENT2 [80:110] (+thermo+sym_ds_refold)", "aparent2_official_80_110_thermo_plus_sym_ds_refold"),
     ("APARENT2 [77:127] (+thermo+sym_ds_refold)", "aparent2_wide_77_127_thermo_plus_sym_ds_refold"),
     ("PolyaStrength (+thermo+sym_ds_refold)", "polyastrength_thermo_plus_sym_ds_refold"),
 ]
+
+
+def _paired_win_decomposition(rows: list[dict], model_key: str, metric: str) -> dict:
+    """Decompose active-vs-weak pairwise comparisons strictly into within-gene vs cross-gene pairs."""
+    acts = [r for r in rows if r["is_active"] == 1]
+    weaks = [r for r in rows if r["is_active"] == 0]
+    within_w, within_t, within_n = 0, 0, 0
+    cross_w, cross_t, cross_n = 0, 0, 0
+    per_gene: dict[str, dict[str, float | int]] = {}
+    for ra in acts:
+        sa = _extract_model_score(ra, model_key, metric)
+        ga = ra["target_gene"]
+        for rw in weaks:
+            sw = _extract_model_score(rw, model_key, metric)
+            gw = rw["target_gene"]
+            win = 1 if sa > sw else 0
+            tie = 1 if abs(sa - sw) <= 1e-12 else 0
+            if ga == gw:
+                within_n += 1
+                within_w += win
+                within_t += tie
+                pg = per_gene.setdefault(ga, {"wins": 0, "ties": 0, "n_pairs": 0})
+                pg["n_pairs"] += 1
+                pg["wins"] += win
+                pg["ties"] += tie
+            else:
+                cross_n += 1
+                cross_w += win
+                cross_t += tie
+    for g, pg in per_gene.items():
+        pg["win_rate"] = round((pg["wins"] + 0.5 * pg["ties"]) / max(pg["n_pairs"], 1), 4)
+    tot_n = within_n + cross_n
+    tot_w = within_w + cross_w
+    tot_t = within_t + cross_t
+    return {
+        "within_gene_active_vs_weak": {
+            "wins": within_w,
+            "ties": within_t,
+            "n_pairs": within_n,
+            "win_rate": round((within_w + 0.5 * within_t) / max(within_n, 1), 4) if within_n else None,
+            "per_gene": per_gene,
+        },
+        "cross_gene_active_vs_weak": {
+            "wins": cross_w,
+            "ties": cross_t,
+            "n_pairs": cross_n,
+            "win_rate": round((cross_w + 0.5 * cross_t) / max(cross_n, 1), 4) if cross_n else None,
+        },
+        "all_active_vs_weak": {
+            "wins": tot_w,
+            "ties": tot_t,
+            "n_pairs": tot_n,
+            "auroc": round((tot_w + 0.5 * tot_t) / max(tot_n, 1), 4) if tot_n else None,
+        },
+    }
+
+
+def build_mechanism_matched_summary(per_aso: list[dict], model_specs: list[tuple[str, str]]) -> dict:
+    """
+    Codex-approved mechanism-matched summary separating multi-PAS competition (K >= 2)
+    from single-PAS blockade (K == 1) and explicitly decomposing within-gene vs cross-gene pairs.
+    """
+    human_24 = [r for r in per_aso if r["species_group"] == "human_primary_24"]
+    mouse_5 = [r for r in per_aso if r["species_group"] == "mouse_c2c12_conserved_5"]
+    h_multipas = [r for r in human_24 if r["target_gene"] in ("SELE", "NEAT1", "AKT2")]
+    h_sele = [r for r in human_24 if r["target_gene"] == "SELE"]
+    h_neat1_walk5 = [r for r in human_24 if r["target_gene"] == "NEAT1" and r["efficacy_tier"] != "inactive_control"]
+    h_akt2_active = [r for r in human_24 if r["aso_id"] == "AKT2_pPAS_AMO"][0]
+    h_k1 = [r for r in human_24 if r["is_single_pas"]]
+    h_dux4_all6 = [r for r in h_k1 if r["target_gene"] == "DUX4"]
+    h_dux4_tgt5 = [r for r in h_dux4_all6 if r["efficacy_tier"] != "inactive_control"]
+    top2a_r = [r for r in h_k1 if r["aso_id"] == "TOP2A_I19_PAS3_AMO"][0]
+    ighg1_r = [r for r in human_24 if r["aso_id"] == "IGHG1_PanIgG_secPAS_PMO"][0]
+    h_true_t17 = [r for r in human_24 if r["has_target_coordinates"] and r["aso_id"] not in NON_BINDING_MISMATCH_IDS]
+    h_t19 = [r for r in human_24 if r["has_target_coordinates"]]
+    assert len(h_k1) == 8 and len(h_true_t17) == 17 and len(h_t19) == 19
+
+    out: dict[str, dict] = {
+        "multipas_groupA_n15": {},
+        "single_pas_k1_n8": {},
+        "intronic_multipas_ighg1": {},
+        "mouse_c2c12_multipas_n5": {},
+        "true_targeted_n17_paired_decomposition": {},
+        "targeted_n19_paired_decomposition": {},
+    }
+
+    for label, mk in model_specs:
+        # 1. Multi-PAS Group A (K >= 2)
+        ya = [r["is_active"] for r in h_multipas]
+        sele_map = {r["aso_id"]: r for r in h_sele}
+        sele_wui_ok = (
+            int(_extract_model_score(sele_map["SELE_ISIS_106344"], mk, "delta_wui") < 0)
+            + int(_extract_model_score(sele_map["SELE_ISIS_106345"], mk, "delta_wui") < 0)
+            + int(_extract_model_score(sele_map["SELE_ISIS_135570"], mk, "delta_wui") > 0)
+        )
+        n5_y = [r["measured_effect_value"] for r in h_neat1_walk5]
+        out["multipas_groupA_n15"][label] = {
+            "n": len(h_multipas),
+            "auroc_target_pau_drop": safe_auroc(ya, [_extract_model_score(r, mk, "pau_drop") for r in h_multipas]),
+            "auroc_target_competitive_logodds_drop": safe_auroc(
+                ya, [_extract_model_score(r, mk, "competitive_logodds_drop") for r in h_multipas]
+            ),
+            "auroc_target_logit_drop": safe_auroc(ya, [_extract_model_score(r, mk, "strength_drop") for r in h_multipas]),
+            "sele_wui_direction_hits_of_3": int(sele_wui_ok),
+            "sele_106344_gt_106345_comp_logodds": bool(
+                _extract_model_score(sele_map["SELE_ISIS_106344"], mk, "competitive_logodds_drop")
+                > _extract_model_score(sele_map["SELE_ISIS_106345"], mk, "competitive_logodds_drop")
+            ),
+            "neat1_walk5_rho_comp_logodds": safe_rho(
+                n5_y, [_extract_model_score(r, mk, "competitive_logodds_drop") for r in h_neat1_walk5]
+            )[0],
+            "neat1_walk5_rho_pau_drop": safe_rho(
+                n5_y, [_extract_model_score(r, mk, "pau_drop") for r in h_neat1_walk5]
+            )[0],
+            "neat1_walk5_rho_wui": safe_rho(
+                n5_y, [_extract_model_score(r, mk, "delta_wui") for r in h_neat1_walk5]
+            )[0],
+            "neat1_walk5_rho_logit_drop": safe_rho(
+                n5_y, [_extract_model_score(r, mk, "strength_drop") for r in h_neat1_walk5]
+            )[0],
+            "akt2_delta_wui": round(_extract_model_score(h_akt2_active, mk, "delta_wui"), 4),
+            "akt2_pau_drop": round(_extract_model_score(h_akt2_active, mk, "pau_drop"), 4),
+            "akt2_competitive_logodds_drop": round(
+                _extract_model_score(h_akt2_active, mk, "competitive_logodds_drop"), 4
+            ),
+        }
+
+        # 2. Single-PAS (K == 1: DUX4 + TOP2A) cleanly separated from multi-PAS delta_wui
+        yk1 = [r["is_active"] for r in h_k1]
+        d6_y = [r["is_active"] for r in h_dux4_all6]
+        d6_v = [r["measured_effect_value"] for r in h_dux4_all6]
+        d5_v = [r["measured_effect_value"] for r in h_dux4_tgt5]
+        out["single_pas_k1_n8"][label] = {
+            "n": len(h_k1),
+            "auroc_single_pas_prob_drop": safe_auroc(
+                yk1, [_extract_model_score(r, mk, "single_pas_prob_drop") for r in h_k1]
+            ),
+            "auroc_target_logit_drop": safe_auroc(
+                yk1, [_extract_model_score(r, mk, "strength_drop") for r in h_k1]
+            ),
+            "dux4_n6_auroc_prob_drop": safe_auroc(
+                d6_y, [_extract_model_score(r, mk, "single_pas_prob_drop") for r in h_dux4_all6]
+            ),
+            "dux4_n6_auroc_logit_drop": safe_auroc(
+                d6_y, [_extract_model_score(r, mk, "strength_drop") for r in h_dux4_all6]
+            ),
+            "dux4_n6_rho_prob_drop": safe_rho(
+                d6_v, [_extract_model_score(r, mk, "single_pas_prob_drop") for r in h_dux4_all6]
+            )[0],
+            "dux4_targeted5_rho_prob_drop": safe_rho(
+                d5_v, [_extract_model_score(r, mk, "single_pas_prob_drop") for r in h_dux4_tgt5]
+            )[0],
+            "dux4_targeted5_rho_logit_drop": safe_rho(
+                d5_v, [_extract_model_score(r, mk, "strength_drop") for r in h_dux4_tgt5]
+            )[0],
+            "top2a_i19_single_pas_prob_drop": round(_extract_model_score(top2a_r, mk, "single_pas_prob_drop"), 4),
+            "top2a_i19_target_logit_drop": round(_extract_model_score(top2a_r, mk, "strength_drop"), 4),
+        }
+
+        # 3. Intronic Multi-PAS IGHG1
+        out["intronic_multipas_ighg1"][label] = {
+            "ighg1_sec_pau_drop": round(_extract_model_score(ighg1_r, mk, "pau_drop"), 4),
+            "ighg1_sec_competitive_logodds_drop": round(
+                _extract_model_score(ighg1_r, mk, "competitive_logodds_drop"), 4
+            ),
+            "ighg1_sec_to_mem_delta_wui": round(_extract_model_score(ighg1_r, mk, "delta_wui"), 4),
+            "ighg1_sec_target_logit_drop": round(_extract_model_score(ighg1_r, mk, "strength_drop"), 4),
+        }
+
+        # 4. Mouse C2C12 Conserved Multi-PAS (n=5)
+        ym5 = [r["is_active"] for r in mouse_5]
+        m_act = [r for r in mouse_5 if r["is_active"] == 1]
+        out["mouse_c2c12_multipas_n5"][label] = {
+            "n": 5,
+            "auroc_target_pau_drop": safe_auroc(ym5, [_extract_model_score(r, mk, "pau_drop") for r in mouse_5]),
+            "auroc_target_competitive_logodds_drop": safe_auroc(
+                ym5, [_extract_model_score(r, mk, "competitive_logodds_drop") for r in mouse_5]
+            ),
+            "auroc_delta_wui": safe_auroc(ym5, [_extract_model_score(r, mk, "delta_wui") for r in mouse_5]),
+            "lengthen_wui_hits_of_4": int(sum(1 for r in m_act if _extract_model_score(r, mk, "delta_wui") > 0.0)),
+            "prox_pau_drop_hits_of_4": int(sum(1 for r in m_act if _extract_model_score(r, mk, "pau_drop") > 0.0)),
+            "per_gene_delta_wui": {r["target_gene"]: round(_extract_model_score(r, mk, "delta_wui"), 4) for r in m_act},
+            "per_gene_comp_logodds_drop": {
+                r["target_gene"]: round(_extract_model_score(r, mk, "competitive_logodds_drop"), 4) for r in m_act
+            },
+        }
+
+        # 5. Within-gene vs cross-gene paired win-rate decomposition (True-Targeted-17 and Targeted-19)
+        out["true_targeted_n17_paired_decomposition"][label] = {
+            "by_target_logit_drop": _paired_win_decomposition(h_true_t17, mk, "strength_drop"),
+            "by_mechanism_matched_score": _paired_win_decomposition(h_true_t17, mk, "mechanism_matched"),
+        }
+        out["targeted_n19_paired_decomposition"][label] = {
+            "by_target_logit_drop": _paired_win_decomposition(h_t19, mk, "strength_drop"),
+            "by_mechanism_matched_score": _paired_win_decomposition(h_t19, mk, "mechanism_matched"),
+        }
+
+    return out
 
 
 def build_summary_tables(per_aso: list[dict], model_specs: list[tuple[str, str]]) -> dict:
@@ -469,9 +681,10 @@ def build_summary_tables(per_aso: list[dict], model_specs: list[tuple[str, str]]
 @torch.no_grad()
 def main():
     global DEVICE
-    parser = argparse.ArgumentParser(description="Phase 4 Clean Blind Wet-Lab Pillar 4 APA-ASO Benchmark (Wave 3)")
+    parser = argparse.ArgumentParser(description="Phase 4 Clean Blind Wet-Lab Pillar 4 APA-ASO Benchmark (Route A MC=64)")
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
-    parser.add_argument("--mask-mode", default="mc16", choices=["mc16", "unif025", "zero"])
+    parser.add_argument("--mask-mode", default="mc64", choices=["mc64", "mc16", "unif025", "zero"])
+    parser.add_argument("--mc-samples", type=int, default=64)
     parser.add_argument("--out", default=str(OUT_JSON))
     args = parser.parse_args()
     DEVICE = select_inference_device(args.device)
@@ -479,7 +692,7 @@ def main():
     torch.backends.cudnn.allow_tf32 = False
     t0 = time.time()
     print(
-        f"=== [ImmunoASO Unified Pillar 4 Blind Wet-Lab APA-ASO Benchmark | device={DEVICE} | mask_mode={args.mask_mode}] ===",
+        f"=== [ImmunoASO Unified Pillar 4 Blind Wet-Lab APA-ASO Benchmark | device={DEVICE} | mask_mode={args.mask_mode} | mc_samples={args.mc_samples}] ===",
         flush=True,
     )
 
@@ -494,7 +707,7 @@ def main():
 
     ck_u = torch.load(CKPT_UNIFIED, map_location="cpu", weights_only=False)
     unified = ImmunoASOUnified(**ck_u["config"]).to(DEVICE, dtype=torch.float32).eval()
-    unified.load_state_dict(ck_u["model_state_dict"], strict=True)
+    load_unified_checkpoint(unified, CKPT_UNIFIED, map_location=DEVICE, allow_legacy_gtex_head_migration=False)
     assert unified.use_h1kb is False
 
     ck_rbp = torch.load(CKPT_RBP, map_location="cpu", weights_only=False)
@@ -566,6 +779,8 @@ def main():
             thermo=folded[idx_row],
             device=DEVICE,
             mask_mode=args.mask_mode,
+            mc_samples=args.mc_samples,
+            simulator_mode="sync_prob",
         )
 
         rec = {
@@ -587,7 +802,7 @@ def main():
             **res,
         }
         per_aso.append(rec)
-        u_m3 = res["models"]["immunoaso_unified"]["M3_pure_neural_rbp_evict"]
+        u_m3 = res["models"]["immunoaso_unified"]["M3_monotonic_evict_phi_only"]
         u_cis = res["models"]["immunoaso_cis_only_thermo"]
         print(
             f"  [{idx_row+1:2d}/29] {aso_id:<26s} ({'MOUSE' if is_mouse else 'HUMAN'}|{gene:<7s}|act={rec['is_active']}|val={rec['measured_effect_value']:.2f}) "
@@ -637,6 +852,8 @@ def main():
             rbp_names=rbp126,
             device=DEVICE,
             mask_mode=args.mask_mode,
+            mc_samples=args.mc_samples,
+            simulator_mode="sync_prob",
         )
         sensitivity_raw_catalog[g_raw] = {
             "aso_id": aso_raw_id,
@@ -672,9 +889,10 @@ def main():
             },
         }
 
-    # Build BOTH primary pure-neural AND 100%-symmetric +ds_refold summary tables!
+    # Build BOTH primary pure-neural, 100%-symmetric +ds_refold, AND Codex mechanism-matched summaries!
     summary_pure = build_summary_tables(per_aso, MODEL_SPECS_PURE_NEURAL)
     summary_sym = build_summary_tables(per_aso, MODEL_SPECS_SYMMETRIC_DS_REFOLD)
+    mech_summary = build_mechanism_matched_summary(per_aso, MODEL_SPECS_PURE_NEURAL)
 
     def _print_suite(title: str, tbl: dict, specs: list[tuple[str, str]]):
         print(f"\n================ [{title}] ================", flush=True)
@@ -696,6 +914,20 @@ def main():
 
     _print_suite("PRIMARY PURE-NEURAL (ZERO EXTERNAL ds_refold)", summary_pure, MODEL_SPECS_PURE_NEURAL)
     _print_suite("100% SYMMETRIC +ds_refold COMPARISON (ALL MODELS)", summary_sym, MODEL_SPECS_SYMMETRIC_DS_REFOLD)
+    print("\n================ [MECHANISM-MATCHED SUMMARY (Multi-PAS vs Single-PAS + Within-Gene Pairs)] ================", flush=True)
+    for label, _ in MODEL_SPECS_PURE_NEURAL:
+        ga = mech_summary["multipas_groupA_n15"][label]
+        k1 = mech_summary["single_pas_k1_n8"][label]
+        pd17 = mech_summary["true_targeted_n17_paired_decomposition"][label]["by_target_logit_drop"]
+        wg = pd17["within_gene_active_vs_weak"]
+        cg = pd17["cross_gene_active_vs_weak"]
+        print(
+            f"  {label:<42s} | GrpA(K>=2): PAU={ga['auroc_target_pau_drop']} dComp={ga['auroc_target_competitive_logodds_drop']} "
+            f"SELE={ga['sele_wui_direction_hits_of_3']}/3 NEAT1_dComp_rho={ga['neat1_walk5_rho_comp_logodds']} | "
+            f"K==1(n=8): Prob={k1['auroc_single_pas_prob_drop']} Logit={k1['auroc_target_logit_drop']} | "
+            f"T17 WithinGene={wg['wins']}/{wg['n_pairs']}({wg['win_rate']}) CrossGene={cg['wins']}/{cg['n_pairs']}({cg['win_rate']})",
+            flush=True,
+        )
 
     payload = {
         "meta": {
@@ -707,7 +939,11 @@ def main():
             "geo_uses_rbp": bool(unified.geo_uses_rbp),
             "device": str(DEVICE),
             "mask_mode": args.mask_mode,
-            "eval_dtype": "strict_float32_tf32_off",
+            "mc_samples": int(args.mc_samples),
+            "simulator_mode": "sync_prob",
+            "m3_protocol": "M3_monotonic_evict_phi_only",
+            "cis_band80_110_d0cal": 2.72389,
+            "eval_dtype": "strict_float32_tf32_off_with_float64_prob_mixing",
             "thermodynamics": {
                 "dg_open_source": "ViennaRNA partition-function ensemble free energy: max(0, pf_con - pf_wt) [dg_open_mfe also logged]",
                 "physical_rt_37c_kcal": PHYSICAL_RT_37C_KCAL,
@@ -715,8 +951,8 @@ def main():
                 "legacy_scale2_logged_as": "theta_thermo_legacy_scale2",
             },
             "ds_refold_protocol": "100% symmetric: primary tables inject ZERO external ds_refold into any model; parallel symmetric tables add identical per-PAS ds_refold to ALL models.",
-            "rbp_eviction_protocol": "Pure neural MC16 RBP occlusion (legacy 120-nt blanket hard cap permanently removed; h_1kb=None).",
-            "bio_masking_protocol": "On-manifold MC16 random A/C/G/T draws shared deterministically with x1024_mc (zero OOD N-filling under mc16).",
+            "rbp_eviction_protocol": "Synchronized genomic-coordinate probability-space MC=64 with M3_monotonic_evict_phi_only (min(rbp_wt, rbp_draw) on phi_rbp only; term2_geo frozen at WT RBP; h_1kb=None).",
+            "bio_masking_protocol": "Synchronized genomic-coordinate MC=64 random A/C/G/T draws shared deterministically across all PAS windows and models (zero OOD N-filling).",
             "locus_fixes": {
                 "DUX4_PMO_CS1": f"Gapped paired arms {DUX4_CS1_PAIRED_ARMS} excluding 6-bp CCTCCT skip on FSHD 4qA161 (chr4:190175824 C>T).",
                 "NEO1": f"PAS 0 aligned to canonical cleavage site {NEO1_CANONICAL_PPAS_CS1} (21 nt downstream of ATTAAA@73303367, CSE-70 verified); raw catalog 73303441 reported in sensitivity_raw_polyasite_catalog.",
@@ -738,6 +974,7 @@ def main():
         "summary_tables": summary_pure,
         "summary_tables_pure_neural": summary_pure,
         "summary_tables_symmetric_ds_refold": summary_sym,
+        "mechanism_matched_summary": mech_summary,
         "sensitivity_raw_polyasite_catalog": sensitivity_raw_catalog,
         "per_aso_detailed_results": per_aso,
     }

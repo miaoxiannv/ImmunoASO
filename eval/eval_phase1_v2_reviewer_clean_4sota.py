@@ -36,7 +36,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from immunoaso.device import phase4_device, select_inference_device
-from immunoaso.models.causal_apa_v2 import CisEncoderV2, ImmunoASOUnified
+from immunoaso.models.causal_apa_v2 import CisEncoderV2, ImmunoASOUnified, load_unified_checkpoint
 from immunoaso.models.external_sota import (
     ExactAPARENT2,
     ExactPolyaStrength,
@@ -56,6 +56,11 @@ OUT_JSON = ROOT / "results" / "causal_v2_phase1_v2_reviewer_clean_4sota.json"
 TRAIN_CHROMS = {f"chr{i}" for i in range(1, 18)}
 VAL_CHROMS = {"chr18", "chr19"}
 TEST_CHROMS = {"chr20", "chr21", "chr22"}
+
+# Dev-only d0 calibrations fitted strictly on mpra_random_train/val (ZERO test contact)
+DEV_CAL_D0_80_110 = 2.72389
+DEV_CAL_D0_77_127 = 1.92008
+DEV_CAL_CLIP_VAL = 16.118095
 
 DEVICE = torch.device("cpu")
 
@@ -193,6 +198,22 @@ def readout_from_logits206(l206: torch.Tensor, mode: str) -> np.ndarray:
     raise ValueError(mode)
 
 
+def readout_band_calibrated_f64(
+    cut_logits_205: torch.Tensor,
+    band: tuple[int, int],
+    d0: float,
+    clip_val: float = DEV_CAL_CLIP_VAL,
+) -> np.ndarray:
+    """Exact float64 calibrated band readout matching `CisEncoderV2.score_cis_band_calibrated`."""
+    b0, b1 = int(band[0]), int(band[1])
+    l205 = cut_logits_205.to(torch.float64)
+    d0_col = torch.full((l205.size(0), 1), float(d0), dtype=torch.float64)
+    lse_in = torch.logsumexp(l205[:, b0:b1], dim=-1)
+    l_out = torch.cat([l205[:, :b0], l205[:, b1:205], d0_col], dim=-1)
+    lse_out = torch.logsumexp(l_out, dim=-1)
+    return (lse_in - lse_out).clamp(-float(clip_val), float(clip_val)).numpy().astype(np.float64)
+
+
 def eval_clean_qtl_cohort(
     tag: str,
     df: pd.DataFrame,
@@ -254,6 +275,12 @@ def eval_clean_qtl_cohort(
     preds = {
         "fcis_v2_0_205_lse": agg_f64(readout_from_logits206(fc_l206, "all_0_205_lse"), logit_scale=1.0),
         "fcis_v2_77_127_iso": agg_f64(readout_from_logits206(fc_l206, "band_77_127"), logit_scale=1.0),
+        "immuno_band80_110_d0cal": agg_f64(
+            readout_band_calibrated_f64(fc_cut, (80, 110), DEV_CAL_D0_80_110), logit_scale=1.0
+        ),
+        "immuno_band77_127_d0cal": agg_f64(
+            readout_band_calibrated_f64(fc_cut, (77, 127), DEV_CAL_D0_77_127), logit_scale=1.0
+        ),
         "aparent2_official_80_110": agg_f64(readout_from_logits206(ap_l206, "official_80_110"), logit_scale=1.0),
         "aparent2_wide_77_127": agg_f64(readout_from_logits206(ap_l206, "band_77_127"), logit_scale=1.0),
         "polyastrength_raw_T10": agg_f64(ps_raw, logit_scale=1.0),
@@ -375,6 +402,8 @@ def eval_clean_qtl_cohort(
     for k in [
         "fcis_v2_0_205_lse",
         "fcis_v2_77_127_iso",
+        "immuno_band80_110_d0cal",
+        "immuno_band77_127_d0cal",
         "aparent2_official_80_110",
         "aparent2_wide_77_127",
         "polyastrength_raw_T10",
@@ -431,11 +460,15 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
 
     fc_0_205 = readout_from_logits206(fc_l206, "all_0_205_lse")
     fc_77_127 = readout_from_logits206(fc_l206, "band_77_127")
+    fc_80_110_d0cal = readout_band_calibrated_f64(fc_cut, (80, 110), DEV_CAL_D0_80_110)
+    fc_77_127_d0cal = readout_band_calibrated_f64(fc_cut, (77, 127), DEV_CAL_D0_77_127)
     ap_80_110 = readout_from_logits206(ap_l206, "official_80_110")
     ap_77_127 = readout_from_logits206(ap_l206, "band_77_127")
 
     d_fc = fc_0_205[v_i205] - fc_0_205[r_i205]
     d_fc77 = fc_77_127[v_i205] - fc_77_127[r_i205]
+    d_fc80_cal = fc_80_110_d0cal[v_i205] - fc_80_110_d0cal[r_i205]
+    d_fc77_cal = fc_77_127_d0cal[v_i205] - fc_77_127_d0cal[r_i205]
     d_ap80 = ap_80_110[v_i205] - ap_80_110[r_i205]
     d_ap77 = ap_77_127[v_i205] - ap_77_127[r_i205]
     d_ps = ps_sc[v_i240] - ps_sc[r_i240]
@@ -444,13 +477,16 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
         yt = y_dlo[mask]
         rf, rhof = float(pearsonr(yt, d_fc[mask])[0]), float(spearmanr(yt, d_fc[mask])[0])
         rf77, rhof77 = float(pearsonr(yt, d_fc77[mask])[0]), float(spearmanr(yt, d_fc77[mask])[0])
+        rf80c, rhof80c = float(pearsonr(yt, d_fc80_cal[mask])[0]), float(spearmanr(yt, d_fc80_cal[mask])[0])
+        rf77c, rhof77c = float(pearsonr(yt, d_fc77_cal[mask])[0]), float(spearmanr(yt, d_fc77_cal[mask])[0])
         ra80, rhoa80 = float(pearsonr(yt, d_ap80[mask])[0]), float(spearmanr(yt, d_ap80[mask])[0])
         ra77, rhoa77 = float(pearsonr(yt, d_ap77[mask])[0]), float(spearmanr(yt, d_ap77[mask])[0])
         rp, rhop = float(pearsonr(yt, d_ps[mask])[0]), float(spearmanr(yt, d_ps[mask])[0])
         print(
             f"  {name:<21s} (n={int(mask.sum()):5d}) | f_cis: {rf:.4f}/{rhof:.4f} | "
-            f"AP2_off[80:110]: {ra80:.4f}/{rhoa80:.4f} | AP2[77:127]: {ra77:.4f}/{rhoa77:.4f} | "
-            f"PolyaStr: {rp:.4f}/{rhop:.4f} | Δ(fc-AP2off)={rf-ra80:+.4f}/{rhof-rhoa80:+.4f}",
+            f"cal80-110: {rf80c:.4f}/{rhof80c:.4f} | cal77-127: {rf77c:.4f}/{rhof77c:.4f} | "
+            f"AP2_off[80:110]: {ra80:.4f}/{rhoa80:.4f} | PolyaStr: {rp:.4f}/{rhop:.4f} | "
+            f"d(cal80-AP2)={rf80c-ra80:+.4f}/{rhof80c-rhoa80:+.4f}",
             flush=True,
         )
         return {
@@ -459,6 +495,10 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
             "fcis_v2_rho": round(rhof, 4),
             "fcis_v2_77_127_r": round(rf77, 4),
             "fcis_v2_77_127_rho": round(rhof77, 4),
+            "immuno_band80_110_d0cal_r": round(rf80c, 4),
+            "immuno_band80_110_d0cal_rho": round(rhof80c, 4),
+            "immuno_band77_127_d0cal_r": round(rf77c, 4),
+            "immuno_band77_127_d0cal_rho": round(rhof77c, 4),
             "ap2_official_80_110_r": round(ra80, 4),
             "ap2_official_80_110_rho": round(rhoa80, 4),
             "ap2_wide_77_127_r": round(ra77, 4),
@@ -467,6 +507,8 @@ def eval_full_table2(fcis: CisEncoderV2, ap2: ExactAPARENT2, polya: ExactPolyaSt
             "polyastrength_rho": round(rhop, 4),
             "delta_r_fcis_minus_ap2_official": round(rf - ra80, 4),
             "delta_rho_fcis_minus_ap2_official": round(rhof - rhoa80, 4),
+            "delta_r_immuno_band80_110_d0cal_minus_ap2_official": round(rf80c - ra80, 4),
+            "delta_rho_immuno_band80_110_d0cal_minus_ap2_official": round(rhof80c - rhoa80, 4),
         }
 
     all_m = np.ones(N, dtype=bool)
@@ -496,7 +538,7 @@ def main():
     print(f"=== [ImmunoASO Unified Cis-Encoder 4-Way SOTA Evaluation | device={DEVICE} | strict float32 + float64 softmax] ===", flush=True)
     ck = torch.load(UNIFIED_CKPT, map_location="cpu", weights_only=False)
     unified = ImmunoASOUnified(**ck["config"]).to(DEVICE, dtype=torch.float32).eval()
-    unified.load_state_dict(ck["model_state_dict"], strict=True)
+    load_unified_checkpoint(unified, UNIFIED_CKPT, map_location=DEVICE, allow_legacy_gtex_head_migration=False)
     fcis = unified.cis_encoder.eval()
     ap2 = ExactAPARENT2(AP2_H5, lib_idx=11).to(DEVICE, dtype=torch.float32).eval()
     polya = ExactPolyaStrength(PS_H5).to(DEVICE, dtype=torch.float32).eval()
@@ -547,6 +589,11 @@ def main():
             "wui_weights": "Exact genomic relative distance abs(coord_k - coord_0) / UTR_span",
             "binom_p_note": "One-sided exact binomial test (H1: directional accuracy > 0.50).",
             "mcnemar_note": "Exact two-sided binomial test on discordant pairs; both unadjusted `mcnemar_p` and within-cohort Benjamini-Hochberg FDR-adjusted `mcnemar_fdr_bh` reported.",
+            "cis_band_d0_calibration": {
+                "source": "results/route_a_cis_d0_calibration.json (fitted strictly on mpra_random_train/val; ZERO test contact)",
+                "immuno_band80_110_d0cal": {"band": [80, 110], "d0": DEV_CAL_D0_80_110, "clip_val": DEV_CAL_CLIP_VAL},
+                "immuno_band77_127_d0cal": {"band": [77, 127], "d0": DEV_CAL_D0_77_127, "clip_val": DEV_CAL_CLIP_VAL},
+            },
             "elapsed_s": round(time.time() - t0, 1),
         },
         "table2_full_21734_variants": tab2,

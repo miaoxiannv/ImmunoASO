@@ -19,8 +19,8 @@ End-to-end Wave 4 remediation of the autoimmune pharma-grade ASO panel:
   2. `--phase gpu` (HPC Slurm `Gnode4090`, strict `float32`, `NVIDIA_TF32_OVERRIDE=0`, offline):
        - Consumes Wave 3 `aso_operator.py` outputs (`M0_raw_seq_mask`, `M1_duplex_weighted_mask`,
          `M2_thermo_opening`, `M3_pure_neural_rbp_evict`, `M3b_plus_masked_h1kb`, 37C
-         `PHYSICAL_RT_37C_KCAL=0.61632`, partition-function `fc.pf()` `dg_open_kcal`, pure neural
-         `MC16` RBP occlusion, ZERO asymmetric `ds_refold`).
+         `PHYSICAL_RT_37C_KCAL=0.61632`, partition-function `fc.pf()` `dg_open_kcal`, synchronized
+         probability-space `MC64` RBP occlusion (`M3_monotonic_evict_phi_only`), ZERO asymmetric `ds_refold`).
        - Fixes nearest-PAS snapping bug by passing explicit `target_pas_coord` and asserting
          `abs(oligo_mid - target_pas_coord) <= 100`.
        - Scores all passing tiles on Wave 2 frozen `CausalAPA-v2 Phase 3 (B_NAIVE)` + `Phase 2` +
@@ -87,7 +87,7 @@ from immunoaso.models.aso_operator import (
     evaluate_aso_on_locus,
     rc,
 )
-from immunoaso.models.causal_apa_v2 import ImmunoASOUnified
+from immunoaso.models.causal_apa_v2 import ImmunoASOUnified, load_unified_checkpoint
 from immunoaso.models.rbp_encoder import RBPFoundationEncoder1024
 from immunoaso.models.safety_chem import TLR78SafetyScorer
 from immunoaso.twobit import open_twobit
@@ -458,11 +458,11 @@ def run_phase_audit(cache_dir: Path, out_manifest: Path) -> None:
                 })
             continue
 
-        # Tile 20-nt ASOs (2-nt step over offset in [-50, +30]) around target pPAS
+        # Tile 20-nt ASOs (1-nt step over offset in [-50, +30]) around target pPAS
         ppas = selected_ppas["ppas_coord"]
         tiles = []
         n_total_tiles = 0
-        for off in range(-50, 31, 2):
+        for off in range(-50, 31, 1):
             s0, e0 = tile_genomic_span_from_ppas(sd, ppas, off, length=20)
             gseq = tb[ch][s0:e0].upper()
             if len(gseq) != 20 or "N" in gseq:
@@ -533,7 +533,7 @@ def run_phase_audit(cache_dir: Path, out_manifest: Path) -> None:
             "n_genes_audited": len(AUDITED_IMMUNE_GENES),
             "n_genes_qualified": len(qualifying_loci),
             "qualified_genes": list(qualifying_loci.keys()),
-            "tiling_offsets_5to3": [-50, 30, 2],
+            "tiling_offsets_5to3": [-50, 30, 1],
             "gates": {
                 "canonical_last_exon_3utr_only": True,
                 "utr_extension_bp_min": 500,
@@ -589,13 +589,13 @@ def _fold_candidate_job(item):
 
 
 @torch.no_grad()
-def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask_mode: str, genes_filter: list[str] | None) -> None:
+def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask_mode: str, mc_samples: int, genes_filter: list[str] | None) -> None:
     t0 = time.time()
     # Enforce strict float32 determinism on NVIDIA GPUs
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
     device = select_inference_device(device_arg)
-    print(f"=== [ImmunoASO Unified Phase 2: HPC GPU Scoring | ImmunoASOUnified (B_NAIVE) + TLR7/8 | device={device} | mask={mask_mode}] ===", flush=True)
+    print(f"=== [ImmunoASO Unified Phase 2: HPC GPU Scoring | ImmunoASOUnified (B_NAIVE) + TLR7/8 | device={device} | mask={mask_mode} | mc={mc_samples}] ===", flush=True)
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     qual_loci = manifest["qualifying_loci"]
@@ -611,7 +611,7 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
 
     ck_u = torch.load(CKPT_UNIFIED, map_location="cpu", weights_only=False)
     unified = ImmunoASOUnified(**ck_u["config"]).to(device, dtype=torch.float32).eval()
-    unified.load_state_dict(ck_u["model_state_dict"], strict=True)
+    load_unified_checkpoint(unified, CKPT_UNIFIED, map_location=device, allow_legacy_gtex_head_migration=False)
     assert unified.use_h1kb is False
 
     ck_rbp = torch.load(CKPT_RBP, map_location="cpu", weights_only=False)
@@ -697,13 +697,15 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
                 thermo=th_obj,
                 device=device,
                 mask_mode=mask_mode,
+                mc_samples=mc_samples,
+                simulator_mode="sync_prob",
             )
 
             u_m = ev["models"]["immunoaso_unified"]
             m0 = u_m["M0_raw_seq_mask"]
             m1 = u_m["M1_duplex_weighted_mask"]
             m2 = u_m["M2_thermo_opening"]
-            m3 = u_m["M3_pure_neural_rbp_evict"]
+            m3 = u_m["M3_monotonic_evict_phi_only"]
             u_cis = ev["models"]["immunoaso_cis_only_thermo"]
             th = ev["thermo"]
 
@@ -749,7 +751,7 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
                 "p3_in_roche_sweet_spot_true20": sweet_t20,
                 "high_affinity_offtarget_warning": overbind_warn,
                 "thermo_gate_pass": thermo_gate_pass,
-                # Unified ImmunoASO (B_NAIVE, use_h1kb=False, pure-neural MC16, ZERO asymmetric ds_refold!)
+                # Unified ImmunoASO (B_NAIVE, use_h1kb=False, sync_prob MC64 M3_monotonic_evict_phi_only)
                 "p3_bnaive_wt_target_pau": m3["wt_target_pau"],
                 "p3_bnaive_wt_wui": m3["wt_wui"],
                 "p3_bnaive_m0_pau_drop": m0["target_pau_drop"],
@@ -757,6 +759,7 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
                 "p3_bnaive_m2_pau_drop": m2["target_pau_drop"],
                 "p3_bnaive_m3_pau_drop": m3["target_pau_drop"],
                 "p3_bnaive_m3_logit_drop": m3["target_logit_drop"],
+                "p3_bnaive_m3_comp_logodds_drop": m3["target_competitive_logodds_drop"],
                 "p3_bnaive_m3_delta_wui": m3["delta_wui"],
                 # Internal cis-only ablation confirmation from the SAME unified checkpoint
                 "p1_fcis_strength_drop": u_cis["target_strength_drop"],
@@ -844,10 +847,13 @@ def run_phase_gpu(manifest_path: Path, out_gpu_path: Path, device_arg: str, mask
         "meta": {
             "phase": "gpu",
             "model": f"ImmunoASOUnified (checkpoints/causal_v2/immunoaso_unified_best_ema.pt, {unified.count_parameters():,} params, use_h1kb=False, geo_uses_rbp={unified.geo_uses_rbp})",
-            "operator": "aso_operator.py (M0..M3, 37C PHYSICAL_RT_37C_KCAL=0.61632, fc.pf() dg_open_kcal, pure neural MC16 RBP eviction, h_1kb=None, ZERO asymmetric ds_refold)",
+            "operator": f"aso_operator.py (M0..M3_monotonic_evict_phi_only, sync_prob MC={mc_samples}, 37C PHYSICAL_RT_37C_KCAL=0.61632, fc.pf() dg_open_kcal, h_1kb=None, ZERO asymmetric ds_refold)",
             "safety_scorer": "TLR78SafetyScorer (2026 Nature Immunology PMC13043311, 2'-MOE + 5mC)",
             "device": str(device),
             "mask_mode": mask_mode,
+            "mc_samples": int(mc_samples),
+            "simulator_mode": "sync_prob",
+            "m3_protocol": "M3_monotonic_evict_phi_only",
             "physical_rt_37c_kcal": PHYSICAL_RT_37C_KCAL,
             "mu_hyb_kcal": MU_HYB_KCAL,
             "nvidia_tf32_override": os.environ.get("NVIDIA_TF32_OVERRIDE", "0"),
@@ -973,11 +979,11 @@ def run_phase_finalize(
         passing.sort(key=_gpu_rank)
         chosen = passing[:top_k_audit_per_gene]
         chosen_offs = {x["offset_from_ppas"] for x in chosen}
-        # Ensure contiguous 2-4 nt neighbors of top-4 anchors are included in audit pool
+        # Ensure contiguous 1-4 nt neighbors of top-4 anchors are included in audit pool
         anchor_offs = [x["offset_from_ppas"] for x in chosen[:4]]
         for cand in passing[top_k_audit_per_gene:]:
-            if any(2 <= abs(cand["offset_from_ppas"] - ao) <= 4 for ao in anchor_offs):
-                if cand["offset_from_ppas"] not in chosen_offs and len(chosen) < top_k_audit_per_gene + 2:
+            if any(1 <= abs(cand["offset_from_ppas"] - ao) <= 4 for ao in anchor_offs):
+                if cand["offset_from_ppas"] not in chosen_offs and len(chosen) < top_k_audit_per_gene + 4:
                     chosen.append(cand)
                     chosen_offs.add(cand["offset_from_ppas"])
         pool_by_gene[g] = chosen
@@ -1097,8 +1103,8 @@ def run_phase_finalize(
         # Select optimal CONTIGUOUS 2-4 nt stepped microwalk trio strictly from pharma_safe candidates!
         safe_only = [x for x in glist if x["causal_v2_p3_pharma_safe"]]
         assert len(safe_only) >= 3, f"Gene {g} has fewer than 3 pharma-safe candidates ({len(safe_only)})!"
-        # Prefer trios where ALL 3 have non-negative ddG margin and zero TLR8 hazard when available
-        def _pick_best_trio(cand_list):
+        # Prefer trios where ALL 3 have non-negative ddG margin and high stealth when available
+        def _pick_best_trio(cand_list, min_step: int = 2, max_step: int = 4):
             by_off = sorted(cand_list, key=lambda z: z["offset_from_ppas"])
             best_trio = None
             best_sc = -1e9
@@ -1106,14 +1112,14 @@ def run_phase_finalize(
             for i in range(n_a):
                 for j in range(i + 1, n_a):
                     d12 = by_off[j]["offset_from_ppas"] - by_off[i]["offset_from_ppas"]
-                    if not (2 <= d12 <= 4):
+                    if not (min_step <= d12 <= max_step):
                         continue
                     for k in range(j + 1, n_a):
                         d23 = by_off[k]["offset_from_ppas"] - by_off[j]["offset_from_ppas"]
-                        if not (2 <= d23 <= 4):
+                        if not (min_step <= d23 <= max_step):
                             continue
                         trio = [by_off[i], by_off[j], by_off[k]]
-                        t_sc = sum(x["causal_v2_p3_composite_score"] for x in trio) / 3.0 - 0.002 * ((d12 - 2) + (d23 - 2))
+                        t_sc = sum(x["causal_v2_p3_composite_score"] for x in trio) / 3.0 - 0.002 * (abs(d12 - 2) + abs(d23 - 2))
                         if t_sc > best_sc:
                             best_sc = t_sc
                             best_trio = trio
@@ -1124,23 +1130,24 @@ def run_phase_finalize(
             if (x["ddg_roche_margin_kcal"] is None or float(x["ddg_roche_margin_kcal"]) >= 1.0)
             and float(x["tlr78_stealth_v2"]) >= 75.0
         ]
-        picked = _pick_best_trio(clean_tier1)
-        if picked is None:
-            clean_tier2 = [
-                x for x in safe_only
-                if (x["ddg_roche_margin_kcal"] is None or float(x["ddg_roche_margin_kcal"]) >= 0.5)
-                and float(x["tlr78_stealth_v2"]) >= 65.0
-            ]
-            picked = _pick_best_trio(clean_tier2)
-        if picked is None:
-            clean_tier3 = [
-                x for x in safe_only
-                if (x["ddg_roche_margin_kcal"] is None or float(x["ddg_roche_margin_kcal"]) >= 0.0)
-            ]
-            picked = _pick_best_trio(clean_tier3)
-        if picked is None:
-            picked = _pick_best_trio(safe_only)
-        assert picked is not None, f"Could not find a contiguous 2-4 nt pharma-safe microwalk trio for {g}!"
+        clean_tier2 = [
+            x for x in safe_only
+            if (x["ddg_roche_margin_kcal"] is None or float(x["ddg_roche_margin_kcal"]) >= 0.5)
+            and float(x["tlr78_stealth_v2"]) >= 65.0
+        ]
+        clean_tier3 = [
+            x for x in safe_only
+            if (x["ddg_roche_margin_kcal"] is None or float(x["ddg_roche_margin_kcal"]) >= 0.0)
+        ]
+        picked = None
+        for min_st in (2, 1):
+            for tier_cands in (clean_tier1, clean_tier2, clean_tier3, safe_only):
+                picked = _pick_best_trio(tier_cands, min_step=min_st, max_step=4)
+                if picked is not None:
+                    break
+            if picked is not None:
+                break
+        assert picked is not None, f"Could not find a contiguous 1-4 nt pharma-safe microwalk trio for {g}!"
 
         glist.sort(key=lambda z: -z["causal_v2_p3_composite_score"])
         audited_pool[g] = glist
@@ -1494,7 +1501,7 @@ def run_phase_finalize(
     }
     _write_strict_json(OUT_JSON, summary_payload)
 
-    print("\n=== [FINAL VERIFIED 18-ROW WET-LAB MICROWALK PANEL (Wave 4, Canonical 3'UTR, B_NAIVE, PF-37C + MC16)] ===", flush=True)
+    print("\n=== [FINAL VERIFIED 18-ROW WET-LAB MICROWALK PANEL (Wave 4, Canonical 3'UTR, B_NAIVE, PF-37C + sync_prob MC64)] ===", flush=True)
     for r in final_panel_rows:
         print(
             f"  {r['order_id']:<20s} | {r['gene']:<10s} off={str(r['offset_from_ppas']):>4s} | "
@@ -1511,7 +1518,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Wave 4 Canonical 3'UTR Autoimmune ASO Pipeline")
     parser.add_argument("--phase", required=True, choices=["audit", "gpu", "finalize"])
     parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
-    parser.add_argument("--mask-mode", default="mc16", choices=["mc16", "unif025", "zero"])
+    parser.add_argument("--mask-mode", default="mc64", choices=["mc64", "mc16", "unif025", "zero"])
+    parser.add_argument("--mc-samples", type=int, default=64)
     parser.add_argument("--manifest", default=str(AUDIT_MANIFEST_JSON))
     parser.add_argument("--gpu-out", default=str(GPU_SCORED_JSON))
     parser.add_argument("--genes", default="", help="Optional comma-separated gene subset for --phase gpu")
@@ -1526,7 +1534,7 @@ def main() -> None:
         run_phase_audit(Path(args.ensembl_cache_dir), Path(args.manifest))
     elif args.phase == "gpu":
         gf = [x.strip().upper() for x in args.genes.split(",") if x.strip()] or None
-        run_phase_gpu(Path(args.manifest), Path(args.gpu_out), args.device, args.mask_mode, gf)
+        run_phase_gpu(Path(args.manifest), Path(args.gpu_out), args.device, args.mask_mode, int(args.mc_samples), gf)
     elif args.phase == "finalize":
         pg = [x.strip().upper() for x in args.panel_genes.split(",") if x.strip()]
         run_phase_finalize(
