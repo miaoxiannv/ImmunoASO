@@ -103,12 +103,18 @@ class CausalAPAv4(nn.Module):
         d_rbp: int = 64,
         d_gene: int = 32,
         dropout: float = 0.25,
+        n_cohorts: int = 1,
     ):
         super().__init__()
         self.n_rbps_total = int(n_rbps_total)
         self.d_rbp = int(d_rbp)
         self.d_gene = int(d_gene)
+        self.n_cohorts = int(n_cohorts)
         self.target_bind_dim = (N_ZONES * 2 + 3) * 3  # 45
+
+        # Optional per-cohort positive scale factor (cohort 0 pinned to 1.0 canonical WUI anchor;
+        # omitted at inference when cohort_id=None so predictions are strictly platform-debiased)
+        self.cohort_log_scale = nn.Parameter(torch.zeros(max(1, self.n_cohorts)))
 
         gene_in = int(gene_ctx_dim) + int(geom_dim)
 
@@ -209,6 +215,7 @@ class CausalAPAv4(nn.Module):
         has_clip: torch.Tensor,
         use_seen_residual: bool = True,
         known_wui_nt: Optional[torch.Tensor] = None,
+        cohort_id: Optional[torch.Tensor] = None,
     ) -> dict[str, torch.Tensor]:
         gene_in = torch.cat([gene_ctx, geom_feat], dim=-1)
         ell_wt_hat = self.basal_net(gene_in).squeeze(-1).clamp(-4.5, 4.5)
@@ -226,17 +233,25 @@ class CausalAPAv4(nn.Module):
         z_all = self.encode_all_rbps(esm_all, adj_norm)
         z_gnn = z_all[rbp_idx]
 
+        # Platform-factorized scale (strictly 1.0 for cohort 0 or when cohort_id is None)
+        if cohort_id is not None and self.n_cohorts > 1:
+            raw_sc = torch.exp(self.cohort_log_scale.clamp(-1.2, 1.2))
+            scales = torch.cat([torch.ones(1, device=raw_sc.device, dtype=raw_sc.dtype), raw_sc[1:]], dim=0)
+            c_scale = scales[cohort_id.long()]
+        else:
+            c_scale = 1.0
+
         # Zero-shot GNN branch (strictly free of seen_residual!)
         d_ell_gnn, prior_gnn, rna_map_gnn = self._compute_delta_ell(
             z_gnn, h_gene, b_norm, rbp_idx, add_seen=False
         )
-        mu_gnn = torch.sigmoid(ell_wt + d_ell_gnn) - p_wt
+        mu_gnn = torch.sigmoid(ell_wt + (d_ell_gnn * c_scale).clamp(-4.5, 4.5)) - p_wt
 
         if use_seen_residual:
             d_ell, prior, rna_map_dot = self._compute_delta_ell(
                 z_gnn, h_gene, b_norm, rbp_idx, add_seen=True
             )
-            mu = torch.sigmoid(ell_wt + d_ell) - p_wt
+            mu = torch.sigmoid(ell_wt + (d_ell * c_scale).clamp(-4.5, 4.5)) - p_wt
         else:
             d_ell, prior, rna_map_dot, mu = d_ell_gnn, prior_gnn, rna_map_gnn, mu_gnn
 
@@ -271,6 +286,8 @@ def compute_causal_apa_v4_loss(
     is_sig: torch.Tensor,
     model: CausalAPAv4,
     wui_nt_true: Optional[torch.Tensor] = None,
+    wui_nt_mask: Optional[torch.Tensor] = None,
+    sample_weight: Optional[torch.Tensor] = None,
     dual_gnn_weight: float = 0.40,
     focused_mse_weight: float = 0.35,
     sign_weight: float = 0.04,
@@ -281,15 +298,17 @@ def compute_causal_apa_v4_loss(
     """Clean thermodynamic MSE + focused MSE + dual zero-shot GNN loss + auxiliary basal-WUI + detached NLL."""
     focus_mask = (is_sig.bool() | (y_true.abs() >= 0.05)).float()
     y_pos = (y_true > 0).float()
+    sw = sample_weight.float() if sample_weight is not None else torch.ones_like(y_true)
 
     def _point_loss(pred: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         sq = (y_true - pred).pow(2)
-        mse_all = sq.mean()
-        if focus_mask.sum() > 0:
-            fmse = (sq * focus_mask).sum() / focus_mask.sum()
+        mse_all = (sq * sw).sum() / sw.sum().clamp_min(1.0)
+        fm = focus_mask * sw
+        if fm.sum() > 0:
+            fmse = (sq * fm).sum() / fm.sum()
             sign_l = (
-                F.binary_cross_entropy_with_logits(pred * 15.0, y_pos, reduction="none") * focus_mask
-            ).sum() / focus_mask.sum()
+                F.binary_cross_entropy_with_logits(pred * 15.0, y_pos, reduction="none") * fm
+            ).sum() / fm.sum()
         else:
             fmse = mse_all
             sign_l = torch.zeros((), device=pred.device)
@@ -305,16 +324,20 @@ def compute_causal_apa_v4_loss(
     else:
         loss_main = loss_full
 
-    # Auxiliary sequence-only basal WUI supervision (wui_nt is a target ONLY on chr1-17, never an input!)
+    # Auxiliary sequence-only basal WUI supervision (masked to cohorts with measured baseline WUI)
     if wui_nt_true is not None:
-        loss_basal = F.mse_loss(out["wui_wt_hat"], wui_nt_true.float())
+        bm = wui_nt_mask.float() if wui_nt_mask is not None else torch.ones_like(y_true)
+        if bm.sum() > 0:
+            loss_basal = ((out["wui_wt_hat"] - wui_nt_true.float()).pow(2) * bm).sum() / bm.sum()
+        else:
+            loss_basal = torch.zeros((), device=y_true.device)
     else:
         loss_basal = torch.zeros((), device=y_true.device)
 
     # Detached-residual heteroscedastic Gaussian NLL (trains calibrated sigma with ZERO mu degradation!)
     det_sq = (y_true - out["mu"].detach()).pow(2)
     logvar = out["logvar"]
-    loss_unc = 0.5 * (det_sq * torch.exp(-logvar) + logvar).mean()
+    loss_unc = (0.5 * (det_sq * torch.exp(-logvar) + logvar) * sw).sum() / sw.sum().clamp_min(1.0)
 
     # L2 regularization on high-dim seen residuals ONLY (do NOT shrink scalar seen_prior_bias!)
     loss_reg = seen_res_l2 * (

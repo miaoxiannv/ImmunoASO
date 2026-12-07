@@ -32,6 +32,10 @@ class ProjectPaths:
         return self.resolve_ckpt("causal_apa_v4_ensemble.pt")
 
     @property
+    def causal_apa_v4_2_ckpt(self) -> Path:
+        return self.resolve_ckpt("causal_apa_v4_2_ensemble.pt")
+
+    @property
     def unified_route_ac_ckpt(self) -> Path:
         return self.resolve_ckpt("immunoaso_unified_best_ema.pt")
 

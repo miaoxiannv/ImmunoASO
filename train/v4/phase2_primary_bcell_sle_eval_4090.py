@@ -60,8 +60,8 @@ COMP_DNA = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 
 # Biologically grounded subcellular/mechanistic compartment taxonomy for dual-axis SLE stratification
 NUCLEAR_CPA_RBPS = {
-    "CPSF1", "CPSF2", "CPSF3", "CPSF4", "CPSF6", "CPSF7", "NUDT21", "FIP1L1",
-    "CSTF2", "CSTF2T", "SYMPK", "PCF11", "CLP1", "WDR33", "PABPN1", "PAPOLA",
+    "CPSF1", "CPSF2", "CPSF3", "CPSF3L", "CPSF4", "CPSF6", "CPSF7", "NUDT21", "FIP1L1",
+    "CSTF1", "CSTF2", "CSTF2T", "CSTF3", "SYMPK", "PCF11", "CLP1", "WDR33", "PABPN1", "PAPOLA",
     "RBBP6", "PPP1CA", "PPP1CB", "SCAF4", "SCAF8", "U2AF1", "U2AF2", "SRSF1",
     "SRSF2", "SRSF3", "SRSF7", "SRSF9", "HNRNPC", "HNRNPCL1", "HNRNPA1",
     "HNRNPA2B1", "HNRNPK", "HNRNPL", "HNRNPM", "HNRNPU", "HNRNPUL1",
@@ -586,6 +586,7 @@ def main() -> None:
     parser.add_argument("--rbp-ckpt", type=str, default="checkpoints/v4/rbp263_v4_spatial_best_ema.pt")
     parser.add_argument("--causal-ckpt", type=str, default="checkpoints/v4/causal_apa_v4_ensemble.pt")
     parser.add_argument("--cis-ckpt", type=str, default="checkpoints/causal_v2/causal_apa_v2_fcis_v2_best_ema.pt")
+    parser.add_argument("--esm-path", type=str, default=None)
     parser.add_argument("--out-dir", type=str, default="runs/v4_phase2_primary_bcell_sle")
     args = parser.parse_args()
 
@@ -613,8 +614,14 @@ def main() -> None:
     rbp_to_all = {r: i for i, r in enumerate(all_rbps)}
     clip_to_idx = {r: i for i, r in enumerate(clip_rbps)}
 
-    esm_pack = torch.load(clean_dir / "esm2_650m_rbp284_embeddings.pt", map_location="cpu", weights_only=False)
-    esm_raw = esm_pack["embeddings_raw"].float().numpy()
+    esm_file = Path(args.esm_path) if args.esm_path else (
+        clean_dir / "esm2_650m_rbp287_embeddings.pt"
+        if len(all_rbps) >= 287 and (clean_dir / "esm2_650m_rbp287_embeddings.pt").exists()
+        else clean_dir / "esm2_650m_rbp284_embeddings.pt"
+    )
+    esm_pack = torch.load(esm_file, map_location="cpu", weights_only=False)
+    esm_map_idx = {r: i for i, r in enumerate(esm_pack["rbps"])}
+    esm_raw = np.stack([esm_pack["embeddings_raw"][esm_map_idx[r]].float().numpy() for r in all_rbps], axis=0)
     esm_c = esm_raw - esm_raw.mean(axis=0, keepdims=True)
     esm_l2_t = torch.from_numpy(
         (esm_c / (np.linalg.norm(esm_c, axis=1, keepdims=True) + 1e-8)).astype(np.float32)
@@ -686,6 +693,19 @@ def main() -> None:
     zero_shot_all284 = safe_corr(y_ifn, pred_ifn_all284)
     zero_shot_qc33 = safe_corr(y_ifn, pred_ifn_qc33)
 
+    # Also evaluate strictly on the 14 Core CPA subunits & original GSE290282 33 QC-pass RBPs
+    core_cpa_set = set(causal_ck.get("core_cpa_14", [
+        "CPSF1", "CPSF2", "CPSF3", "CPSF3L", "CPSF4", "CPSF6", "CPSF7",
+        "CSTF1", "CSTF2", "CSTF2T", "CSTF3", "FIP1L1", "NUDT21", "PABPN1",
+    ]))
+    cpa_mask = np.asarray([r in core_cpa_set for r in all_rbps], dtype=np.float32)
+    pred_ifn_cpa14 = -(feats_prim["kd_mu"] @ (ifn_sig_lfc_vec * cpa_mask))
+    zero_shot_cpa14 = safe_corr(y_ifn, pred_ifn_cpa14)
+    gse_qc_set = set(causal_ck.get("gse_qc_rbps", causal_ck["qc_rbps"]))
+    gse_qc_mask = np.asarray([r in gse_qc_set for r in all_rbps], dtype=np.float32)
+    pred_ifn_gse33 = -(feats_prim["kd_mu"] @ (ifn_sig_lfc_vec * gse_qc_mask))
+    zero_shot_gse33 = safe_corr(y_ifn, pred_ifn_gse33)
+
     # 3b. Replication on n=220 Human B-Lineage LCL +/- IFN PacBio Iso-Seq tandem-3'UTR events (DataS3a + DataS1a)
     feats_lcl = score_genes_with_phase1_models(
         ev_lcl, twobit_path, rbp_enc, cis_enc, causal_models, causal_ck, esm_l2_t, device
@@ -705,8 +725,12 @@ def main() -> None:
     y_lcl = ev_lcl["delta_wui_ifn"].to_numpy(dtype=np.float32)
     pred_lcl_all284 = -(feats_lcl["kd_mu"] @ lcl_sig_lfc_vec)
     pred_lcl_qc33 = -(feats_lcl["kd_mu"] @ (lcl_sig_lfc_vec * qc_mask))
+    pred_lcl_gse33 = -(feats_lcl["kd_mu"] @ (lcl_sig_lfc_vec * gse_qc_mask))
+    pred_lcl_cpa14 = -(feats_lcl["kd_mu"] @ (lcl_sig_lfc_vec * cpa_mask))
     lcl_zs_all284 = safe_corr(y_lcl, pred_lcl_all284)
     lcl_zs_qc33 = safe_corr(y_lcl, pred_lcl_qc33)
+    lcl_zs_gse33 = safe_corr(y_lcl, pred_lcl_gse33)
+    lcl_zs_cpa14 = safe_corr(y_lcl, pred_lcl_cpa14)
 
     lcl_short = y_lcl < -0.05
     lcl_long = y_lcl > 0.05
@@ -926,8 +950,11 @@ def main() -> None:
             "n_ifn_sig_rbps_in_284": int(np.sum(np.abs(ifn_sig_lfc_vec) > 0)),
         },
         "primary_bcell_zeroshot_transfer": {
-            "ifn_lfc_x_causal_v4_all284": zero_shot_all284,
-            "ifn_lfc_x_causal_v4_qc33": zero_shot_qc33,
+            "n_trained_rbps_in_ckpt": int(len(causal_ck["qc_rbps"])),
+            "ifn_lfc_x_causal_v4_all": zero_shot_all284,
+            "ifn_lfc_x_causal_v4_trained_rbps": zero_shot_qc33,
+            "ifn_lfc_x_causal_v4_gse_qc33": zero_shot_gse33,
+            "ifn_lfc_x_causal_v4_core_cpa14": zero_shot_cpa14,
             "sle_dn2_lfc_x_causal_v4_vs_prim_ifn": sle_dn2_vs_ifn_corr,
         },
         "lcl_bcell_n220_zeroshot_transfer": {
@@ -935,8 +962,10 @@ def main() -> None:
             "n_sle_panel_genes": int(ev_lcl["is_sle_panel"].sum()) if len(ev_lcl) else 0,
             "n_shortened_lt_neg005": int(lcl_short.sum()),
             "n_lengthened_gt_pos005": int(lcl_long.sum()),
-            "ifn_lfc_x_causal_v4_all284": lcl_zs_all284,
-            "ifn_lfc_x_causal_v4_qc33": lcl_zs_qc33,
+            "ifn_lfc_x_causal_v4_all": lcl_zs_all284,
+            "ifn_lfc_x_causal_v4_trained_rbps": lcl_zs_qc33,
+            "ifn_lfc_x_causal_v4_gse_qc33": lcl_zs_gse33,
+            "ifn_lfc_x_causal_v4_core_cpa14": lcl_zs_cpa14,
             "top20_ifn_short_vs_long_rbp_binding_enrichment": lcl_rbp_enrich[:20],
         },
         "top20_ifn_short_vs_long_rbp_binding_enrichment": rbp_ifn_enrich[:20],
@@ -954,11 +983,15 @@ def main() -> None:
 
     print("\n=== PHASE 2 SUMMARY ===", flush=True)
     print(f"  Primary B-cell tandem-3'UTR events : {len(ev_prim)} (SLE panel={int(ev_prim['is_sle_panel'].sum())})", flush=True)
-    print(f"  Zero-shot IFN transfer (all 284)   : {json.dumps(zero_shot_all284)}", flush=True)
-    print(f"  Zero-shot IFN transfer (QC 33)     : {json.dumps(zero_shot_qc33)}", flush=True)
+    print(f"  Zero-shot IFN transfer (all {len(all_rbps):3d})  : {json.dumps(zero_shot_all284)}", flush=True)
+    print(f"  Zero-shot IFN transfer (tr {len(causal_ck['qc_rbps']):3d})   : {json.dumps(zero_shot_qc33)}", flush=True)
+    print(f"  Zero-shot IFN transfer (GSE 33)    : {json.dumps(zero_shot_gse33)}", flush=True)
     print(f"  SLE DN2 -> Primary B-cell IFN corr : {json.dumps(sle_dn2_vs_ifn_corr)}", flush=True)
-    print(f"  LCL B-lineage n=220 IFN (all 284)  : {json.dumps(lcl_zs_all284)}", flush=True)
-    print(f"  LCL B-lineage n=220 IFN (QC 33)    : {json.dumps(lcl_zs_qc33)}", flush=True)
+    print(f"  Zero-shot IFN transfer (Core CPA14): {json.dumps(zero_shot_cpa14)}", flush=True)
+    print(f"  LCL B-lineage n=220 IFN (all)      : {json.dumps(lcl_zs_all284)}", flush=True)
+    print(f"  LCL B-lineage n=220 IFN (trained)  : {json.dumps(lcl_zs_qc33)}", flush=True)
+    print(f"  LCL B-lineage n=220 IFN (GSE 33)   : {json.dumps(lcl_zs_gse33)}", flush=True)
+    print(f"  LCL B-lineage n=220 IFN (CoreCPA14): {json.dumps(lcl_zs_cpa14)}", flush=True)
     if lcl_rbp_enrich:
         print(f"  LCL top-3 RBP short-vs-long enrich : {json.dumps(lcl_rbp_enrich[:3])}", flush=True)
     print(f"  Lead ASO hard safety gate pass     : {n_pass_gate}/{len(lead_designs)}", flush=True)

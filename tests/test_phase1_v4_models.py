@@ -102,6 +102,42 @@ class TestPhase1V4Models(unittest.TestCase):
                 self.assertTrue(bool(torch.isfinite(p.grad).all()))
         self.assertGreater(stats["total"], -10.0)
 
+    def test_causal_apa_v4_2_cohort_scale_invariance_at_inference(self):
+        torch.manual_seed(3)
+        n_rbps, B = 24, 6
+        model = CausalAPAv4(
+            n_rbps_total=n_rbps, esm_dim=32, gene_ctx_dim=40, geom_dim=14, d_rbp=16, d_gene=16, n_cohorts=4
+        ).eval()
+        esm_all = torch.randn(n_rbps, 32)
+        adj = torch.eye(n_rbps)
+        rbp_idx = torch.randint(0, n_rbps, (B,))
+        gene_ctx = torch.randn(B, 40)
+        geom_feat = torch.randn(B, 14)
+        target_bind = torch.randn(B, 45)
+        has_clip = torch.ones(B)
+
+        out_none_1 = model(rbp_idx, esm_all, adj, gene_ctx, geom_feat, target_bind, has_clip, cohort_id=None)
+        out_c0_1 = model(
+            rbp_idx, esm_all, adj, gene_ctx, geom_feat, target_bind, has_clip,
+            cohort_id=torch.zeros(B, dtype=torch.long),
+        )
+        # Perturb cohort_log_scale wildly; cohort_id=None and cohort_id==0 must remain bitwise invariant
+        with torch.no_grad():
+            model.cohort_log_scale.copy_(torch.tensor([9.0, 0.9, -0.8, 1.1]))
+        out_none_2 = model(rbp_idx, esm_all, adj, gene_ctx, geom_feat, target_bind, has_clip, cohort_id=None)
+        out_c0_2 = model(
+            rbp_idx, esm_all, adj, gene_ctx, geom_feat, target_bind, has_clip,
+            cohort_id=torch.zeros(B, dtype=torch.long),
+        )
+        out_c3 = model(
+            rbp_idx, esm_all, adj, gene_ctx, geom_feat, target_bind, has_clip,
+            cohort_id=torch.full((B,), 3, dtype=torch.long),
+        )
+        self.assertTrue(bool(torch.equal(out_none_1["mu"], out_none_2["mu"])))
+        self.assertTrue(bool(torch.equal(out_c0_1["mu"], out_c0_2["mu"])))
+        self.assertTrue(bool(torch.equal(out_none_1["mu"], out_c0_1["mu"])))
+        self.assertFalse(bool(torch.equal(out_none_1["mu"], out_c3["mu"])))
+
     def test_v4_designer_order_audit_design_and_variant_scoring(self):
         from immunoaso import get_paths
         from immunoaso.models.safety_chem import TLR78SafetyScorer
