@@ -1,4 +1,4 @@
-"""ImmunoASO-Design v3.0 — Modular Python + C++17/OpenMP Package."""
+"""ImmunoASO v4.2 - Modular Python + C++17/OpenMP Package."""
 from immunoaso.config import ProjectPaths, get_paths
 from immunoaso.accel import (
     has_cpp_accel,
@@ -8,7 +8,7 @@ from immunoaso.accel import (
     tlr78_3mer_feat_batch,
 )
 
-__version__ = "3.0.0"
+__version__ = "4.2.0"
 __all__ = [
     "__version__",
     "ProjectPaths",

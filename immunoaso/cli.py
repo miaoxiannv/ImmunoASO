@@ -38,14 +38,14 @@ def cmd_info(args):
     print(f"  C++17/OpenMP : {'ENABLED (' + cpp_lib_path() + ')' if has_cpp_accel() else 'DISABLED (Python fallback)'}")
     print("  Production Checkpoints:")
     for label, p in [
-        ("v4 RBP263 Spatial Encoder", paths.rbp263_v4_ckpt),
-        ("v4 CausalAPA Ensemble", paths.causal_apa_v4_ckpt),
-        ("Unified Route A+C (Locked)", paths.unified_route_ac_ckpt),
-        ("M1-v3 (1024-nt 126-RBP)", paths.rbp_v3_ckpt),
-        ("M2-v3 (1024-nt Gene APA)", paths.apa_v3_ckpt),
-        ("M3    (ASOptimizer LightGBM)", paths.lgbm_chem_ckpt),
+        ("M1    (CisEncoderV2)", paths.resolve_ckpt("causal_apa_v2_fcis_v2_best_ema.pt")),
+        ("M2    (v4 RBP263 Spatial)", paths.rbp263_v4_ckpt),
+        ("M3    (v4.2 CausalAPA 146-RBP)", paths.causal_apa_v4_2_ckpt),
+        ("M3    (v4.0 CausalAPA 33-RBP)", paths.causal_apa_v4_ckpt),
         ("M4    (2026 Nat Immunol TLR7/8)", paths.tlr78_ckpt),
-        ("Legacy M1-v2 (256-nt)", paths.rbp_v2_ckpt),
+        ("Unified Route A+C (Locked)", paths.unified_route_ac_ckpt),
+        ("Legacy M1-v3 (126-RBP)", paths.rbp_v3_ckpt),
+        ("Legacy M3 (ASOptimizer LGBM)", paths.lgbm_chem_ckpt),
     ]:
         status = f"OK ({p.stat().st_size / 1e6:.2f} MB)" if p.exists() else "MISSING"
         print(f"    - {label:<30s}: {status}")
@@ -278,7 +278,7 @@ def cmd_score_variant(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="immunoaso", description="ImmunoASO-Design v4.0 CLI")
+    parser = argparse.ArgumentParser(prog="immunoaso", description="ImmunoASO v4.2 CLI")
     parser.add_argument("--project-root", default=None, help="Override project root directory")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
