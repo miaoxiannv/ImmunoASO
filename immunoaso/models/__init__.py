@@ -1,5 +1,7 @@
 from immunoaso.models.blocks import DilatedResBlock
 from immunoaso.models.rbp_encoder import RBPFoundationEncoder256, RBPFoundationEncoder1024
+from immunoaso.models.rbp_encoder_263 import RBPFoundationEncoder263
+from immunoaso.models.causal_apa_v4 import CausalAPAv4, compute_causal_apa_v4_loss, pool_spatial_zones
 from immunoaso.models.apa_predictor import V2RBP126GeneAPA, V3RBP126GeneAPA1024
 try:
     from immunoaso.models.safety_chem import (
@@ -18,6 +20,10 @@ __all__ = [
     "DilatedResBlock",
     "RBPFoundationEncoder256",
     "RBPFoundationEncoder1024",
+    "RBPFoundationEncoder263",
+    "CausalAPAv4",
+    "compute_causal_apa_v4_loss",
+    "pool_spatial_zones",
     "V2RBP126GeneAPA",
     "V3RBP126GeneAPA1024",
     "TLR78SafetyScorer",

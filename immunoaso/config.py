@@ -14,6 +14,7 @@ class ProjectPaths:
 
     def resolve_ckpt(self, filename: str) -> Path:
         for cand in (
+            self.ckpt_dir / "v4" / filename,
             self.ckpt_dir / "causal_v2" / filename,
             self.ckpt_dir / "v2_production" / filename,
             self.ckpt_dir / filename,
@@ -21,6 +22,14 @@ class ProjectPaths:
             if cand.exists():
                 return cand
         return self.ckpt_dir / "v2_production" / filename
+
+    @property
+    def rbp263_v4_ckpt(self) -> Path:
+        return self.resolve_ckpt("rbp263_v4_spatial_best_ema.pt")
+
+    @property
+    def causal_apa_v4_ckpt(self) -> Path:
+        return self.resolve_ckpt("causal_apa_v4_ensemble.pt")
 
     @property
     def unified_route_ac_ckpt(self) -> Path:

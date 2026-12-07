@@ -1,9 +1,12 @@
 """Unified CLI entry point for ImmunoASO-Design (`immunoaso`)."""
 import argparse
+import csv
+import json
 import time
 from pathlib import Path
 
 import numpy as np
+import torch
 
 from immunoaso import __version__, get_paths, has_cpp_accel
 from immunoaso.accel import (
@@ -19,6 +22,13 @@ from immunoaso.pipeline.offtarget import (
     scan_fasta_offtargets,
     scan_nuclear_offtargets_clinical,
 )
+from immunoaso.pipeline.v4_designer import (
+    audit_wetlab_order_table,
+    design_steric_asos_from_sequence,
+    score_3utr_variant_v4,
+    seq_to_onehot_nl4,
+    write_order_audit_tsv,
+)
 
 
 def cmd_info(args):
@@ -28,6 +38,8 @@ def cmd_info(args):
     print(f"  C++17/OpenMP : {'ENABLED (' + cpp_lib_path() + ')' if has_cpp_accel() else 'DISABLED (Python fallback)'}")
     print("  Production Checkpoints:")
     for label, p in [
+        ("v4 RBP263 Spatial Encoder", paths.rbp263_v4_ckpt),
+        ("v4 CausalAPA Ensemble", paths.causal_apa_v4_ckpt),
         ("Unified Route A+C (Locked)", paths.unified_route_ac_ckpt),
         ("M1-v3 (1024-nt 126-RBP)", paths.rbp_v3_ckpt),
         ("M2-v3 (1024-nt Gene APA)", paths.apa_v3_ckpt),
@@ -167,8 +179,106 @@ def cmd_scan_offtarget(args):
             print(f"  {s} : 0mm={c[0]} | 1mm={c[1]} | 2mm={c[2]}")
 
 
+def _try_load_rbp263(paths):
+    if not paths.rbp263_v4_ckpt.exists():
+        return None, None
+    from immunoaso.models.rbp_encoder_263 import RBPFoundationEncoder263
+    ck = torch.load(paths.rbp263_v4_ckpt, map_location="cpu", weights_only=False)
+    cfg = ck["config"]
+    m = RBPFoundationEncoder263(**cfg)
+    m.load_state_dict(ck["model_state_dict"], strict=True)
+    m.eval()
+    return m, list(ck["rbps"])
+
+
+def _try_load_cis_v2(paths):
+    p = paths.resolve_ckpt("causal_apa_v2_fcis_v2_best_ema.pt")
+    if not p.exists():
+        return None
+    from immunoaso.models.causal_apa_v2 import CisEncoderV2
+    ck = torch.load(p, map_location="cpu", weights_only=False)
+    sd = ck.get("model_state_dict") or ck.get("ema_state_dict") or ck.get("state_dict") or ck
+    cfg = ck.get("config", {})
+    m = CisEncoderV2(
+        channels=int(cfg.get("channels", sd["stem.weight"].shape[0])),
+        n_libraries=int(cfg.get("n_libraries", sd["lib_bias_206.weight"].shape[0])),
+    )
+    m.load_state_dict(sd, strict=True)
+    m.eval()
+    return m
+
+
+def cmd_audit_order(args):
+    paths = get_paths(args.project_root)
+    scorer = TLR78SafetyScorer(paths.tlr78_ckpt)
+    in_path = Path(args.input)
+    delim = "\t" if in_path.suffix.lower() in (".tsv", ".txt") else ","
+    with open(in_path, "r", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh, delimiter=delim))
+    audited = audit_wetlab_order_table(rows, scorer, prefer_shield=args.prefer, use_5mc=not args.no_5mc)
+    n_in = sum(1 for r in audited if r.input_gate_pass)
+    n_out = sum(1 for r in audited if r.shielded_gate_pass)
+    n_antag = sum(1 for r in audited if r.is_5p_tlr7_antagonist)
+    print(
+        f"Audited {len(audited)} wet-lab ASO orders | Input PASS={n_in}/{len(audited)} "
+        f"-> Shielded PASS={n_out}/{len(audited)} | 5'-TLR7 antagonist flags={n_antag}"
+    )
+    if args.out:
+        out_p = Path(args.out)
+        write_order_audit_tsv(audited, out_p)
+        print(f"Wrote audited order sheet -> {out_p}")
+    else:
+        for r in audited[:15]:
+            print(
+                f"  {r.name:<16s} | in_hTLR8={r.input_max_htlr8:.2f}x ({'PASS' if r.input_gate_pass else 'FAIL'}) "
+                f"-> shield={r.shielded_max_htlr8:.2f}x ({'PASS' if r.shielded_gate_pass else 'FAIL'}) "
+                f"| order={r.shielded_order_idt}"
+            )
+
+
+def cmd_design(args):
+    paths = get_paths(args.project_root)
+    scorer = TLR78SafetyScorer(paths.tlr78_ckpt)
+    seq = args.seq.strip().upper().replace("U", "T")
+    if len(seq) < 100:
+        raise ValueError("Provide a sense 3'UTR target sequence of length >= 100 nt (ideally 1,024 nt centered on PAS).")
+    rbp_sp = None
+    rbp_names = None
+    if len(seq) == 1024:
+        rbp_enc, rbp_names = _try_load_rbp263(paths)
+        if rbp_enc is not None:
+            with torch.no_grad():
+                x = torch.from_numpy(seq_to_onehot_nl4(seq))[None, :, :]
+                rbp_sp = rbp_enc.extract_intrinsic(x)["p_spatial"][0].cpu().numpy()
+    leads = design_steric_asos_from_sequence(
+        seq, scorer, rbp_spatial_64=rbp_sp, rbp_names=rbp_names,
+        aso_len=args.aso_len, top_k=args.top_k, prefer_shield=args.prefer, use_5mc=not args.no_5mc,
+    )
+    print(f"Designed {len(leads)} steric-blocking ASO leads (RBP263 spatial={'ON' if rbp_sp is not None else 'OFF'})")
+    for rank, ld in enumerate(leads, 1):
+        print(
+            f"  #{rank:02d} offset={ld['offset_from_pas_nt']:+4d}nt | {ld['aso_dna_5to3']} | "
+            f"stealth={ld['stealth_v2']:.1f} hTLR8={ld['shielded_max_htlr8']:.2f}x "
+            f"rbp_cov={ld['rbp_footprint_score']:.3f} | {ld['synthesis_order_idt']}"
+        )
+    if args.out:
+        Path(args.out).write_text(json.dumps(leads, indent=2), encoding="utf-8")
+        print(f"Saved leads JSON -> {args.out}")
+
+
+def cmd_score_variant(args):
+    paths = get_paths(args.project_root)
+    rbp_enc, rbp_names = _try_load_rbp263(paths)
+    cis_enc = _try_load_cis_v2(paths)
+    res = score_3utr_variant_v4(
+        args.wt_seq, args.alt_seq, rbp_encoder=rbp_enc, rbp_names=rbp_names, cis_encoder=cis_enc,
+        top_k_rbps=args.top_k,
+    )
+    print(json.dumps(res, indent=2))
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="immunoaso", description="ImmunoASO-Design v3.1 CLI")
+    parser = argparse.ArgumentParser(prog="immunoaso", description="ImmunoASO-Design v4.0 CLI")
     parser.add_argument("--project-root", default=None, help="Override project root directory")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -190,6 +300,28 @@ def main(argv=None):
     p_opt.add_argument("--prefer", default="M", choices=["M", "L"], help="Preferred sugar shield: M (2'-MOE) or L (LNA)")
     p_opt.add_argument("--no-5mc", action="store_true", help="Disable 5-methylcytosine CpG protection")
     p_opt.set_defaults(func=cmd_optimize_chem)
+
+    p_aud = sub.add_parser("audit-order", help="Batch-audit wet-lab ASO order sheet against PMC13043311 safety gates")
+    p_aud.add_argument("--input", required=True, help="Input CSV/TSV with aso_dna (and optional name, chem_pat)")
+    p_aud.add_argument("--out", default=None, help="Optional output TSV path for audited & shielded order table")
+    p_aud.add_argument("--prefer", default="M", choices=["M", "L"], help="Preferred sugar shield: M (2'-MOE) or L (LNA)")
+    p_aud.add_argument("--no-5mc", action="store_true", help="Disable 5-methylcytosine CpG protection")
+    p_aud.set_defaults(func=cmd_audit_order)
+
+    p_des = sub.add_parser("design", help="Design steric-blocking ASO leads across a 1,024-nt PAS sequence")
+    p_des.add_argument("--seq", required=True, help="Sense 3'UTR DNA/RNA sequence (1,024 nt centered on PAS)")
+    p_des.add_argument("--aso-len", type=int, default=20, help="ASO length in nt (default: 20)")
+    p_des.add_argument("--top-k", type=int, default=10, help="Number of non-overlapping leads to return")
+    p_des.add_argument("--prefer", default="M", choices=["M", "L"], help="Preferred sugar shield: M (2'-MOE) or L (LNA)")
+    p_des.add_argument("--no-5mc", action="store_true", help="Disable 5-methylcytosine CpG protection")
+    p_des.add_argument("--out", default=None, help="Optional output JSON path for designed leads")
+    p_des.set_defaults(func=cmd_design)
+
+    p_var = sub.add_parser("score-variant", help="Score 3'UTR variant (WT vs ALT 1,024-nt) with CisEncoderV2 + RBP263")
+    p_var.add_argument("--wt-seq", required=True, help="Reference 1,024-nt sense sequence centered on PAS")
+    p_var.add_argument("--alt-seq", required=True, help="Alternate 1,024-nt sense sequence centered on PAS")
+    p_var.add_argument("--top-k", type=int, default=10, help="Top gained/lost RBPs to report")
+    p_var.set_defaults(func=cmd_score_variant)
 
     p_ot = sub.add_parser("scan-offtarget", help="Exact 0/1/2-mm or Kim-2023 clinical nuclear pre-mRNA off-target scan")
     p_ot.add_argument("--seqs", required=True, help="Comma-separated ASO DNA sequences (5'->3')")
