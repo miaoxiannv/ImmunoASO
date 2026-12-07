@@ -200,6 +200,33 @@ class ASOViennaPhysics:
     flank_max_abs_dbpp: float
     mean_tgt_unp_wt: float
     hc_spans_used: list[tuple[int, int]] = field(default_factory=list)
+    # Phase 0 duplex accessibility guard: effective ssRNA accessibility on hybridized ASO arms
+    # (forces rigid A-form RNA:ASO duplex = 0.0 to ssRNA-binding RBPs, weighted by theta_thermo)
+    mean_tgt_access_eff: float = 0.5
+    delta_access_bound_mean: float = 0.0
+
+
+def compute_effective_ssrna_accessibility(
+    p_unp_wt: np.ndarray,
+    p_unp_con: np.ndarray,
+    bound_mask: np.ndarray,
+    theta_thermo: float,
+) -> np.ndarray:
+    """Compute Boltzmann-weighted effective single-stranded RNA accessibility under do(ASO).
+
+    ViennaRNA `hc_add_up` forces `p_unp_con[bound_mask] >= 0.999` (intramolecularly unpaired)
+    to evaluate the exact opening free energy `dg_open_pf` and flanking refolding `p_unp_con[~bound_mask]`.
+    However, when the ASO is hybridized, bases inside `bound_mask` form a rigid A-form RNA:ASO
+    duplex that is sterically inaccessible (`0.0`) to single-stranded RBPs. This helper prevents
+    feeding `hc_add_up = 1.0` directly into structure-gated RBP models.
+    """
+    p_wt = np.asarray(p_unp_wt, dtype=np.float64)
+    p_con = np.asarray(p_unp_con, dtype=np.float64)
+    bmask = np.asarray(bound_mask, dtype=bool)
+    th = float(np.clip(theta_thermo, 0.0, 1.0))
+    access_bound = p_con.copy()
+    access_bound[bmask] = 0.0
+    return (1.0 - th) * p_wt + th * access_bound
 
 
 # Backwards-compatible alias
@@ -342,6 +369,9 @@ def compute_aso_viennarna_physics(
     flank_mask = ~bound_mask
     flank_max_dbpp = float(np.max(np.abs(p_unp_con[flank_mask] - p_unp_wt[flank_mask]))) if flank_mask.any() else 0.0
     mean_tgt_unp = float(p_unp_wt[bound_mask].mean()) if bound_mask.any() else 0.5
+    access_eff = compute_effective_ssrna_accessibility(p_unp_wt, p_unp_con, bound_mask, theta_thermo)
+    mean_tgt_access_eff = float(access_eff[bound_mask].mean()) if bound_mask.any() else 0.5
+    delta_access_bound = float(mean_tgt_access_eff - mean_tgt_unp) if bound_mask.any() else 0.0
 
     # Per-PAS core accessibility free-energy shift on non-ASO-bound core PAS bases [cs-25, cs+15)
     ds_refold: list[float] = []
@@ -374,6 +404,8 @@ def compute_aso_viennarna_physics(
         flank_max_abs_dbpp=float(flank_max_dbpp),
         mean_tgt_unp_wt=float(mean_tgt_unp),
         hc_spans_used=hc_spans,
+        mean_tgt_access_eff=float(mean_tgt_access_eff),
+        delta_access_bound_mean=float(delta_access_bound),
     )
 
 

@@ -14,12 +14,17 @@ class ProjectPaths:
 
     def resolve_ckpt(self, filename: str) -> Path:
         for cand in (
+            self.ckpt_dir / "causal_v2" / filename,
             self.ckpt_dir / "v2_production" / filename,
             self.ckpt_dir / filename,
         ):
             if cand.exists():
                 return cand
         return self.ckpt_dir / "v2_production" / filename
+
+    @property
+    def unified_route_ac_ckpt(self) -> Path:
+        return self.resolve_ckpt("immunoaso_unified_best_ema.pt")
 
     @property
     def rbp_v2_ckpt(self) -> Path:

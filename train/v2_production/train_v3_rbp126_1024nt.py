@@ -177,7 +177,8 @@ if not os.path.exists(NPZ_TR):
                     if len(c) < 6: continue
                     ch = c[0] if c[0].startswith("chr") else ("chr" + c[0])
                     if get_split(ch) is None: continue
-                    pks.append((ch, int(c[1]), int(c[2]), c[5]))
+                    score = float(c[6]) if len(c) > 6 else (float(c[4]) if len(c) > 4 else 0.0)
+                    pks.append((ch, int(c[1]), int(c[2]), c[5], score))
         except Exception:
             continue
         if len(pks) >= 400:
@@ -192,12 +193,10 @@ if not os.path.exists(NPZ_TR):
     for r in rbps:
         ri = rbp_to_idx[r]
         pks = raw_peaks[r]
-        # Cap at 4,500 peaks per RBP for class balance and efficiency
+        # Phase 0 fix (PrismNet Fig. S3a): rank peaks by enrichment signal rather than random subsampling
         if len(pks) > 4500:
-            rng = np.random.default_rng(SEED + ri)
-            idx_s = rng.choice(len(pks), 4500, replace=False)
-            pks = [pks[k] for k in idx_s]
-        for ch, s, e, sd in pks:
+            pks = sorted(pks, key=lambda x: -x[4])[:4500]
+        for ch, s, e, sd, _ in pks:
             mid = (s + e) // 2
             b = mid // 256
             bin_rbps[(ch, sd, b)].add(ri)
@@ -227,8 +226,8 @@ if not os.path.exists(NPZ_TR):
             seq = seq.translate(COMP)[::-1]
         if len(seq) != SEQ_LEN or seq.count("N") > 10:
             continue
+        # Phase 0 fix (SpliceAI/Pangolin/Parnet/SpliceTransformer hygiene): keep N as code 4 -> zero vector [0,0,0,0]
         arr = BASE_LUT[np.frombuffer(seq.encode("ascii"), dtype=np.uint8)]
-        arr[arr > 3] = 0
 
         y_loc = np.zeros(R, dtype=np.uint8)
         for ri in bin_rbps[(ch, sd, b)]:
@@ -335,7 +334,8 @@ class RBP1024Dataset(Dataset):
     def __len__(self): return len(self.X)
 
     def __getitem__(self, i):
-        x = F.one_hot(torch.from_numpy(self.X[i].astype(np.int64)), 4).float()
+        # Encode A/C/G/T as one-hot and N (code 4) strictly as zero vector [0, 0, 0, 0]
+        x = F.one_hot(torch.from_numpy(self.X[i].astype(np.int64)).clamp(0, 4), 5)[:, :4].float()
         return x, torch.from_numpy(self.yl[i].astype(np.float32)), torch.from_numpy(self.yw[i].astype(np.float32))
 
 
@@ -498,8 +498,8 @@ if os.path.exists(tdp_xlsx) and "TARDBP" in rbps:
         s = tb.sequence(ch, s0, e0).upper()
         if sd == "-": s = s.translate(COMP)[::-1]
         if len(s) != SEQ_LEN or s.count("N") > 15: return None
+        # Keep N as code 4 -> zero vector [0, 0, 0, 0]
         arr = BASE_LUT[np.frombuffer(s.encode("ascii"), dtype=np.uint8)]
-        arr[arr > 3] = 0
         return arr
 
     arr_up, arr_dn, dirs, deltas = [], [], [], []
@@ -516,7 +516,7 @@ if os.path.exists(tdp_xlsx) and "TARDBP" in rbps:
     def pred_1024(arr_list, bs=256):
         pl_o, pw_o = [], []
         for i in range(0, len(arr_list), bs):
-            x = F.one_hot(torch.from_numpy(np.stack(arr_list[i:i + bs]).astype(np.int64)), 4).float().to(DEVICE)
+            x = F.one_hot(torch.from_numpy(np.stack(arr_list[i:i + bs]).astype(np.int64)).clamp(0, 4), 5)[:, :, :4].float().to(DEVICE)
             with torch.amp.autocast("cuda", dtype=AMP_DTYPE):
                 ll, lw = model(x)
             pl_o.append(torch.sigmoid(ll.float()).cpu().numpy())
